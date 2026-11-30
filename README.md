@@ -144,12 +144,14 @@ Use the Vercel URL as the normal application link. Use the Render URL when the V
 
 ### Vercel primary
 
-- Vercel project: `peso`.
+- Vercel project: `peso-jobkonek`.
+- Vercel team/account in the deployment record: `ferrerajoshlander-1268`.
 - GitHub repository: `Laeanhard03/PESO`.
-- Production source branch: `main`.
-- Canonical app URL supplied by the maintainer: https://peso-jobkonek.vercel.app/
+- Production source branch recorded for this project: `deploy/render-failover`.
+- Canonical app URL confirmed by the maintainer: https://peso-jobkonek.vercel.app/
 - Flutter serves at `/`; the embedded React NSRP/resume workspace is served at `/nsrp/` and `/nsrp/resume`; the same-origin Express API is routed under `/api/`.
-- The Vercel project keeps MongoDB, Firebase Admin, and Gemini credentials in its server-side Production environment. Never commit credentials or expose them to Flutter/React client code.
+- The separate legacy Vercel project named `peso` and its old `peso-psi.vercel.app` hostname are not the preferred production entry point.
+- MongoDB, Firebase Admin, and Gemini credentials belong in this project's server-side Production environment. Never commit credentials or expose them to Flutter/React client code.
 
 ### Render independent fallback
 
@@ -165,10 +167,11 @@ Use the Vercel URL as the normal application link. Use the Render URL when the V
 
 ### Branch and release coordination
 
-Vercel and Render use different branches:
-- Push reviewed production changes to `main` for the Vercel project.
-- Keep the equivalent approved application changes on `deploy/render-failover` for the Render service.
-- Do not assume a push to one branch updates the other host. Verify the deployed commit on each platform.
+The current independent Vercel primary and Render fallback are both documented as following `deploy/render-failover`:
+- Vercel project `peso-jobkonek`: production branch `deploy/render-failover`.
+- Render service `peso-jobkonek-failover-jlf-2026-tlgb`: source branch `deploy/render-failover`.
+- The repository's default `main` branch is not the production source branch for these two current services. A push to `main` alone does not update them.
+- Verify the deployed commit on both platforms after a release.
 - The `backup/stable` branch is a rollback checkpoint, not a production deployment branch.
 
 ### Deployment smoke checks
