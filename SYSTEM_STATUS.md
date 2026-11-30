@@ -27,9 +27,11 @@ The Vercel URL was explicitly confirmed by the project maintainer on 2026-11-30.
 
 ### Hosting and branch ownership
 
-- Vercel project: `peso`; source branch: `main`; preferred URL: https://peso-jobkonek.vercel.app/
+- Vercel project: `peso-jobkonek`; Vercel team/account in the deployment record: `ferrerajoshlander-1268`; production source branch: `deploy/render-failover`; URL: https://peso-jobkonek.vercel.app/
 - Render fallback service: `peso-jobkonek-failover-jlf-2026-tlgb`; source branch: `deploy/render-failover`; URL: https://peso-jobkonek-failover-jlf-2026-tlgb.onrender.com
-- These branches deploy independently. Verify the corresponding commit on each host; a push to one branch does not imply the other host has been updated.
+- Both current services are documented as following `deploy/render-failover`. The repository's default `main` branch is not the production source for these two current services.
+- The older Vercel project `peso` and `peso-psi.vercel.app` hostname are legacy and not the preferred app link.
+- Verify the deployed commit on each host after a release.
 - Render health checks: `/healthz` and `/api/health`. Shared app checks: `/` and `/nsrp/`.
 - Render Free may sleep after inactivity and require a cold start; it is a fallback, not an always-on guarantee.
 
