@@ -1,6 +1,16 @@
 # PESO JobKonek
 
-Flutter + React prototype for the PESO Montalban JobKonek flow. **Firebase Authentication is used for sign-in and identity only.** The authenticated Node.js API uses MongoDB Atlas for user profiles, registration/NSRP fields, AI profiles, preferences and assessment outcomes, and MongoDB GridFS for private resume/document files. The API verifies Firebase ID tokens before reading or writing user-owned records.
+PESO JobKonek is a jobseeker-focused employment and career-discovery platform prototype for the Municipality of Rodriguez (Montalban), Rizal. It combines a Flutter application with an embedded React NSRP and resume workspace.
+
+**Public application links**
+- **Vercel application:** https://peso-jobkonek.vercel.app/
+- **Independent Render fallback:** https://peso-jobkonek-failover-jlf-2026-tlgb.onrender.com
+
+The app supports two account roles: **Jobseekers** and **IT Admin**. It is not a PESO Admin account system. Jobseekers can build their profile and NSRP/resume information, explore published opportunities, and review evidence-based career guidance. IT Admins maintain the application's administrative functions.
+
+**Architecture:** Flutter frontend + embedded React/Vite NSRP/resume workspace; authenticated Node.js/Express API; MongoDB Atlas for application records and GridFS for private documents; Firebase Authentication for sign-in and identity verification only; and the Go/ISCO-08 Mini-AI for explainable career discovery. Gemini may assist with intake and explanations, but it must not invent applicant qualifications or replace employer/PESO human review.
+
+The Vercel and Render deployments are two hosting entry points for this same project. The Render URL is the independently hosted fallback. The Render Free service may sleep after inactivity, so its first request can require a cold start; it is not an always-on hosting guarantee.
 
 ## Working notes
 
@@ -119,53 +129,70 @@ development with C++” workload and a validated native strategy for the embedde
 React forms.
 
 
-## Single-project Vercel deployment
+## Public hosting and deployment
 
-The only public PESO frontend is the Vercel project `peso`, at
-`https://peso-psi.vercel.app/`. It connects to `Laeanhard03/PESO` and
-publishes pushes to `main` automatically. The GitHub branch `backup/stable`
-is a static rollback checkpoint, not a production branch.
+Last documentation update: **2026-11-30**.
 
-The source folder `react_workspace/` is **not** a separate Vercel project:
-it provides the NSRP and resume screens embedded inside the Flutter app.
-`scripts/vercel_install_flutter.sh` installs Flutter, React and backend Node dependencies;
-`scripts/vercel_build_flutter.sh` builds Flutter into `build/web`, builds Vite
-with `/nsrp/` as its public base and copies the generated assets into
-`build/web/nsrp`. The site serves the forms at `/nsrp/` and
-`/nsrp/resume`, with the parent Flutter app as their same-origin host.
-The Node/Express backend runs as a Vercel Function in this same `peso` project,
-via `api/index.mjs` and the root `vercel.json` route `/api/:path*`.
-Production paths are `/` (Flutter), `/nsrp/` (React) and `/api/` (Express).
-`PESO_API_BASE_URL` and `PUBLIC_API_BASE_URL` are both the same HTTPS origin.
-MongoDB, Firebase service account and Gemini credentials are kept only in the
-Vercel project's Production environment, never in Flutter build code or Git.
-The Linux Go inference binary and unchanged trained model are shipped under
-`backend/mini_ai_runtime/` and loaded into the Function's writable `/tmp`.
+This repository powers one PESO JobKonek application with two public hosting entry points:
 
-Review tests and selectively stage source changes before pushing to `main`.
-Do not deploy local QA builds that contain Firebase Auth Emulator flags.
+| Purpose | URL |
+| --- | --- |
+| Primary Vercel application | https://peso-jobkonek.vercel.app/ |
+| Independent Render fallback | https://peso-jobkonek-failover-jlf-2026-tlgb.onrender.com |
 
-If Vercel does not react to a push, verify the commit author email belongs to
-the GitHub account connected to the Vercel Hobby project. Placeholder Git
-identities are not reliable deployment authors.
+Use the Vercel URL as the normal application link. Use the Render URL when the Vercel host is unavailable. These URLs were recorded from the project maintainer's confirmation and existing deployment records; updating this README does not itself verify either host's live health.
 
-### One-project release check and rollback
+### Vercel primary
 
-1. Commit only reviewed, tested files on `main`, then `git push origin main`.
-   The existing Vercel project `peso` follows that branch; no second project
-   or manual upload is needed when GitHub webhooks are healthy.
-2. In `peso` Deployments, confirm the new Git commit is **Ready** and assigned
-   to `peso-psi.vercel.app`. Verify `/`, `/nsrp/` and `/api/health`; unauthorized
-   `/api/jobs` and `/api/admin/users` should still respond with HTTP 401.
-3. To undo a bad deploy without rewriting Git history, use `git revert <bad-sha>`
-   on `main`, re-run tests and push the resulting revert commit. For a series
-   of commits, review each change and use an explicit restore commit based on
-   `backup/stable` if necessary. Never force-push `main` or automatically move
-   the `backup/stable` branch. Uncommitted local changes must be preserved.
-4. Backend secrets are configured in **the existing `peso` Vercel project**;
-   environment edits require a new deployment. The original
-   standalone backend project `peso-jobkonek-api` has been deleted after the live
-   same-origin API health and authentication-boundary checks (2026-10-22).
-   Do not recreate separate React or backend Vercel projects. Authenticated
-   admin and applicant acceptance requires an owner-account browser test;
-   an unauthenticated HTTP 401 alone verifies access protection only.
+- Vercel project: `peso`.
+- GitHub repository: `Laeanhard03/PESO`.
+- Production source branch: `main`.
+- Canonical app URL supplied by the maintainer: https://peso-jobkonek.vercel.app/
+- Flutter serves at `/`; the embedded React NSRP/resume workspace is served at `/nsrp/` and `/nsrp/resume`; the same-origin Express API is routed under `/api/`.
+- The Vercel project keeps MongoDB, Firebase Admin, and Gemini credentials in its server-side Production environment. Never commit credentials or expose them to Flutter/React client code.
+
+### Render independent fallback
+
+- Public fallback URL: https://peso-jobkonek-failover-jlf-2026-tlgb.onrender.com
+- Render service: `peso-jobkonek-failover-jlf-2026-tlgb`.
+- Source branch: `deploy/render-failover`.
+- Region/plan in the deployment record: Singapore / Free.
+- Service health route: `/healthz`; API health route: `/api/health`.
+- The recorded deployment packages the Flutter web app, embedded React/Vite NSRP/resume workspace, and the existing Node/Express API into the same Render service.
+- The fallback uses the existing MongoDB Atlas database and Firebase project. It does not create a second applicant database.
+- Render Free services can sleep after inactivity and need time to wake. Treat this as a fallback tier, not an always-on guarantee.
+- The latest detailed deployment verification retained in `SYSTEM_STATUS.md` is dated 2026-11-15. Re-run the health checks before describing the fallback as currently healthy.
+
+### Branch and release coordination
+
+Vercel and Render use different branches:
+- Push reviewed production changes to `main` for the Vercel project.
+- Keep the equivalent approved application changes on `deploy/render-failover` for the Render service.
+- Do not assume a push to one branch updates the other host. Verify the deployed commit on each platform.
+- The `backup/stable` branch is a rollback checkpoint, not a production deployment branch.
+
+### Deployment smoke checks
+
+After a release, verify the following endpoints on both hosting URLs:
+- `/` — Flutter application.
+- `/nsrp/` — embedded React NSRP/resume workspace.
+- `/api/health` — API health.
+
+Also verify `/healthz` on Render. For authenticated acceptance, test with an authorized account; an unauthenticated HTTP 401 only confirms that a protected route is guarded.
+
+### Historical hostname
+
+Older deployment notes and Vercel project metadata reference `https://peso-psi.vercel.app/`. That is not the preferred public link in this README. Use the maintainer-confirmed Vercel URL and the Render fallback listed above. Do not treat the old hostname as proof that the new Vercel URL is configured as a domain alias.
+
+### Application build layout
+
+The source folder `react_workspace/` is not a separate Vercel or Render project; it provides the NSRP and resume screens embedded inside the Flutter app. The build scripts `scripts/vercel_install_flutter.sh` and `scripts/vercel_build_flutter.sh` install the required Flutter/React/backend dependencies, build Flutter into `build/web`, build Vite with `/nsrp/` as its public base, and copy the generated assets into `build/web/nsrp`.
+
+The Node/Express backend lives in `backend/`. Vercel routes `/api/:path*` through `api/index.mjs`; the Render service starts the same backend from the repository. MongoDB, Firebase service-account, and Gemini secrets remain in hosting environment settings, never in source control.
+
+### Rollback and operational safety
+
+1. Review and test changes before updating either deployment branch.
+2. Roll back with a reviewed revert commit; do not force-push `main` or move `backup/stable` automatically.
+3. Preserve uncommitted local changes and never create duplicate backend, React, or database projects to work around a hosting issue.
+4. Keep Firebase Authentication for identity only. MongoDB Atlas/GridFS remains the application profile and private-document data path.
