@@ -1,6 +1,37 @@
 # PESO JobKonek ? Functionality and Verification Status
 
-Last review: 2026-10-16
+Last review: 2026-11-30
+
+## Current project and deployment summary (2026-11-30)
+
+This dated summary supersedes older deployment links and architecture statements below wherever they conflict.
+
+### Public application links
+
+- **Vercel application (maintainer-confirmed):** https://peso-jobkonek.vercel.app/
+- **Independent Render fallback:** https://peso-jobkonek-failover-jlf-2026-tlgb.onrender.com
+- The former `https://peso-psi.vercel.app/` address appears in older notes and metadata; it is not the preferred public link.
+
+The Vercel URL was explicitly confirmed by the project maintainer on 2026-11-30. The Render service's last detailed successful production health checks recorded in this repository are dated 2026-11-15. This documentation update does not independently establish either host's current runtime health.
+
+### Current architecture correction
+
+- Application roles are **Jobseekers** and **IT Admin**. This is not a PESO Admin system.
+- Flutter is the main application UI; `react_workspace/` supplies the embedded React/Vite NSRP and resume workspace.
+- The authenticated Node.js/Express API in `backend/` owns application persistence.
+- MongoDB Atlas stores application records and GridFS stores private resume/document files.
+- Firebase Authentication is used for sign-in and identity verification; it is not the application's profile/document database.
+- The Go/ISCO-08 Mini-AI supplies explainable career-discovery signals. Gemini can assist intake/explanations but must not invent qualifications or replace employer/PESO human decisions.
+
+**Superseded historical statements:** Older sections below may describe Firestore profiles or Firebase Storage as the active persistence layer, or present `peso-psi.vercel.app` as the public application URL. Those descriptions are historical and do not override the current architecture and links above.
+
+### Hosting and branch ownership
+
+- Vercel project: `peso`; source branch: `main`; preferred URL: https://peso-jobkonek.vercel.app/
+- Render fallback service: `peso-jobkonek-failover-jlf-2026-tlgb`; source branch: `deploy/render-failover`; URL: https://peso-jobkonek-failover-jlf-2026-tlgb.onrender.com
+- These branches deploy independently. Verify the corresponding commit on each host; a push to one branch does not imply the other host has been updated.
+- Render health checks: `/healthz` and `/api/health`. Shared app checks: `/` and `/nsrp/`.
+- Render Free may sleep after inactivity and require a cold start; it is a fallback, not an always-on guarantee.
 
 **Status labels:** **Implemented, not live-verified** means source/configuration is present but the deployed service or real data path has not been tested. **Locally verified** means the named local test/build passed. **Demo/mock** means the screen is illustrative or changes remain local/in-memory and should not be described as production functionality.
 
