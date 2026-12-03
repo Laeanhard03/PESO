@@ -8,8 +8,9 @@ void main() {
     const Size(768, 1024),
     const Size(1366, 900),
   ]) {
-    testWidgets('registration card fits ${size.width.toInt()}px viewport',
-        (WidgetTester tester) async {
+    testWidgets('registration card fits ${size.width.toInt()}px viewport', (
+      WidgetTester tester,
+    ) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -22,6 +23,12 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
 
       expect(find.text('Create Account'), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.text('Create Account')).style?.color,
+        Colors.white,
+        reason: 'Registration should use the dark auth-card design.',
+      );
+      expect(find.text('Enter your real name'), findsNothing);
       expect(tester.takeException(), isNull);
     });
   }

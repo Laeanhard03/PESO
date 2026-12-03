@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../Reusable_Designs/animated_entrance.dart';
 import '../Reusable_Designs/design_tokens.dart';
+import '../Reusable_Designs/peso_theme.dart';
 
 /// Public PESO/DOLE information, not a guarantee of local applications.
 @immutable
@@ -28,7 +30,9 @@ class PesoServiceEntry {
 }
 
 class PesoPublicServices extends StatefulWidget {
-  const PesoPublicServices({super.key});
+  const PesoPublicServices({super.key, this.scrollController});
+
+  final ScrollController? scrollController;
 
   static const String pesoGroup = 'PESO assistance';
   static const String programsGroup = 'Programs & benefits';
@@ -288,7 +292,10 @@ class PesoPublicServices extends StatefulWidget {
               const SizedBox(height: 16),
               Text(
                 'Official reference: ${service.sourceLabel}',
-                style: const TextStyle(fontSize: 12, color: Color(0xFF435249)),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: dialogContext.pesoTextMuted,
+                ),
               ),
             ],
           ),
@@ -339,7 +346,9 @@ class _PesoPublicServicesState extends State<PesoPublicServices> {
     return Container(
       key: const Key('peso-public-services'),
       width: double.infinity,
-      color: PesoTokens.brandGreenDark,
+      color: context.isPesoDark
+          ? PesoTheme.darkPageBackground
+          : PesoTokens.brandGreenDark,
       padding: EdgeInsets.symmetric(
         horizontal: compact ? 16 : 36,
         vertical: compact ? 36 : 54,
@@ -381,7 +390,7 @@ class _PesoPublicServicesState extends State<PesoPublicServices> {
                   textInputAction: TextInputAction.search,
                   decoration: InputDecoration(
                     filled: true,
-                    fillColor: Colors.white,
+                    fillColor: context.pesoInputSurface,
                     hintText: 'Search e.g. SEAP, GIP, training',
                     prefixIcon: const Icon(Icons.search_rounded),
                     suffixIcon: query.isNotEmpty
@@ -410,9 +419,13 @@ class _PesoPublicServicesState extends State<PesoPublicServices> {
                       label: Text(group),
                       selected: _group == group,
                       onSelected: (_) => setState(() => _group = group),
-                      selectedColor: const Color(0xFFD0EDDB),
-                      backgroundColor: Colors.white,
-                      labelStyle: const TextStyle(color: Color(0xFF173F2C)),
+                      selectedColor: context.pesoAccent,
+                      backgroundColor: context.pesoSurface,
+                      labelStyle: TextStyle(
+                        color: _group == group
+                            ? Colors.white
+                            : context.pesoTextSecondary,
+                      ),
                     ),
                 ],
               ),
@@ -443,28 +456,50 @@ class _PesoPublicServicesState extends State<PesoPublicServices> {
                     spacing: 18,
                     runSpacing: 18,
                     children: [
-                      for (final entry in entries)
-                        SizedBox(
-                          width: cardWidth,
-                          child: _ServiceCard(
-                            entry: entry,
-                            onDetails: () => PesoPublicServices.showDetails(
-                              context,
-                              entry.code,
-                            ),
-                          ),
+                      for (var index = 0; index < entries.length; index++)
+                        Builder(
+                          builder: (context) {
+                            final entry = entries[index];
+                            final card = SizedBox(
+                              width: cardWidth,
+                              child: _ServiceCard(
+                                entry: entry,
+                                onDetails: () => PesoPublicServices.showDetails(
+                                  context,
+                                  entry.code,
+                                ),
+                              ),
+                            );
+                            final scrollController = widget.scrollController;
+                            if (scrollController == null) return card;
+                            return ScrollReveal(
+                              key: ValueKey<String>(
+                                'service-reveal-${entry.code}',
+                              ),
+                              scrollController: scrollController,
+                              delay: Duration(
+                                milliseconds: (index % (compact ? 1 : 3)) * 80,
+                              ),
+                              beginOffset: Offset(
+                                index.isEven ? -0.035 : 0.035,
+                                0,
+                              ),
+                              zoom: true,
+                              child: card,
+                            );
+                          },
                         ),
                     ],
                   );
                 },
               ),
               const SizedBox(height: 20),
-              const Text(
+              Text(
                 'Sources: DOLE, PhilJobNet/PEIS, RA 11261 and supplied PESO '
                 'Montalban photographs. SEAP local program details '
                 'remain unverified.',
                 textAlign: TextAlign.center,
-                style: TextStyle(
+                style: const TextStyle(
                   color: Colors.white,
                   height: 1.5,
                   fontSize: 12,
@@ -486,54 +521,58 @@ class _ServiceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      key: Key('service-card-${entry.code}'),
-      color: Colors.white,
-      elevation: 1,
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: SizedBox(
-          height: 195,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(entry.icon, color: PesoTokens.brandGreenDark, size: 27),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      entry.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 17,
-                        height: 1.25,
-                        fontWeight: FontWeight.w700,
+    return HoverGlow(
+      glowColor: context.pesoAccent,
+      borderRadius: BorderRadius.circular(14),
+      child: Card(
+        key: Key('service-card-${entry.code}'),
+        color: context.pesoSurface,
+        elevation: 1,
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: SizedBox(
+            height: 195,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(entry.icon, color: context.pesoAccent, size: 27),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        entry.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 17,
+                          height: 1.25,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Text(
-                entry.summary,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(height: 1.45, fontSize: 14),
-              ),
-              const Spacer(),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: OutlinedButton.icon(
-                  onPressed: onDetails,
-                  icon: const Icon(Icons.info_outline_rounded, size: 17),
-                  label: const Text('View details'),
+                  ],
                 ),
-              ),
-            ],
+                const SizedBox(height: 10),
+                Text(
+                  entry.summary,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(height: 1.45, fontSize: 14),
+                ),
+                const Spacer(),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    onPressed: onDetails,
+                    icon: const Icon(Icons.info_outline_rounded, size: 17),
+                    label: const Text('View details'),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

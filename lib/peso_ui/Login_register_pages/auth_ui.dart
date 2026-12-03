@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:video_player/video_player.dart';
 
 import '../../peso_logic/registration_identity_merge.dart';
 import '../../peso_services/applicant_draft_service.dart';
@@ -579,11 +581,6 @@ class _AuthPageState extends State<AuthPage> {
                     context,
                     MaterialPageRoute(builder: (_) => const LandingPage()),
                   ),
-                  onScrollToTop: () => _scrollController.animateTo(
-                    0,
-                    duration: const Duration(milliseconds: 220),
-                    curve: Curves.easeInOut,
-                  ),
                 ),
               ],
             ),
@@ -618,7 +615,7 @@ class _AuthPageState extends State<AuthPage> {
     final width = MediaQuery.sizeOf(context).width;
     final narrow = width < 980;
     final isLogin = _currentView == AuthView.login;
-    final isLight = !isLogin;
+    const isLight = false;
     final showHero = isLogin && !narrow;
     final compact = width < 600;
     Widget introduction({bool insideCard = false}) => Column(
@@ -683,75 +680,122 @@ class _AuthPageState extends State<AuthPage> {
           colors: [Color(0xFF07160F), Color(0xFF103F2C), Color(0xFF071B14)],
         ),
       ),
-      padding: EdgeInsets.symmetric(
-        horizontal: compact ? 16 : (narrow ? 28 : 50),
-        vertical: compact ? 28 : 56,
-      ),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1160),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              if (showHero) ...[
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.only(right: 56),
-                    child: introduction(),
-                  ),
-                ),
-                const SizedBox(width: 16),
-              ],
-              Flexible(
-                flex: showHero ? 0 : 1,
-                child: AnimatedSize(
-                  duration: const Duration(milliseconds: 200),
-                  alignment: Alignment.topCenter,
-                  child: Container(
-                    width: isLogin ? 470 : 580,
-                    padding: EdgeInsets.all(compact ? 23 : 38),
-                    decoration: BoxDecoration(
-                      color: isLight ? Colors.white : const Color(0xFF183A2D),
-                      borderRadius: BorderRadius.circular(26),
-                      border: Border.all(
-                        color: isLight
-                            ? const Color(0xFFE0E6E2)
-                            : const Color(0xFF436A58),
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: .20),
-                          blurRadius: 35,
-                          offset: const Offset(0, 16),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (isLogin && narrow) ...[
-                          introduction(insideCard: true),
-                          const SizedBox(height: 27),
-                          Divider(color: Colors.white.withValues(alpha: .17)),
-                          const SizedBox(height: 20),
-                        ],
-                        AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 180),
-                          child: KeyedSubtree(
-                            key: ValueKey<AuthView>(_currentView),
-                            child: _buildCurrentAuthView(pesoGreen, isLight),
-                          ),
-                        ),
-                      ],
-                    ),
+      child: Stack(
+        children: [
+          if (isLogin || _currentView == AuthView.register) ...[
+            const Positioned.fill(
+              child: _AuthVideoBackground(
+                key: ValueKey<String>('auth-video-background'),
+              ),
+            ),
+            const Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Color(0xA807160F),
+                      Color(0x9E103F2C),
+                      Color(0xB0071B14),
+                    ],
                   ),
                 ),
               ),
-            ],
+            ),
+          ],
+          Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 16 : (narrow ? 28 : 50),
+              vertical: compact ? 28 : 56,
+            ),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1160),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    if (showHero) ...[
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 56),
+                          child: introduction(),
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                    ],
+                    Flexible(
+                      flex: showHero ? 0 : 1,
+                      child: AnimatedSize(
+                        duration: const Duration(milliseconds: 200),
+                        alignment: Alignment.topCenter,
+                        child: Container(
+                          width: isLogin ? 470 : 580,
+                          padding: EdgeInsets.all(compact ? 23 : 38),
+                          decoration: BoxDecoration(
+                            color: const Color(0xCC183A2D),
+                            borderRadius: BorderRadius.circular(26),
+                            border: Border.all(color: const Color(0xFF436A58)),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: .20),
+                                blurRadius: 35,
+                                offset: const Offset(0, 16),
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (isLogin && narrow) ...[
+                                introduction(insideCard: true),
+                                const SizedBox(height: 27),
+                                Divider(
+                                  color: Colors.white.withValues(alpha: .17),
+                                ),
+                                const SizedBox(height: 20),
+                              ],
+                              AnimatedSwitcher(
+                                duration:
+                                    MediaQuery.disableAnimationsOf(context)
+                                    ? Duration.zero
+                                    : const Duration(milliseconds: 260),
+                                switchInCurve: Curves.easeOutCubic,
+                                switchOutCurve: Curves.easeInCubic,
+                                transitionBuilder: (child, animation) {
+                                  final slide = Tween<Offset>(
+                                    begin: const Offset(0, 0.02),
+                                    end: Offset.zero,
+                                  ).animate(animation);
+                                  return FadeTransition(
+                                    opacity: animation,
+                                    child: SlideTransition(
+                                      position: slide,
+                                      child: child,
+                                    ),
+                                  );
+                                },
+                                child: KeyedSubtree(
+                                  key: ValueKey<AuthView>(_currentView),
+                                  child: _buildCurrentAuthView(
+                                    pesoGreen,
+                                    isLight,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -1042,6 +1086,129 @@ class _AuthPageState extends State<AuthPage> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AuthVideoBackground extends StatefulWidget {
+  const _AuthVideoBackground({super.key});
+
+  @override
+  State<_AuthVideoBackground> createState() => _AuthVideoBackgroundState();
+}
+
+class _AuthVideoBackgroundState extends State<_AuthVideoBackground>
+    with WidgetsBindingObserver {
+  late final VideoPlayerController _controller;
+  bool _videoReady = false;
+  bool _reducedMotion = false;
+  bool _videoErrorReported = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _controller = VideoPlayerController.asset('lib/assets/wawa_video.mp4');
+    _controller.addListener(_handleVideoValue);
+    unawaited(_initializeVideo());
+  }
+
+  Future<void> _initializeVideo() async {
+    try {
+      await _controller.initialize();
+      await _controller.setLooping(true);
+      await _controller.setVolume(0);
+      if (!mounted) return;
+      setState(() => _videoReady = true);
+      if (!_reducedMotion) await _setVideoPlayback(true);
+    } on PlatformException catch (error, stackTrace) {
+      _reportVideoError('initialize', error, stackTrace);
+    } on MissingPluginException catch (error, stackTrace) {
+      _reportVideoError('initialize', error, stackTrace);
+    } on UnimplementedError catch (error, stackTrace) {
+      _reportVideoError('initialize', error, stackTrace);
+    }
+  }
+
+  void _reportVideoError(String action, Object error, StackTrace stackTrace) {
+    debugPrint('[AUTH_BACKGROUND_VIDEO] Could not $action video: $error');
+    if (error is! UnimplementedError) debugPrintStack(stackTrace: stackTrace);
+  }
+
+  void _handleVideoValue() {
+    final error = _controller.value.errorDescription;
+    if (error == null || _videoErrorReported) return;
+    _videoErrorReported = true;
+    debugPrint('[AUTH_BACKGROUND_VIDEO] Playback failed: $error');
+  }
+
+  Future<void> _setVideoPlayback(bool play) async {
+    try {
+      if (play) {
+        await _controller.play();
+      } else {
+        await _controller.pause();
+      }
+    } on PlatformException catch (error, stackTrace) {
+      _reportVideoError('update playback for', error, stackTrace);
+    } on MissingPluginException catch (error, stackTrace) {
+      _reportVideoError('update playback for', error, stackTrace);
+    } on UnimplementedError catch (error, stackTrace) {
+      _reportVideoError('update playback for', error, stackTrace);
+    }
+  }
+
+  Future<void> _disposeVideoController() async {
+    try {
+      await _controller.dispose();
+    } on PlatformException catch (error, stackTrace) {
+      _reportVideoError('dispose', error, stackTrace);
+    } on MissingPluginException catch (error, stackTrace) {
+      _reportVideoError('dispose', error, stackTrace);
+    } on UnimplementedError catch (error, stackTrace) {
+      _reportVideoError('dispose', error, stackTrace);
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    if (_reducedMotion == reducedMotion) return;
+    _reducedMotion = reducedMotion;
+    if (_videoReady) unawaited(_setVideoPlayback(!reducedMotion));
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!_videoReady) return;
+    unawaited(
+      _setVideoPlayback(state == AppLifecycleState.resumed && !_reducedMotion),
+    );
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _controller.removeListener(_handleVideoValue);
+    unawaited(_disposeVideoController());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_videoReady) return const SizedBox.expand();
+    final size = _controller.value.size;
+    if (size.width <= 0 || size.height <= 0) return const SizedBox.expand();
+    return ExcludeSemantics(
+      child: FittedBox(
+        fit: BoxFit.cover,
+        child: SizedBox(
+          width: size.width,
+          height: size.height,
+          child: VideoPlayer(_controller),
         ),
       ),
     );

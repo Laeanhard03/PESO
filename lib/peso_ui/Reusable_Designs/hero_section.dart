@@ -1,12 +1,16 @@
+import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:video_player/video_player.dart';
 
+import 'animated_entrance.dart';
 import 'design_tokens.dart';
 import 'peso_logo.dart';
 import 'peso_images.dart';
 
-class HeroSection extends StatelessWidget {
+class HeroSection extends StatefulWidget {
   const HeroSection({
     super.key,
     required this.onPrimaryTap,
@@ -29,21 +33,129 @@ class HeroSection extends StatelessWidget {
   final GlobalKey? createAccountKey;
 
   @override
+  State<HeroSection> createState() => _HeroSectionState();
+}
+
+class _HeroSectionState extends State<HeroSection> with WidgetsBindingObserver {
+  late final VideoPlayerController _videoController;
+  bool _videoReady = false;
+  bool _reducedMotion = false;
+  bool _videoErrorReported = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _videoController = VideoPlayerController.asset(PesoImageAssets.heroVideo);
+    _videoController.addListener(_handleVideoValue);
+    unawaited(_initializeVideo());
+  }
+
+  Future<void> _initializeVideo() async {
+    try {
+      await _videoController.initialize();
+      await _videoController.setLooping(true);
+      await _videoController.setVolume(0);
+      if (!mounted) return;
+      setState(() => _videoReady = true);
+      if (!_reducedMotion) await _videoController.play();
+    } on PlatformException catch (error, stackTrace) {
+      _reportVideoError('initialize', error, stackTrace);
+    } on MissingPluginException catch (error, stackTrace) {
+      _reportVideoError('initialize', error, stackTrace);
+    } on UnimplementedError catch (error, stackTrace) {
+      _reportVideoError('initialize', error, stackTrace);
+    }
+  }
+
+  void _reportVideoError(String action, Object error, StackTrace stackTrace) {
+    debugPrint('[HERO_VIDEO] Could not $action the hero video: $error');
+    if (error is! UnimplementedError) debugPrintStack(stackTrace: stackTrace);
+  }
+
+  void _handleVideoValue() {
+    final error = _videoController.value.errorDescription;
+    if (error == null || _videoErrorReported) return;
+    _videoErrorReported = true;
+    debugPrint('[HERO_VIDEO] Playback failed: $error');
+    if (mounted && _videoReady) setState(() => _videoReady = false);
+  }
+
+  Future<void> _setVideoPlayback(bool play) async {
+    try {
+      if (play) {
+        await _videoController.play();
+      } else {
+        await _videoController.pause();
+      }
+    } on PlatformException catch (error, stackTrace) {
+      _reportVideoError('update playback for', error, stackTrace);
+    } on MissingPluginException catch (error, stackTrace) {
+      _reportVideoError('update playback for', error, stackTrace);
+    } on UnimplementedError catch (error, stackTrace) {
+      _reportVideoError('update playback for', error, stackTrace);
+    }
+  }
+
+  Future<void> _disposeVideoController() async {
+    try {
+      await _videoController.dispose();
+    } on PlatformException catch (error, stackTrace) {
+      _reportVideoError('dispose', error, stackTrace);
+    } on MissingPluginException catch (error, stackTrace) {
+      _reportVideoError('dispose', error, stackTrace);
+    } on UnimplementedError catch (error, stackTrace) {
+      _reportVideoError('dispose', error, stackTrace);
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    if (_reducedMotion == reducedMotion) return;
+    _reducedMotion = reducedMotion;
+    if (_videoReady) unawaited(_setVideoPlayback(!reducedMotion));
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!_videoReady) return;
+    unawaited(
+      _setVideoPlayback(state == AppLifecycleState.resumed && !_reducedMotion),
+    );
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _videoController.removeListener(_handleVideoValue);
+    unawaited(_disposeVideoController());
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxWidth < 700;
         final wide = constraints.maxWidth >= 1000;
         final background = compact
-            ? compactBackgroundAsset ?? backgroundAsset
-            : backgroundAsset;
+            ? widget.compactBackgroundAsset ?? widget.backgroundAsset
+            : widget.backgroundAsset;
         final copy = _HeroCopy(
           compact: compact,
-          onPrimaryTap: onPrimaryTap,
-          onSecondaryTap: onSecondaryTap,
-          exploreJobsKey: exploreJobsKey,
-          createAccountKey: createAccountKey,
+          onPrimaryTap: widget.onPrimaryTap,
+          onSecondaryTap: widget.onSecondaryTap,
+          exploreJobsKey: widget.exploreJobsKey,
+          createAccountKey: widget.createAccountKey,
         );
+        final videoSize = _videoController.value.size;
+        final showVideo =
+            _videoReady &&
+            !_reducedMotion &&
+            videoSize.width > 0 &&
+            videoSize.height > 0;
         return RepaintBoundary(
           child: Container(
             width: double.infinity,
@@ -60,6 +172,25 @@ class HeroSection extends StatelessWidget {
               constraints: BoxConstraints(minHeight: compact ? 560 : 640),
               child: Stack(
                 children: [
+                  if (showVideo)
+                    Positioned.fill(
+                      child: TweenAnimationBuilder<double>(
+                        tween: Tween(begin: 0, end: 1),
+                        duration: const Duration(milliseconds: 350),
+                        builder: (context, opacity, child) =>
+                            Opacity(opacity: opacity, child: child),
+                        child: RepaintBoundary(
+                          child: FittedBox(
+                            fit: BoxFit.cover,
+                            child: SizedBox(
+                              width: videoSize.width,
+                              height: videoSize.height,
+                              child: VideoPlayer(_videoController),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   Positioned.fill(
                     child: DecoratedBox(
                       decoration: BoxDecoration(
@@ -67,13 +198,11 @@ class HeroSection extends StatelessWidget {
                           begin: Alignment.centerLeft,
                           end: Alignment.centerRight,
                           colors: [
-                            const Color(0xFA061811),
-                            const Color(0xE0071E15),
-                            const Color(0x73061811),
+                            const Color(0x8C061811),
+                            const Color(0x50071E15),
+                            const Color(0x0D061811),
                           ],
-                          stops: wide
-                              ? const [0, 0.55, 1]
-                              : const [0, 0.78, 1],
+                          stops: wide ? const [0, 0.55, 1] : const [0, 0.78, 1],
                         ),
                       ),
                     ),
@@ -84,10 +213,7 @@ class HeroSection extends StatelessWidget {
                         gradient: LinearGradient(
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
-                          colors: [
-                            Colors.transparent,
-                            const Color(0x99061811),
-                          ],
+                          colors: [Colors.transparent, const Color(0x2D061811)],
                         ),
                       ),
                     ),
@@ -127,11 +253,12 @@ class HeroSection extends StatelessWidget {
                                   Expanded(
                                     flex: 5,
                                     child: _OpportunityPanel(
-                                      bannerAsset: bannerAsset,
-                                      onPrimaryTap: onPrimaryTap,
+                                      bannerAsset: widget.bannerAsset,
+                                      onPrimaryTap: widget.onPrimaryTap,
                                       onProgramsTap:
-                                          onProgramsTap ?? onPrimaryTap,
-                                      onSecondaryTap: onSecondaryTap,
+                                          widget.onProgramsTap ??
+                                          widget.onPrimaryTap,
+                                      onSecondaryTap: widget.onSecondaryTap,
                                     ),
                                   ),
                                 ],
@@ -142,11 +269,12 @@ class HeroSection extends StatelessWidget {
                                   copy,
                                   const SizedBox(height: 32),
                                   _OpportunityPanel(
-                                    bannerAsset: bannerAsset,
-                                    onPrimaryTap: onPrimaryTap,
+                                    bannerAsset: widget.bannerAsset,
+                                    onPrimaryTap: widget.onPrimaryTap,
                                     onProgramsTap:
-                                        onProgramsTap ?? onPrimaryTap,
-                                    onSecondaryTap: onSecondaryTap,
+                                        widget.onProgramsTap ??
+                                        widget.onPrimaryTap,
+                                    onSecondaryTap: widget.onSecondaryTap,
                                   ),
                                 ],
                               ),
@@ -275,28 +403,30 @@ class _HeroCopy extends StatelessWidget {
           spacing: 12,
           runSpacing: 12,
           children: [
-            FilledButton(
-              key: exploreJobsKey,
-              onPressed: onPrimaryTap,
-              style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFFF2C94C),
-                foregroundColor: const Color(0xFF0F291E),
-                minimumSize: const Size(48, 48),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 22,
-                  vertical: 14,
+            PulseGlow(
+              child: FilledButton(
+                key: exploreJobsKey,
+                onPressed: onPrimaryTap,
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFFF2C94C),
+                  foregroundColor: const Color(0xFF0F291E),
+                  minimumSize: const Size(48, 48),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 22,
+                    vertical: 14,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  textStyle: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
+                child: const Text(
+                  'Explore Job Openings',
+                  textAlign: TextAlign.center,
                 ),
-                textStyle: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              child: const Text(
-                'Explore Job Openings',
-                textAlign: TextAlign.center,
               ),
             ),
             OutlinedButton(
@@ -305,9 +435,7 @@ class _HeroCopy extends StatelessWidget {
               style: OutlinedButton.styleFrom(
                 foregroundColor: Colors.white,
                 backgroundColor: Colors.black.withValues(alpha: 0.34),
-                side: BorderSide(
-                  color: Colors.white.withValues(alpha: 0.28),
-                ),
+                side: BorderSide(color: Colors.white.withValues(alpha: 0.28)),
                 minimumSize: const Size(48, 48),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 22,

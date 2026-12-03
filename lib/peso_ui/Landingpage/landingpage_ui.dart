@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../Login_register_pages/auth_ui.dart';
@@ -11,6 +10,7 @@ import '../Reusable_Designs/reusable_ui.dart';
 import '../Reusable_Designs/peso_images.dart';
 import '../Reusable_Designs/peso_marquee.dart';
 import '../Reusable_Designs/peso_employer_branding.dart';
+import '../Reusable_Designs/peso_theme.dart';
 import '../../peso_services/peso_api_client.dart';
 import '../../peso_services/site_consent_preferences.dart';
 import 'peso_public_services.dart';
@@ -390,18 +390,51 @@ class _LandingPageState extends State<LandingPage> {
       child: Scaffold(
         key: _scaffoldKey,
         extendBodyBehindAppBar: false,
-        backgroundColor: Colors.white,
+        backgroundColor: context.pesoPageSurface,
         floatingActionButton: _showCookieBanner
             ? null
-            : FloatingActionButton.extended(
-                key: const Key('landing-start-spotlight'),
-                heroTag: 'landing-spotlight-help',
-                tooltip: 'Replay the guided page tour',
-                backgroundColor: PesoTokens.brandGreenDark,
-                foregroundColor: Colors.white,
-                onPressed: _startSpotlightTour,
-                icon: const Icon(Icons.tips_and_updates_outlined),
-                label: const Text('Guide me'),
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  AnimatedSwitcher(
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 220),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    transitionBuilder: (child, animation) => FadeTransition(
+                      opacity: animation,
+                      child: ScaleTransition(scale: animation, child: child),
+                    ),
+                    child: _isScrolled
+                        ? FloatingActionButton.small(
+                            key: const Key('landing-scroll-to-top'),
+                            heroTag: 'landing-scroll-to-top',
+                            tooltip: 'Back to top',
+                            backgroundColor: PesoTokens.brandGreenDark,
+                            foregroundColor: Colors.white,
+                            onPressed: _scrollToTop,
+                            child: const Icon(Icons.arrow_upward_rounded),
+                          )
+                        : const SizedBox.shrink(
+                            key: ValueKey<String>(
+                              'landing-scroll-to-top-hidden',
+                            ),
+                          ),
+                  ),
+                  const SizedBox(height: 12),
+                  FloatingActionButton.extended(
+                    key: const Key('landing-start-spotlight'),
+                    heroTag: 'landing-spotlight-help',
+                    tooltip: 'Replay the guided page tour',
+                    backgroundColor: PesoTokens.brandGreenDark,
+                    foregroundColor: Colors.white,
+                    onPressed: _startSpotlightTour,
+                    icon: const Icon(Icons.tips_and_updates_outlined),
+                    label: const Text('Guide me'),
+                  ),
+                ],
               ),
         appBar: AdaptiveNavBar(
           activeIndex: _activePageIndex,
@@ -472,7 +505,6 @@ class _LandingPageState extends State<LandingPage> {
                   setState(() => _activePageIndex = index);
                   _scrollToTop();
                 },
-                onScrollToTop: _scrollToTop,
                 onServiceRequested: (code) =>
                     PesoPublicServices.showDetails(context, code),
               ),
@@ -520,7 +552,7 @@ class _LandingPageState extends State<LandingPage> {
   Widget _buildHomeContent() {
     return Column(
       children: [
-        _ScrollReveal(
+        ScrollReveal(
           scrollController: _scrollController,
           child: HeroSection(
             exploreJobsKey: _tourExploreJobs,
@@ -545,41 +577,45 @@ class _LandingPageState extends State<LandingPage> {
             },
           ),
         ),
+        const SizedBox(
+          key: ValueKey<String>('home-hero-ticker-gap'),
+          height: PesoTokens.spacingLG,
+        ),
         _buildHomeTicker(),
-        _ScrollReveal(
+        ScrollReveal(
           scrollController: _scrollController,
           child: _buildHowItWorks(),
         ),
-        _homeSectionBridge(Colors.white, PesoTokens.surfaceNeutral),
-        _ScrollReveal(
+        _homeSectionBridge(context.pesoSurface, context.pesoPageSurface),
+        ScrollReveal(
           scrollController: _scrollController,
+          beginOffset: const Offset(-0.035, 0),
           child: _buildSearchAndFilters(isDedicated: false),
         ),
-        _ScrollReveal(
+        ScrollReveal(
           scrollController: _scrollController,
+          beginOffset: const Offset(0.035, 0),
           child: _buildRecommendedJobs(),
         ),
-        _ScrollReveal(
+        ScrollReveal(
           key: const ValueKey<String>('home-partners-scroll-reveal'),
           scrollController: _scrollController,
+          beginOffset: const Offset(-0.035, 0),
           child: _buildPartnersStrip(),
         ),
-        _homeSectionBridge(PesoTokens.surfaceNeutral, PesoTokens.brandGreen),
-        _ScrollReveal(
+        _homeSectionBridge(context.pesoPageSurface, PesoTokens.brandGreen),
+        ScrollReveal(
           key: const ValueKey<String>('home-programs-scroll-reveal'),
           scrollController: _scrollController,
-          child: const PesoPublicServices(),
+          child: PesoPublicServices(scrollController: _scrollController),
         ),
-        _ScrollReveal(
+        ScrollReveal(
           key: const ValueKey<String>('home-faq-scroll-reveal'),
           scrollController: _scrollController,
+          beginOffset: const Offset(-0.035, 0),
           child: _buildFaq(),
         ),
-        _ScrollReveal(
-          key: const ValueKey<String>('home-download-scroll-reveal'),
-          scrollController: _scrollController,
-          child: _buildDownloadApp(),
-        ),
+        _buildDownloadApp(),
       ],
     );
   }
@@ -611,6 +647,7 @@ class _LandingPageState extends State<LandingPage> {
       'NSRP FORM 1 READY',
     ];
     return Container(
+      key: const ValueKey<String>('home-ticker'),
       width: double.infinity,
       decoration: const BoxDecoration(
         color: PesoTokens.brandGreen,
@@ -666,7 +703,7 @@ class _LandingPageState extends State<LandingPage> {
     }).toList();
 
     return Container(
-      color: PesoTokens.surfaceNeutral,
+      color: context.pesoPageSurface,
       padding: EdgeInsets.fromLTRB(
         isMobile ? PesoTokens.spacingMD : PesoTokens.spacing2XL,
         isMobile ? PesoTokens.spacingLG : PesoTokens.spacing3XL,
@@ -681,15 +718,22 @@ class _LandingPageState extends State<LandingPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                AnimatedEntrance(delay: 0, child: _buildJobsIntro(isMobile)),
+                ScrollReveal(
+                  scrollController: _scrollController,
+                  beginOffset: const Offset(-0.035, 0),
+                  child: _buildJobsIntro(isMobile),
+                ),
                 const SizedBox(height: PesoTokens.spacingLG),
-                AnimatedEntrance(
-                  delay: 100,
+                ScrollReveal(
+                  scrollController: _scrollController,
+                  delay: const Duration(milliseconds: 100),
+                  beginOffset: const Offset(0.035, 0),
                   child: _buildJobsSearchAndFilters(isMobile),
                 ),
                 const SizedBox(height: PesoTokens.spacing3XL),
-                AnimatedEntrance(
-                  delay: 180,
+                ScrollReveal(
+                  scrollController: _scrollController,
+                  delay: const Duration(milliseconds: 180),
                   child: _buildJobsResults(visibleJobs, isMobile),
                 ),
                 if (_publicNextPageToken != null && !_publicJobsLoading)
@@ -713,8 +757,9 @@ class _LandingPageState extends State<LandingPage> {
                     ),
                   ),
                 const SizedBox(height: PesoTokens.spacing3XL),
-                AnimatedEntrance(
-                  delay: 260,
+                ScrollReveal(
+                  scrollController: _scrollController,
+                  delay: const Duration(milliseconds: 260),
                   child: _buildJobsCallToAction(isMobile),
                 ),
               ],
@@ -731,9 +776,9 @@ class _LandingPageState extends State<LandingPage> {
         isMobile ? PesoTokens.spacingLG : PesoTokens.spacing3XL,
       ),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: context.pesoSurface,
         borderRadius: BorderRadius.circular(PesoTokens.radiusContainer),
-        border: Border.all(color: const Color(0xFFDCE5E0)),
+        border: Border.all(color: context.pesoBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -744,7 +789,7 @@ class _LandingPageState extends State<LandingPage> {
               vertical: PesoTokens.spacingSM,
             ),
             decoration: BoxDecoration(
-              color: PesoTokens.brandGreenLight,
+              color: context.pesoSoftGreen,
               borderRadius: BorderRadius.circular(PesoTokens.radiusFull),
             ),
             child: Text(
@@ -760,7 +805,7 @@ class _LandingPageState extends State<LandingPage> {
           Text(
             'Find work that moves you forward.',
             style: PesoTokens.displaySmall.copyWith(
-              color: PesoTokens.textPrimary,
+              color: context.pesoTextPrimary,
               fontSize: isMobile ? 32 : 42,
               height: 1.12,
             ),
@@ -769,7 +814,7 @@ class _LandingPageState extends State<LandingPage> {
           Text(
             'Explore local opportunities, compare the details, and sign in to check your fit and apply.',
             style: PesoTokens.bodyLarge.copyWith(
-              color: PesoTokens.textSecondary,
+              color: context.pesoTextSecondary,
             ),
           ),
         ],
@@ -804,9 +849,9 @@ class _LandingPageState extends State<LandingPage> {
         isMobile ? PesoTokens.spacingMD : PesoTokens.spacingLG,
       ),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: context.pesoSurface,
         borderRadius: BorderRadius.circular(PesoTokens.radiusCard),
-        border: Border.all(color: const Color(0xFFDCE5E0)),
+        border: Border.all(color: context.pesoBorder),
         boxShadow: PesoTokens.shadowSM,
       ),
       child: Column(
@@ -834,7 +879,7 @@ class _LandingPageState extends State<LandingPage> {
                       icon: const Icon(Icons.close_rounded),
                     ),
               filled: true,
-              fillColor: PesoTokens.surfaceNeutral,
+              fillColor: context.pesoInputSurface,
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(PesoTokens.radiusInput),
                 borderSide: BorderSide.none,
@@ -858,17 +903,17 @@ class _LandingPageState extends State<LandingPage> {
                   setState(() => _selectedJobFilter = filter);
                   unawaited(_loadPublicJobs());
                 },
-                selectedColor: PesoTokens.brandGreenLight,
-                backgroundColor: Colors.white,
+                selectedColor: context.pesoSoftGreen,
+                backgroundColor: context.pesoRaisedSurface,
                 side: BorderSide(
                   color: selected
                       ? PesoTokens.brandGreen.withValues(alpha: 0.45)
-                      : const Color(0xFFDCE5E0),
+                      : context.pesoBorder,
                 ),
                 labelStyle: PesoTokens.labelMedium.copyWith(
                   color: selected
                       ? PesoTokens.brandGreenDark
-                      : PesoTokens.textSecondary,
+                      : context.pesoTextSecondary,
                   fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                 ),
                 showCheckmark: false,
@@ -897,6 +942,7 @@ class _LandingPageState extends State<LandingPage> {
                   Text(
                     'Open opportunities',
                     style: PesoTokens.headlineLarge.copyWith(
+                      color: context.pesoTextPrimary,
                       fontSize: isMobile ? 25 : 32,
                     ),
                   ),
@@ -904,7 +950,7 @@ class _LandingPageState extends State<LandingPage> {
                   Text(
                     '${jobs.length} ${jobs.length == 1 ? 'role' : 'roles'} shown',
                     style: PesoTokens.bodyMedium.copyWith(
-                      color: PesoTokens.textMuted,
+                      color: context.pesoTextMuted,
                     ),
                   ),
                 ],
@@ -955,13 +1001,27 @@ class _LandingPageState extends State<LandingPage> {
                               const SizedBox(width: PesoTokens.spacingLG),
                             Expanded(
                               child: column < rowJobs.length
-                                  ? _LandingJobCard(
-                                      job: rowJobs[column],
-                                      onApply: () => Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) => const AuthPage(
-                                            initialIsLogin: true,
+                                  ? ScrollReveal(
+                                      key: ValueKey<String>(
+                                        'landing-job-${rowJobs[column].id}',
+                                      ),
+                                      scrollController: _scrollController,
+                                      delay: Duration(
+                                        milliseconds: column * 90,
+                                      ),
+                                      beginOffset: Offset(
+                                        column.isEven ? -0.035 : 0.035,
+                                        0,
+                                      ),
+                                      zoom: true,
+                                      child: _LandingJobCard(
+                                        job: rowJobs[column],
+                                        onApply: () => Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                            builder: (_) => const AuthPage(
+                                              initialIsLogin: true,
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -986,24 +1046,29 @@ class _LandingPageState extends State<LandingPage> {
       width: double.infinity,
       padding: const EdgeInsets.all(PesoTokens.spacing3XL),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: context.pesoSurface,
         borderRadius: BorderRadius.circular(PesoTokens.radiusCard),
-        border: Border.all(color: const Color(0xFFDCE5E0)),
+        border: Border.all(color: context.pesoBorder),
       ),
       child: Column(
         children: [
-          const Icon(
+          Icon(
             Icons.search_off_rounded,
             size: 38,
-            color: PesoTokens.textMuted,
+            color: context.pesoTextMuted,
           ),
           const SizedBox(height: PesoTokens.spacingMD),
-          Text('No roles match your search', style: PesoTokens.headlineSmall),
+          Text(
+            'No roles match your search',
+            style: PesoTokens.headlineSmall.copyWith(
+              color: context.pesoTextPrimary,
+            ),
+          ),
           const SizedBox(height: PesoTokens.spacingSM),
           Text(
             'Try another keyword or choose a different role type.',
             textAlign: TextAlign.center,
-            style: PesoTokens.bodyMedium.copyWith(color: PesoTokens.textMuted),
+            style: PesoTokens.bodyMedium.copyWith(color: context.pesoTextMuted),
           ),
         ],
       ),
@@ -1016,9 +1081,9 @@ class _LandingPageState extends State<LandingPage> {
         isMobile ? PesoTokens.spacingLG : PesoTokens.spacing2XL,
       ),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: context.pesoSurface,
         borderRadius: BorderRadius.circular(PesoTokens.radiusContainer),
-        border: Border.all(color: PesoTokens.brandGreenLight),
+        border: Border.all(color: context.pesoBorder),
       ),
       child: isMobile
           ? Column(
@@ -1047,11 +1112,16 @@ class _LandingPageState extends State<LandingPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Ready for your next step?', style: PesoTokens.headlineSmall),
+        Text(
+          'Ready for your next step?',
+          style: PesoTokens.headlineSmall.copyWith(
+            color: context.pesoTextPrimary,
+          ),
+        ),
         const SizedBox(height: PesoTokens.spacingXS),
         Text(
           'Sign in to review your qualifications and continue with an application.',
-          style: PesoTokens.bodySmall.copyWith(color: PesoTokens.textMuted),
+          style: PesoTokens.bodySmall.copyWith(color: context.pesoTextMuted),
         ),
       ],
     );
@@ -1168,18 +1238,18 @@ class _LandingPageState extends State<LandingPage> {
             selected: _selectedGalleryFilter == filter,
             onSelected: (_) => setState(() => _selectedGalleryFilter = filter),
             showCheckmark: false,
-            backgroundColor: Colors.white,
-            selectedColor: PesoTokens.brandGreen,
+            backgroundColor: context.pesoRaisedSurface,
+            selectedColor: context.pesoAccent,
             labelStyle: PesoTokens.labelSmall.copyWith(
               color: _selectedGalleryFilter == filter
                   ? Colors.white
-                  : PesoTokens.textMuted,
+                  : context.pesoTextMuted,
               fontWeight: FontWeight.w700,
             ),
             side: BorderSide(
               color: _selectedGalleryFilter == filter
-                  ? PesoTokens.brandGreen
-                  : PesoTokens.brandGreenLight,
+                  ? context.pesoAccent
+                  : context.pesoBorder,
             ),
             shape: const StadiumBorder(),
           ),
@@ -1201,6 +1271,7 @@ class _LandingPageState extends State<LandingPage> {
         Text(
           'PESO Montalban in Action',
           style: PesoTokens.displayMedium.copyWith(
+            color: context.pesoTextPrimary,
             fontSize: 28,
             fontWeight: FontWeight.w700,
             height: 1.2,
@@ -1210,7 +1281,7 @@ class _LandingPageState extends State<LandingPage> {
         const SizedBox(height: 6),
         Text(
           'Recruitment activities and job fairs shown in the PESO Montalban project reference.',
-          style: PesoTokens.bodyMedium.copyWith(color: PesoTokens.textMuted),
+          style: PesoTokens.bodyMedium.copyWith(color: context.pesoTextMuted),
         ),
       ],
     );
@@ -1234,7 +1305,7 @@ class _LandingPageState extends State<LandingPage> {
           );
 
     return Container(
-      color: PesoTokens.surfaceNeutral,
+      color: context.pesoPageSurface,
       padding: EdgeInsets.only(
         top: isMobile ? PesoTokens.spacing2XL : PesoTokens.spacing3XL,
         bottom: PesoTokens.spacing3XL,
@@ -1244,7 +1315,11 @@ class _LandingPageState extends State<LandingPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _ScrollReveal(scrollController: _scrollController, child: header),
+          ScrollReveal(
+            scrollController: _scrollController,
+            beginOffset: const Offset(-0.035, 0),
+            child: header,
+          ),
           const SizedBox(height: PesoTokens.spacing2XL),
           LayoutBuilder(
             builder: (context, constraints) {
@@ -1281,8 +1356,19 @@ class _LandingPageState extends State<LandingPage> {
                             position < visibleIndexes.length;
                             position++
                           )
-                            _ScrollReveal(
+                            ScrollReveal(
+                              key: ValueKey<String>(
+                                'gallery-reveal-${visibleIndexes[position]}',
+                              ),
                               scrollController: _scrollController,
+                              delay: Duration(
+                                milliseconds: (position % columns) * 90,
+                              ),
+                              beginOffset: Offset(
+                                position.isEven ? -0.035 : 0.035,
+                                0,
+                              ),
+                              zoom: true,
                               child: useManagedGallery
                                   ? _buildManagedGalleryImageCard(
                                       _managedGallery[visibleIndexes[position]],
@@ -1304,100 +1390,105 @@ class _LandingPageState extends State<LandingPage> {
   }
 
   Widget _buildTargetGalleryCard(_PesoGalleryItem item, double width) {
-    return Semantics(
-      label: '${item.title}. ${item.description}',
-      button: true,
-      child: SizedBox(
-        width: width,
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: () => _showGalleryPhoto(item),
-            borderRadius: BorderRadius.circular(PesoTokens.radiusCard),
-            child: Container(
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(PesoTokens.radiusCard),
-                border: Border.all(color: PesoTokens.brandGreenLight),
-                boxShadow: PesoTokens.shadowSM,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  AspectRatio(
-                    aspectRatio: 16 / 9,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        Image.asset(
-                          item.asset,
-                          fit: BoxFit.cover,
-                          cacheWidth: width > 700 ? 850 : 760,
-                          errorBuilder: (_, _, _) => Container(
-                            color: PesoTokens.brandGreenPale,
-                            child: const Center(
-                              child: Icon(Icons.broken_image_outlined),
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          left: 12,
-                          top: 12,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: PesoTokens.brandGreen,
-                              borderRadius: BorderRadius.circular(
-                                PesoTokens.radiusFull,
-                              ),
-                            ),
-                            child: Text(
-                              item.tag,
-                              style: PesoTokens.labelSmall.copyWith(
-                                color: Colors.white,
-                                fontSize: 9,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.5,
+    return HoverGlow(
+      glowColor: context.pesoAccent,
+      borderRadius: BorderRadius.circular(PesoTokens.radiusCard),
+      child: Semantics(
+        label: '${item.title}. ${item.description}',
+        button: true,
+        child: SizedBox(
+          width: width,
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: () => _showGalleryPhoto(item),
+              borderRadius: BorderRadius.circular(PesoTokens.radiusCard),
+              child: Container(
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  color: context.pesoSurface,
+                  borderRadius: BorderRadius.circular(PesoTokens.radiusCard),
+                  border: Border.all(color: context.pesoBorder),
+                  boxShadow: PesoTokens.shadowSM,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    AspectRatio(
+                      aspectRatio: 16 / 9,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Image.asset(
+                            item.asset,
+                            fit: BoxFit.cover,
+                            cacheWidth: width > 700 ? 850 : 760,
+                            errorBuilder: (_, _, _) => Container(
+                              color: context.pesoSoftGreen,
+                              child: const Center(
+                                child: Icon(Icons.broken_image_outlined),
                               ),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.all(PesoTokens.spacingMD),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          item.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: PesoTokens.headlineSmall.copyWith(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                            height: 1.25,
+                          Positioned(
+                            left: 12,
+                            top: 12,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: PesoTokens.brandGreen,
+                                borderRadius: BorderRadius.circular(
+                                  PesoTokens.radiusFull,
+                                ),
+                              ),
+                              child: Text(
+                                item.tag,
+                                style: PesoTokens.labelSmall.copyWith(
+                                  color: context.pesoSurface,
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.5,
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          item.description,
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
-                          style: PesoTokens.bodySmall.copyWith(
-                            color: PesoTokens.textMuted,
-                            height: 1.4,
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                    Padding(
+                      padding: const EdgeInsets.all(PesoTokens.spacingMD),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: PesoTokens.headlineSmall.copyWith(
+                              color: context.pesoTextPrimary,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              height: 1.25,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            item.description,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: PesoTokens.bodySmall.copyWith(
+                              color: context.pesoTextMuted,
+                              height: 1.4,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -1412,7 +1503,7 @@ class _LandingPageState extends State<LandingPage> {
       builder: (dialogContext) {
         return Dialog(
           insetPadding: const EdgeInsets.all(PesoTokens.spacingMD),
-          backgroundColor: Colors.white,
+          backgroundColor: dialogContext.pesoSurface,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(PesoTokens.radiusContainer),
           ),
@@ -1429,7 +1520,7 @@ class _LandingPageState extends State<LandingPage> {
                       item.asset,
                       fit: BoxFit.cover,
                       errorBuilder: (_, _, _) => Container(
-                        color: PesoTokens.brandGreenPale,
+                        color: context.pesoSoftGreen,
                         child: const Center(
                           child: Icon(Icons.broken_image_outlined),
                         ),
@@ -1453,6 +1544,7 @@ class _LandingPageState extends State<LandingPage> {
                         Text(
                           item.title,
                           style: PesoTokens.headlineSmall.copyWith(
+                            color: dialogContext.pesoTextPrimary,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
@@ -1460,7 +1552,7 @@ class _LandingPageState extends State<LandingPage> {
                         Text(
                           item.description,
                           style: PesoTokens.bodyMedium.copyWith(
-                            color: PesoTokens.textMuted,
+                            color: dialogContext.pesoTextMuted,
                             height: 1.5,
                           ),
                         ),
@@ -1491,55 +1583,62 @@ class _LandingPageState extends State<LandingPage> {
     final title = item['title']?.toString().trim() ?? 'PESO activity';
     final caption = item['caption']?.toString().trim() ?? '';
     final url = item['imageUrl']?.toString() ?? '';
-    return Semantics(
-      label: caption.isEmpty ? title : '$title. $caption',
-      image: true,
-      child: SizedBox(
-        width: width,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(PesoTokens.radiusContainer),
-              child: AspectRatio(
-                aspectRatio: 16 / 10,
-                child: url.startsWith('asset:')
-                    ? Image.asset(
-                        url.substring(6),
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) =>
-                            const Icon(Icons.broken_image_outlined),
-                      )
-                    : Image.network(
-                        url,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => Container(
-                          color: PesoTokens.surfaceNeutral,
-                          alignment: Alignment.center,
-                          child: const Icon(
-                            Icons.broken_image_outlined,
-                            size: 36,
+    return HoverGlow(
+      glowColor: context.pesoAccent,
+      borderRadius: BorderRadius.circular(PesoTokens.radiusContainer),
+      child: Semantics(
+        label: caption.isEmpty ? title : '$title. $caption',
+        image: true,
+        child: SizedBox(
+          width: width,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(PesoTokens.radiusContainer),
+                child: AspectRatio(
+                  aspectRatio: 16 / 10,
+                  child: url.startsWith('asset:')
+                      ? Image.asset(
+                          url.substring(6),
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) =>
+                              const Icon(Icons.broken_image_outlined),
+                        )
+                      : Image.network(
+                          url,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => Container(
+                            color: context.pesoPageSurface,
+                            alignment: Alignment.center,
+                            child: const Icon(
+                              Icons.broken_image_outlined,
+                              size: 36,
+                            ),
                           ),
                         ),
-                      ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              title,
-              style: PesoTokens.bodySmall.copyWith(fontWeight: FontWeight.w800),
-            ),
-            if (caption.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  caption,
-                  style: PesoTokens.bodySmall.copyWith(
-                    color: PesoTokens.textMuted,
-                  ),
                 ),
               ),
-          ],
+              const SizedBox(height: 8),
+              Text(
+                title,
+                style: PesoTokens.bodySmall.copyWith(
+                  color: context.pesoTextPrimary,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              if (caption.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    caption,
+                    style: PesoTokens.bodySmall.copyWith(
+                      color: context.pesoTextMuted,
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -1548,12 +1647,195 @@ class _LandingPageState extends State<LandingPage> {
   // ==========================================
   // EMPLOYER PARTNERS
   // ==========================================
+  String _partnerSlug(String name) => name
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+      .replaceAll(RegExp(r'^-|-$'), '');
+
+  String _normalizedPartnerName(String name) =>
+      name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
+
+  List<_LandingJob> _jobsForPartner(String name) {
+    final partner = _normalizedPartnerName(name);
+    if (partner.isEmpty) return const [];
+    return _featuredJobs.where((job) {
+      final company = _normalizedPartnerName(job.company);
+      return company == partner ||
+          company.startsWith('$partner ') ||
+          partner.startsWith('$company ');
+    }).toList();
+  }
+
+  Widget _partnerLogoImage(String source, String name) {
+    final isAsset = source.startsWith('asset:');
+    final imagePath = isAsset ? source.substring(6) : source;
+    if (imagePath.isEmpty) {
+      return Center(
+        child: Text(
+          name,
+          textAlign: TextAlign.center,
+          style: PesoTokens.bodySmall.copyWith(color: context.pesoTextMuted),
+        ),
+      );
+    }
+
+    Widget fallback(
+      BuildContext context,
+      Object error,
+      StackTrace? stackTrace,
+    ) {
+      return Center(
+        child: Text(
+          name,
+          textAlign: TextAlign.center,
+          style: PesoTokens.bodySmall.copyWith(color: context.pesoTextMuted),
+        ),
+      );
+    }
+
+    return isAsset
+        ? Image.asset(
+            imagePath,
+            fit: BoxFit.contain,
+            cacheWidth: 340,
+            errorBuilder: fallback,
+          )
+        : Image.network(
+            imagePath,
+            fit: BoxFit.contain,
+            cacheWidth: 340,
+            errorBuilder: fallback,
+          );
+  }
+
+  void _showPartnerDetails({
+    required String name,
+    required String imageSource,
+    String? websiteUrl,
+  }) {
+    final jobs = _jobsForPartner(name);
+    final website = Uri.tryParse(websiteUrl?.trim() ?? '');
+    final safeWebsite =
+        website != null && website.scheme == 'https' && website.host.isNotEmpty
+        ? website
+        : null;
+
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        key: ValueKey<String>('partner-detail-${_partnerSlug(name)}'),
+        title: Row(
+          children: [
+            SizedBox(
+              width: 72,
+              height: 56,
+              child: _partnerLogoImage(imageSource, name),
+            ),
+            const SizedBox(width: PesoTokens.spacingMD),
+            Expanded(
+              child: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Current PESO vacancies',
+                  style: PesoTokens.bodyLarge.copyWith(
+                    color: PesoTokens.brandGreen,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: PesoTokens.spacingSM),
+                if (jobs.isEmpty)
+                  Text(
+                    'No current vacancies for $name are published here yet. '
+                    'Check PESO Montalban for verified hiring updates.',
+                    style: PesoTokens.bodyMedium.copyWith(
+                      color: context.pesoTextMuted,
+                    ),
+                  )
+                else
+                  for (final job in jobs) ...[
+                    Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(
+                        bottom: PesoTokens.spacingSM,
+                      ),
+                      padding: const EdgeInsets.all(PesoTokens.spacingMD),
+                      decoration: BoxDecoration(
+                        color: dialogContext.pesoRaisedSurface,
+                        borderRadius: BorderRadius.circular(
+                          PesoTokens.radiusCard,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            job.title,
+                            style: PesoTokens.bodyMedium.copyWith(
+                              color: dialogContext.pesoTextPrimary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            [
+                              if (job.location.trim().isNotEmpty) job.location,
+                              job.categoryLabel,
+                              if (job.vacancies != null)
+                                '${job.vacancies} openings',
+                            ].join(' • '),
+                            style: PesoTokens.bodySmall.copyWith(
+                              color: dialogContext.pesoTextMuted,
+                            ),
+                          ),
+                          if (job.description.trim().isNotEmpty) ...[
+                            const SizedBox(height: PesoTokens.spacingSM),
+                            Text(
+                              job.description,
+                              style: PesoTokens.bodySmall.copyWith(
+                                color: dialogContext.pesoTextSecondary,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          if (safeWebsite != null)
+            TextButton.icon(
+              onPressed: () =>
+                  launchUrl(safeWebsite, mode: LaunchMode.externalApplication),
+              icon: const Icon(Icons.open_in_new_rounded),
+              label: const Text('Visit website'),
+            ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildPartnersStrip() {
     final isMobile =
         MediaQuery.sizeOf(context).width < PesoTokens.breakpointCompact;
     return Container(
       width: double.infinity,
-      color: Colors.white,
+      color: context.pesoPageSurface,
       padding: EdgeInsets.symmetric(
         vertical: isMobile ? PesoTokens.spacing2XL : PesoTokens.spacing3XL,
         horizontal: isMobile ? PesoTokens.spacingMD : PesoTokens.spacing2XL,
@@ -1564,6 +1846,7 @@ class _LandingPageState extends State<LandingPage> {
             'Our Employer Partners',
             textAlign: TextAlign.center,
             style: PesoTokens.headlineLarge.copyWith(
+              color: context.pesoTextPrimary,
               fontSize: isMobile ? 28 : 34,
             ),
           ),
@@ -1571,15 +1854,19 @@ class _LandingPageState extends State<LandingPage> {
           Text(
             'Click any partner establishment to view PESO Montalban hiring details.',
             textAlign: TextAlign.center,
-            style: PesoTokens.bodyMedium.copyWith(color: PesoTokens.textMuted),
+            style: PesoTokens.bodyMedium.copyWith(color: context.pesoTextMuted),
           ),
           const SizedBox(height: PesoTokens.spacing2XL),
           PesoMarquee(
+            key: const ValueKey<String>('home-partner-carousel'),
             height: 116,
             gap: 16,
             speed: 32,
             reverse: true,
             semanticLabel: 'Our Employer Partners',
+            pauseOnHover: true,
+            showControls: true,
+            stepExtent: (isMobile ? 140 : 168) + 16,
             children: [
               if (!_partnersConfigured && _managedPartners.isEmpty)
                 for (final partner in PesoImageAssets.partnerLogos)
@@ -1595,28 +1882,27 @@ class _LandingPageState extends State<LandingPage> {
   }
 
   Widget _buildPartnerLogoCard(String name, String asset, bool isMobile) {
-    return Container(
-      width: isMobile ? 140 : 168,
-      height: 104,
-      padding: const EdgeInsets.all(PesoTokens.spacingMD),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(PesoTokens.radiusCard),
-        border: Border.all(color: PesoTokens.brandGreenLight),
-        boxShadow: PesoTokens.shadowSM,
-      ),
-      child: Tooltip(
-        message: name,
-        child: Image.asset(
-          asset,
-          fit: BoxFit.contain,
-          cacheWidth: 340,
-          errorBuilder: (_, _, _) => Center(
-            child: Text(
-              name,
-              textAlign: TextAlign.center,
-              style: PesoTokens.bodySmall.copyWith(color: PesoTokens.textMuted),
-            ),
+    final borderRadius = BorderRadius.circular(PesoTokens.radiusCard);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: ValueKey<String>('partner-logo-${_partnerSlug(name)}'),
+        borderRadius: borderRadius,
+        onTap: () =>
+            _showPartnerDetails(name: name, imageSource: 'asset:$asset'),
+        child: Ink(
+          width: isMobile ? 140 : 168,
+          height: 104,
+          padding: const EdgeInsets.all(PesoTokens.spacingMD),
+          decoration: BoxDecoration(
+            color: context.pesoSurface,
+            borderRadius: borderRadius,
+            border: Border.all(color: context.pesoBorder),
+            boxShadow: PesoTokens.shadowSM,
+          ),
+          child: Tooltip(
+            message: name,
+            child: _partnerLogoImage('asset:$asset', name),
           ),
         ),
       ),
@@ -1624,48 +1910,34 @@ class _LandingPageState extends State<LandingPage> {
   }
 
   Widget _buildManagedPartnerCard(Map<String, dynamic> partner, bool isMobile) {
-    final name = partner['name']?.toString().trim() ?? 'Employer';
+    final rawName = partner['name']?.toString().trim() ?? '';
+    final name = rawName.isEmpty ? 'Employer' : rawName;
     final imageUrl = partner['logoUrl']?.toString() ?? '';
-    final website = Uri.tryParse(partner['websiteUrl']?.toString() ?? '');
-    final canOpenWebsite =
-        website != null && website.scheme == 'https' && website.host.isNotEmpty;
-    return Container(
-      width: isMobile ? 140 : 168,
-      height: 104,
-      padding: const EdgeInsets.all(PesoTokens.spacingMD),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(PesoTokens.radiusCard),
-        border: Border.all(color: PesoTokens.brandGreenLight),
-        boxShadow: PesoTokens.shadowSM,
-      ),
-      child: Tooltip(
-        message: name,
-        child: InkWell(
-          onTap: canOpenWebsite
-              ? () => launchUrl(website, mode: LaunchMode.externalApplication)
-              : null,
-          child: imageUrl.startsWith('asset:')
-              ? Image.asset(
-                  imageUrl.substring(6),
-                  fit: BoxFit.contain,
-                  cacheWidth: 340,
-                  errorBuilder: (_, _, _) => Center(child: Text(name)),
-                )
-              : Image.network(
-                  imageUrl,
-                  fit: BoxFit.contain,
-                  cacheWidth: 340,
-                  errorBuilder: (_, _, _) => Center(
-                    child: Text(
-                      name,
-                      textAlign: TextAlign.center,
-                      style: PesoTokens.bodySmall.copyWith(
-                        color: PesoTokens.textMuted,
-                      ),
-                    ),
-                  ),
-                ),
+    final borderRadius = BorderRadius.circular(PesoTokens.radiusCard);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: ValueKey<String>('partner-logo-${_partnerSlug(name)}'),
+        borderRadius: borderRadius,
+        onTap: () => _showPartnerDetails(
+          name: name,
+          imageSource: imageUrl,
+          websiteUrl: partner['websiteUrl']?.toString(),
+        ),
+        child: Ink(
+          width: isMobile ? 140 : 168,
+          height: 104,
+          padding: const EdgeInsets.all(PesoTokens.spacingMD),
+          decoration: BoxDecoration(
+            color: context.pesoSurface,
+            borderRadius: borderRadius,
+            border: Border.all(color: context.pesoBorder),
+            boxShadow: PesoTokens.shadowSM,
+          ),
+          child: Tooltip(
+            message: name,
+            child: _partnerLogoImage(imageUrl, name),
+          ),
         ),
       ),
     );
@@ -1679,7 +1951,7 @@ class _LandingPageState extends State<LandingPage> {
     final isMobile = width < PesoTokens.breakpointCompact;
 
     return Container(
-      color: PesoTokens.surfaceNeutral,
+      color: context.pesoPageSurface,
       padding: EdgeInsets.fromLTRB(
         isMobile ? PesoTokens.spacingMD : PesoTokens.spacing2XL,
         isMobile ? PesoTokens.spacingLG : PesoTokens.spacing3XL,
@@ -1692,8 +1964,9 @@ class _LandingPageState extends State<LandingPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _ScrollReveal(
+              ScrollReveal(
                 scrollController: _scrollController,
+                beginOffset: const Offset(-0.035, 0),
                 child: _ScrollGlow(
                   scrollController: _scrollController,
                   borderRadius: PesoTokens.radiusContainer,
@@ -1701,14 +1974,16 @@ class _LandingPageState extends State<LandingPage> {
                 ),
               ),
               const SizedBox(height: PesoTokens.spacing3XL),
-              _ScrollReveal(
+              ScrollReveal(
                 scrollController: _scrollController,
+                beginOffset: const Offset(0.035, 0),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       'Milestones along the way',
                       style: PesoTokens.headlineLarge.copyWith(
+                        color: context.pesoTextPrimary,
                         fontSize: isMobile ? 26 : 34,
                       ),
                     ),
@@ -1716,7 +1991,7 @@ class _LandingPageState extends State<LandingPage> {
                     Text(
                       'Verified national legal milestones for public employment services. These are not dates of local PESO office establishment.',
                       style: PesoTokens.bodyMedium.copyWith(
-                        color: PesoTokens.textMuted,
+                        color: context.pesoTextMuted,
                       ),
                     ),
                     const SizedBox(height: PesoTokens.spacingLG),
@@ -1734,8 +2009,9 @@ class _LandingPageState extends State<LandingPage> {
                 ),
               ),
               const SizedBox(height: PesoTokens.spacingLG),
-              _ScrollReveal(
+              ScrollReveal(
                 scrollController: _scrollController,
+                beginOffset: const Offset(-0.035, 0),
                 child: _ScrollGlow(
                   scrollController: _scrollController,
                   borderRadius: PesoTokens.radiusContainer,
@@ -1755,9 +2031,9 @@ class _LandingPageState extends State<LandingPage> {
         isMobile ? PesoTokens.spacingLG : PesoTokens.spacing3XL,
       ),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: context.pesoSurface,
         borderRadius: BorderRadius.circular(PesoTokens.radiusContainer),
-        border: Border.all(color: PesoTokens.brandGreenLight),
+        border: Border.all(color: context.pesoBorder),
         boxShadow: PesoTokens.shadowSM,
       ),
       child: isMobile
@@ -1834,6 +2110,7 @@ class _LandingPageState extends State<LandingPage> {
         Text(
           'A bridge to opportunity.',
           style: PesoTokens.displaySmall.copyWith(
+            color: context.pesoTextPrimary,
             fontSize: isMobile ? 31 : 40,
             height: 1.1,
           ),
@@ -1841,7 +2118,7 @@ class _LandingPageState extends State<LandingPage> {
         const SizedBox(height: PesoTokens.spacingSM),
         Text(
           'The public employment service framework behind local PESO programs and jobseeker support.',
-          style: PesoTokens.bodyLarge.copyWith(color: PesoTokens.textMuted),
+          style: PesoTokens.bodyLarge.copyWith(color: context.pesoTextMuted),
         ),
         const SizedBox(height: PesoTokens.spacingLG),
         Wrap(
@@ -1914,8 +2191,12 @@ class _LandingPageState extends State<LandingPage> {
       icon: const Icon(Icons.work_outline_rounded),
       label: const Text('Explore jobs'),
       style: FilledButton.styleFrom(
-        backgroundColor: Colors.white,
-        foregroundColor: PesoTokens.brandGreenDark,
+        backgroundColor: context.isPesoDark
+            ? PesoTheme.darkAccent
+            : Colors.white,
+        foregroundColor: context.isPesoDark
+            ? Colors.white
+            : PesoTokens.brandGreenDark,
       ),
     );
   }
@@ -1926,16 +2207,19 @@ class _LandingPageState extends State<LandingPage> {
   Widget _buildDedicatedAboutPage() {
     return Column(
       children: [
-        _ScrollReveal(
+        ScrollReveal(
           scrollController: _scrollController,
+          beginOffset: const Offset(-0.035, 0),
           child: _buildAboutSection(),
         ),
-        _ScrollReveal(
+        ScrollReveal(
           scrollController: _scrollController,
+          beginOffset: const Offset(0.035, 0),
           child: _buildWhyChooseUs(),
         ),
-        _ScrollReveal(
+        ScrollReveal(
           scrollController: _scrollController,
+          beginOffset: const Offset(-0.035, 0),
           child: _buildDevelopers(),
         ),
       ],
@@ -1982,7 +2266,7 @@ class _LandingPageState extends State<LandingPage> {
     return Container(
       key: const Key('jobkonek-faq'),
       width: double.infinity,
-      color: PesoTokens.surfaceNeutral,
+      color: context.pesoPageSurface,
       padding: EdgeInsets.symmetric(
         horizontal: isMobile ? PesoTokens.spacingMD : PesoTokens.spacing2XL,
         vertical: isMobile ? PesoTokens.spacing2XL : PesoTokens.spacing4XL,
@@ -1995,65 +2279,74 @@ class _LandingPageState extends State<LandingPage> {
             children: [
               Text(
                 'Frequently Asked Questions',
-                style: PesoTokens.headlineLarge,
+                style: PesoTokens.headlineLarge.copyWith(
+                  color: context.pesoTextPrimary,
+                ),
               ),
               const SizedBox(height: PesoTokens.spacingSM),
               Text(
                 'Quick answers to help you use PESO JobKonek.',
                 style: PesoTokens.bodyLarge.copyWith(
-                  color: PesoTokens.textMuted,
+                  color: context.pesoTextMuted,
                 ),
               ),
               const SizedBox(height: PesoTokens.spacingLG),
               for (var index = 0; index < questions.length; index++)
-                Card(
-                  key: ValueKey<String>('jobkonek-faq-item-$index'),
-                  margin: const EdgeInsets.only(bottom: PesoTokens.spacingSM),
-                  elevation: 0,
-                  color: Colors.white,
-                  shape: RoundedRectangleBorder(
+                ScrollReveal(
+                  key: ValueKey<String>('jobkonek-faq-reveal-$index'),
+                  scrollController: _scrollController,
+                  delay: Duration(milliseconds: (index % 3) * 70),
+                  zoom: true,
+                  child: HoverGlow(
+                    glowColor: context.pesoAccent,
                     borderRadius: BorderRadius.circular(PesoTokens.radiusMD),
-                    side: const BorderSide(color: PesoTokens.brandGreenLight),
-                  ),
-                  child: ExpansionTile(
-                    tilePadding: const EdgeInsets.symmetric(
-                      horizontal: PesoTokens.spacingLG,
-                    ),
-                    childrenPadding: const EdgeInsets.fromLTRB(
-                      PesoTokens.spacingLG,
-                      0,
-                      PesoTokens.spacingLG,
-                      PesoTokens.spacingLG,
-                    ),
-                    title: Text(
-                      questions[index].question,
-                      style: PesoTokens.labelLarge,
-                    ),
-                    children: [
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          questions[index].answer,
-                          style: PesoTokens.bodyMedium.copyWith(height: 1.5),
-                        ),
+                    child: Card(
+                      key: ValueKey<String>('jobkonek-faq-item-$index'),
+                      margin: const EdgeInsets.only(
+                        bottom: PesoTokens.spacingSM,
                       ),
-                    ],
+                      elevation: 0,
+                      color: context.pesoSurface,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(
+                          PesoTokens.radiusMD,
+                        ),
+                        side: BorderSide(color: context.pesoBorder),
+                      ),
+                      child: ExpansionTile(
+                        tilePadding: const EdgeInsets.symmetric(
+                          horizontal: PesoTokens.spacingLG,
+                        ),
+                        childrenPadding: const EdgeInsets.fromLTRB(
+                          PesoTokens.spacingLG,
+                          0,
+                          PesoTokens.spacingLG,
+                          PesoTokens.spacingLG,
+                        ),
+                        title: Text(
+                          questions[index].question,
+                          style: PesoTokens.labelLarge.copyWith(
+                            color: context.pesoTextPrimary,
+                          ),
+                        ),
+                        children: [
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              questions[index].answer,
+                              style: PesoTokens.bodyMedium.copyWith(
+                                color: context.pesoTextSecondary,
+                                height: 1.5,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _copyInstallLink() async {
-    await Clipboard.setData(const ClipboardData(text: _pesoAppInstallLink));
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Copied PESO JobKonek install link — open it on your phone to install.',
         ),
       ),
     );
@@ -2067,147 +2360,449 @@ class _LandingPageState extends State<LandingPage> {
   }
 
   Widget _buildDownloadApp() {
-    final isMobile =
-        MediaQuery.sizeOf(context).width < PesoTokens.breakpointCompact;
+    const backgroundColor = Color(0xFF115D3B);
+    final screenWidth = MediaQuery.sizeOf(context).width;
     return Container(
       key: const Key('peso-download-app'),
       width: double.infinity,
-      color: PesoTokens.brandGreenPale,
-      padding: EdgeInsets.symmetric(
-        horizontal: isMobile ? PesoTokens.spacingMD : PesoTokens.spacing2XL,
-        vertical: isMobile ? PesoTokens.spacing2XL : PesoTokens.spacing3XL,
-      ),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1150),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Download the app',
-                style: PesoTokens.headlineLarge.copyWith(
-                  fontSize: isMobile ? 30 : 38,
-                ),
-              ),
-              const SizedBox(height: PesoTokens.spacingSM),
-              Text(
-                'Android phones: scan the QR code with your camera.',
-                style: PesoTokens.bodyLarge.copyWith(
-                  color: PesoTokens.textMuted,
-                ),
-              ),
-              const SizedBox(height: PesoTokens.spacing2XL),
-              if (isMobile) ...[
-                _buildDownloadQrCard(),
-                const SizedBox(height: PesoTokens.spacingLG),
-                _buildDownloadInfo(),
-              ] else
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(flex: 5, child: _buildDownloadQrCard()),
-                    const SizedBox(width: PesoTokens.spacing2XL),
-                    Expanded(flex: 7, child: _buildDownloadInfo()),
-                  ],
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDownloadQrCard() {
-    return Container(
-      padding: const EdgeInsets.all(PesoTokens.spacingLG),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(PesoTokens.radiusContainer),
-        border: Border.all(color: PesoTokens.brandGreenLight),
-        boxShadow: PesoTokens.shadowSM,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      decoration: const BoxDecoration(color: backgroundColor),
+      clipBehavior: Clip.hardEdge,
+      child: Stack(
         children: [
-          Center(
-            child: Tooltip(
-              message: 'Click to copy PESO JobKonek app link',
-              child: InkWell(
-                onTap: () => unawaited(_copyInstallLink()),
-                borderRadius: BorderRadius.circular(PesoTokens.radiusMD),
-                child: const _PesoQrCode(size: 176),
-              ),
-            ),
-          ),
-          const SizedBox(height: PesoTokens.spacingMD),
-          Center(
-            child: Text(
-              'Scan to install the app',
-              style: PesoTokens.labelLarge.copyWith(
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
-          const SizedBox(height: PesoTokens.spacingMD),
-          for (final step in const [
-            '1. Scan the code with your phone camera.',
-            '2. Tap Install app on the page that opens.',
-            '3. Confirm Install when your phone asks.',
-            '4. Open PESO JobKonek from your home screen and create your account.',
-          ])
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Text(
-                step,
-                style: PesoTokens.bodySmall.copyWith(
-                  color: PesoTokens.textSecondary,
-                  height: 1.45,
+          Positioned(
+            top: -105,
+            right: screenWidth < 600 ? -185 : -80,
+            width: screenWidth < 600 ? 360 : 460,
+            height: screenWidth < 600 ? 360 : 460,
+            child: IgnorePointer(
+              child: Opacity(
+                opacity: 0.24,
+                child: _RotatingBackgroundLogo(
+                  child: ColorFiltered(
+                    colorFilter: const ColorFilter.mode(
+                      backgroundColor,
+                      BlendMode.multiply,
+                    ),
+                    child: ClipOval(
+                      child: Image.asset(
+                        'lib/assets/peso_app_icon.png',
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
-          const SizedBox(height: PesoTokens.spacingMD),
-          Wrap(
-            spacing: PesoTokens.spacingSM,
-            runSpacing: PesoTokens.spacingSM,
-            children: [
-              OutlinedButton.icon(
-                onPressed: () => unawaited(_copyInstallLink()),
-                icon: const Icon(Icons.link_rounded, size: 18),
-                label: const Text('Copy link'),
+          ),
+          Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: screenWidth < 600 ? 20 : 38,
+              vertical: screenWidth < 600 ? 36 : 44,
+            ),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1220),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final isStacked = constraints.maxWidth < 860;
+                    final intro = Expanded(
+                      child: _buildDownloadIntro(isCompact: screenWidth < 600),
+                    );
+                    final installSteps = Expanded(
+                      child: _buildDownloadStepsPanel(),
+                    );
+                    if (isStacked) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _buildDownloadIntro(isCompact: screenWidth < 360),
+                          const SizedBox(height: PesoTokens.spacingXL),
+                          _buildDownloadStepsPanel(),
+                        ],
+                      );
+                    }
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        intro,
+                        const SizedBox(width: PesoTokens.spacingXL),
+                        installSteps,
+                      ],
+                    );
+                  },
+                ),
               ),
-              FilledButton.icon(
-                onPressed: () => unawaited(_openInstallLink()),
-                icon: const Icon(Icons.download_rounded, size: 18),
-                label: const Text('Install app'),
-              ),
-            ],
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildDownloadInfo() {
+  Widget _buildDownloadIntro({required bool isCompact}) {
+    const white = Colors.white;
+    return ScrollReveal(
+      key: const ValueKey<String>('download-left-slide-reveal'),
+      scrollController: _scrollController,
+      beginOffset: const Offset(-0.045, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ScrollReveal(
+            key: const ValueKey<String>('download-badge-fade-up'),
+            scrollController: _scrollController,
+            delay: const Duration(milliseconds: 60),
+            beginOffset: const Offset(0, 0.04),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.12),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.24)),
+                borderRadius: BorderRadius.circular(PesoTokens.radiusFull),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.phone_android_rounded, size: 14, color: white),
+                  SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      'For Android phones (Android 8.0 or newer)',
+                      style: TextStyle(
+                        color: white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          ScrollReveal(
+            key: const ValueKey<String>('download-heading-fade-up'),
+            scrollController: _scrollController,
+            delay: const Duration(milliseconds: 120),
+            beginOffset: const Offset(0, 0.045),
+            child: Text(
+              'Get the PESO JobKonek app',
+              style: PesoTokens.headlineLarge.copyWith(
+                color: white,
+                fontSize: isCompact ? 30 : 32,
+                height: 1.1,
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          ScrollReveal(
+            key: const ValueKey<String>('download-description-fade-up'),
+            scrollController: _scrollController,
+            delay: const Duration(milliseconds: 180),
+            beginOffset: const Offset(0, 0.045),
+            child: const Text(
+              "For Montalban jobseekers. Scan the QR code with your Android phone's camera, or open this website on your phone and tap Download for Android.",
+              style: TextStyle(
+                color: Color(0xFFE0F0E7),
+                fontSize: 13,
+                height: 1.5,
+              ),
+            ),
+          ),
+          const SizedBox(height: PesoTokens.spacingLG),
+          ScrollReveal(
+            key: const ValueKey<String>('download-action-row-fade-up'),
+            scrollController: _scrollController,
+            delay: const Duration(milliseconds: 240),
+            beginOffset: const Offset(0, 0.045),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final qrSize = (constraints.maxWidth * 0.48)
+                    .clamp(112.0, 150.0)
+                    .toDouble();
+                return Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      _PesoQrCode(
+                        key: const Key('peso-download-qr-code'),
+                        size: qrSize,
+                      ),
+                      const SizedBox(height: PesoTokens.spacingMD),
+                      _buildDownloadAction(),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: PesoTokens.spacingLG),
+          ScrollReveal(
+            key: const ValueKey<String>('download-desktop-note-fade-up'),
+            scrollController: _scrollController,
+            delay: const Duration(milliseconds: 300),
+            beginOffset: const Offset(0, 0.045),
+            child: _buildDesktopDownloadNote(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDownloadAction() {
     return Column(
-      children: const [
-        _DownloadInfoCard(
-          icon: Icons.android_rounded,
-          title: 'Android',
-          description: 'Scan the QR code, then tap Install app and confirm. The app is added to your home screen.',
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        SizedBox(
+          width: 194,
+          child: ElevatedButton.icon(
+            key: const Key('peso-download-android-button'),
+            onPressed: () => unawaited(_openInstallLink()),
+            icon: const Icon(Icons.download_rounded, size: 17),
+            label: const Text('Download for Android'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFFFCF47),
+              foregroundColor: const Color(0xFF182A20),
+              minimumSize: const Size(194, 46),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              shape: const StadiumBorder(),
+              textStyle: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+              ),
+              elevation: 0,
+            ),
+          ),
         ),
-        SizedBox(height: PesoTokens.spacingMD),
-        _DownloadInfoCard(
-          icon: Icons.desktop_windows_outlined,
-          title: 'Desktop (Windows / Linux)',
-          description: 'PESO staff & MITO use the desktop portal. Ask the PESO Montalban admin for the installer.',
-        ),
-        SizedBox(height: PesoTokens.spacingMD),
-        _DownloadInfoCard(
-          icon: Icons.support_agent_rounded,
-          title: 'Need assistance?',
-          description: 'Jobseekers without a smartphone can visit the PESO Montalban Office desk for assisted registration.',
+        const SizedBox(height: PesoTokens.spacingSM),
+        const SizedBox(
+          width: 194,
+          child: Text(
+            'PESO-JobKonek.apk · Verified municipal build. The same QR code is posted at the PESO Montalban desk.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: Color(0xFFD2E7DB),
+              fontSize: 11,
+              height: 1.45,
+            ),
+          ),
         ),
       ],
+    );
+  }
+
+  Widget _buildDesktopDownloadNote() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.10),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+        borderRadius: BorderRadius.circular(PesoTokens.radiusMD),
+      ),
+      child: const Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          CircleAvatar(
+            radius: 15,
+            backgroundColor: Color(0xFFFFCF47),
+            child: Icon(
+              Icons.desktop_windows_rounded,
+              color: Color(0xFF17352B),
+              size: 16,
+            ),
+          ),
+          SizedBox(width: 10),
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: 'Desktop & iOS Users: ',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  TextSpan(
+                    text: 'Use the PESO JobKonek web portal directly, or visit the PESO Montalban Office desk for assisted NSRP registration.',
+                  ),
+                ],
+              ),
+              style: TextStyle(color: Colors.white, fontSize: 11, height: 1.4),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDownloadStepsPanel() {
+    const steps = [
+      (
+        icon: Icons.qr_code_scanner_rounded,
+        title: 'Scan or open the link',
+        description: 'Point your phone camera (or Google Lens) at the QR code, or tap Download for Android on this page.',
+      ),
+      (
+        icon: Icons.download_rounded,
+        title: 'Download PESO-JobKonek.apk',
+        description: 'If Chrome asks, tap Download anyway. The installer saves directly to your Downloads folder.',
+      ),
+      (
+        icon: Icons.verified_user_outlined,
+        title: 'Install the app',
+        description: 'Open the downloaded file from your notification or Files app. Allow installing from your browser if prompted, then tap Install.',
+      ),
+      (
+        icon: Icons.person_add_alt_1_rounded,
+        title: 'Create your account',
+        description: 'Open PESO JobKonek, create your applicant account, and complete your NSRP Form I & AI Job Match.',
+      ),
+    ];
+    return ScrollReveal(
+      key: const ValueKey<String>('download-right-slide-reveal'),
+      scrollController: _scrollController,
+      beginOffset: const Offset(0.045, 0),
+      child: Container(
+        padding: const EdgeInsets.all(22),
+        decoration: BoxDecoration(
+          color: const Color(0xFF09281D),
+          borderRadius: BorderRadius.circular(PesoTokens.radiusLG),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x1A00180F),
+              blurRadius: 22,
+              offset: Offset(0, 9),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ScrollReveal(
+              key: const ValueKey<String>(
+                'download-install-heading-slide-reveal',
+              ),
+              scrollController: _scrollController,
+              delay: const Duration(milliseconds: 80),
+              beginOffset: const Offset(-0.045, 0.04),
+              child: const Text(
+                'How to install',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 19,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            const SizedBox(height: 5),
+            const Text(
+              'No QR scanner on your camera? Follow these steps on your Android phone.',
+              style: TextStyle(
+                color: Color(0xFFC5DFD0),
+                fontSize: 11.5,
+                height: 1.45,
+              ),
+            ),
+            const SizedBox(height: PesoTokens.spacingMD),
+            for (var index = 0; index < steps.length; index++)
+              ScrollReveal(
+                key: ValueKey<String>('download-install-step-$index'),
+                scrollController: _scrollController,
+                delay: Duration(milliseconds: 140 + index * 90),
+                beginOffset: const Offset(0, 0.045),
+                child: _buildDownloadStep(
+                  number: index + 1,
+                  icon: steps[index].icon,
+                  title: steps[index].title,
+                  description: steps[index].description,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDownloadStep({
+    required int number,
+    required IconData icon,
+    required String title,
+    required String description,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 11),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 36,
+            height: 36,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white.withValues(alpha: 0.10),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.14),
+                    ),
+                  ),
+                  child: Center(
+                    child: Icon(icon, color: const Color(0xFF70D69B), size: 17),
+                  ),
+                ),
+                Positioned(
+                  right: -3,
+                  top: -3,
+                  child: Container(
+                    width: 15,
+                    height: 15,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFF16A36A),
+                      shape: BoxShape.circle,
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      '$number',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 9,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  description,
+                  style: const TextStyle(
+                    color: Color(0xFFC5DFD0),
+                    fontSize: 10.5,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -2221,20 +2816,21 @@ class _LandingPageState extends State<LandingPage> {
         vertical: isDedicated ? PesoTokens.spacing3XL : PesoTokens.spacing2XL,
         horizontal: isMobile ? PesoTokens.spacingMD : PesoTokens.spacing2XL,
       ),
-      color: PesoTokens.surfaceNeutral,
+      color: context.pesoPageSurface,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             isDedicated ? 'Live Job Board' : 'Featured PESO Listings',
             style: PesoTokens.headlineLarge.copyWith(
+              color: context.pesoTextPrimary,
               fontSize: isMobile ? 32 : 48,
             ),
           ),
           const SizedBox(height: PesoTokens.spacingSM),
           Text(
             'These jobs were bulk-uploaded by the PESO Admin. Login to check your skill qualification and apply.',
-            style: PesoTokens.bodyMedium.copyWith(color: PesoTokens.textMuted),
+            style: PesoTokens.bodyMedium.copyWith(color: context.pesoTextMuted),
           ),
           const SizedBox(height: PesoTokens.spacingLG),
           Container(
@@ -2242,9 +2838,9 @@ class _LandingPageState extends State<LandingPage> {
                 ? const EdgeInsets.all(PesoTokens.spacingSM)
                 : EdgeInsets.zero,
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: context.pesoSurface,
               borderRadius: BorderRadius.circular(PesoTokens.radiusCard),
-              border: Border.all(color: PesoTokens.brandGreenLight),
+              border: Border.all(color: context.pesoBorder),
               boxShadow: PesoTokens.shadowSM,
             ),
             child: isMobile
@@ -2259,7 +2855,7 @@ class _LandingPageState extends State<LandingPage> {
                           border: InputBorder.none,
                           prefixIcon: Icon(
                             Icons.search_rounded,
-                            color: PesoTokens.textMuted,
+                            color: context.pesoTextMuted,
                           ),
                           contentPadding: const EdgeInsets.symmetric(
                             vertical: PesoTokens.spacingMD,
@@ -2299,7 +2895,7 @@ class _LandingPageState extends State<LandingPage> {
                             border: InputBorder.none,
                             prefixIcon: Icon(
                               Icons.search_rounded,
-                              color: PesoTokens.textMuted,
+                              color: context.pesoTextMuted,
                             ),
                             contentPadding: const EdgeInsets.symmetric(
                               vertical: PesoTokens.spacingLG,
@@ -2355,7 +2951,7 @@ class _LandingPageState extends State<LandingPage> {
         final cardWidth = grid.cardWidth;
 
         return Container(
-          color: PesoTokens.surfaceNeutral,
+          color: context.pesoPageSurface,
           padding: EdgeInsets.only(
             bottom: PesoTokens.spacing3XL,
             left: horizontalPadding,
@@ -2375,27 +2971,35 @@ class _LandingPageState extends State<LandingPage> {
                   label: Text(_publicJobsError!),
                 )
               else if (_featuredJobs.isEmpty)
-                const Text(
+                Text(
                   'No confirmed active PESO vacancies are currently published.',
+                  style: TextStyle(color: context.pesoTextSecondary),
                 )
               else
-                ..._featuredJobs
-                    .take(6)
-                    .map(
-                      (job) => SizedBox(
-                        width: cardWidth,
-                        child: _LandingJobCard(
-                          job: job,
-                          onApply: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) =>
-                                  const AuthPage(initialIsLogin: true),
-                            ),
+                ..._featuredJobs.take(6).toList().asMap().entries.map((entry) {
+                  final index = entry.key;
+                  final job = entry.value;
+                  return ScrollReveal(
+                    key: ValueKey<String>('featured-job-${job.id}'),
+                    scrollController: _scrollController,
+                    delay: Duration(milliseconds: (index % grid.columns) * 90),
+                    beginOffset: Offset(index.isEven ? -0.035 : 0.035, 0),
+                    zoom: true,
+                    child: SizedBox(
+                      width: cardWidth,
+                      child: _LandingJobCard(
+                        job: job,
+                        onApply: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                const AuthPage(initialIsLogin: true),
                           ),
                         ),
                       ),
                     ),
+                  );
+                }),
             ],
           ),
         );
@@ -2426,7 +3030,7 @@ class _LandingPageState extends State<LandingPage> {
         const SizedBox(height: 8),
         Text(
           'PESO Montalban Mega Job Fair photo from the supplied project reference.',
-          style: PesoTokens.bodySmall.copyWith(color: PesoTokens.textMuted),
+          style: PesoTokens.bodySmall.copyWith(color: context.pesoTextMuted),
         ),
       ],
     );
@@ -2455,7 +3059,7 @@ class _LandingPageState extends State<LandingPage> {
           'PESO Montalban. It helps jobseekers build an applicant profile and '
           'review available opportunities with qualification guidance.',
           style: PesoTokens.bodyLarge.copyWith(
-            color: PesoTokens.textSecondary,
+            color: context.pesoTextSecondary,
             height: 1.55,
           ),
         ),
@@ -2466,7 +3070,7 @@ class _LandingPageState extends State<LandingPage> {
           'portal; applicants should confirm programs and requirements directly '
           'with PESO and the relevant government agency.',
           style: PesoTokens.bodyLarge.copyWith(
-            color: PesoTokens.textSecondary,
+            color: context.pesoTextSecondary,
             height: 1.55,
           ),
         ),
@@ -2479,7 +3083,7 @@ class _LandingPageState extends State<LandingPage> {
         vertical: isMobile ? PesoTokens.spacing2XL : PesoTokens.spacing4XL,
         horizontal: isMobile ? PesoTokens.spacingMD : PesoTokens.spacing2XL,
       ),
-      color: Colors.white,
+      color: context.pesoPageSurface,
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 1150),
@@ -2506,42 +3110,126 @@ class _LandingPageState extends State<LandingPage> {
   }
 
   Widget _buildWhyChooseUs() {
+    const features = [
+      (
+        badge: '01 • SMART MATCH',
+        title: 'AI Skill Matching Engine',
+        description: 'Our intelligent AI engine automatically parses your profile and maps your technical skills directly against local job openings.',
+        footer: 'Instant skill-to-job scoring',
+        icon: Icons.settings_rounded,
+        footerIcon: Icons.bolt_rounded,
+        accentColor: PesoTokens.brandGreen,
+      ),
+      (
+        badge: '02 • UPSKILLING',
+        title: 'Actionable Upskilling',
+        description: 'Missing key requirements isn\'t a dead end. Receive instant alternative job matches and local TESDA center course recommendations.',
+        footer: 'TESDA & alternative pathways',
+        icon: Icons.school_rounded,
+        footerIcon: Icons.lightbulb_outline_rounded,
+        accentColor: PesoTokens.warningAmber,
+      ),
+      (
+        badge: '03 • COMPLIANT',
+        title: 'DOLE SPRS Compliant',
+        description: 'Your qualification data is automatically batched, formatted, and emailed to PESO Admins for seamless regional reporting.',
+        footer: 'Automated PESO reporting',
+        icon: Icons.fact_check_outlined,
+        footerIcon: Icons.check_circle_outline_rounded,
+        accentColor: Color(0xFF0F8278),
+      ),
+    ];
+
     return Container(
       padding: PesoTokens.horizontalPadding(context)
           .add(EdgeInsets.symmetric(vertical: PesoTokens.spacing4XL)),
-      color: PesoTokens.surfaceNeutral,
+      color: context.pesoPageSurface,
       width: double.infinity,
       child: Column(
         children: [
-          Text('The JobKonek Advantage', style: PesoTokens.headlineLarge),
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: PesoTokens.spacingMD,
+              vertical: PesoTokens.spacingXS,
+            ),
+            decoration: BoxDecoration(
+              color: PesoTokens.brandGreen.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(PesoTokens.radiusFull),
+            ),
+            child: Text(
+              'WHY JOBKONEK',
+              style: PesoTokens.labelSmall.copyWith(
+                color: PesoTokens.brandGreen,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.8,
+              ),
+            ),
+          ),
+          const SizedBox(height: PesoTokens.spacingMD),
+          Text(
+            'The JobKonek Advantage',
+            style: PesoTokens.headlineLarge.copyWith(
+              color: context.pesoTextPrimary,
+            ),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: PesoTokens.spacingSM),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: Text(
+              'Built specifically for Rodriguez, Rizal jobseekers and PESO Montalban coordinators.',
+              textAlign: TextAlign.center,
+              style: PesoTokens.bodyMedium.copyWith(
+                color: context.pesoTextSecondary,
+              ),
+            ),
+          ),
           const SizedBox(height: PesoTokens.spacing2XL),
-          Wrap(
-            spacing: PesoTokens.spacing2XL,
-            runSpacing: PesoTokens.spacing2XL,
-            alignment: WrapAlignment.center,
-            children: [
-              FeatureCard(
-                number: 1,
-                title: 'AI Skill Matching Engine',
-                description: 'Our intelligent AI engine automatically parses your profile and maps your technical skills directly against local job openings.',
-                icon: Icons.memory_rounded,
-                accentColor: PesoTokens.infoBlue,
-              ),
-              FeatureCard(
-                number: 2,
-                title: 'Actionable Upskilling',
-                description: 'Missing key requirements isn\'t a dead end. Receive instant alternative job matches and local TESDA center course recommendations.',
-                icon: Icons.school_rounded,
-                accentColor: PesoTokens.warningAmber,
-              ),
-              FeatureCard(
-                number: 3,
-                title: 'DOLE SPRS Compliant',
-                description: 'Your qualification data is automatically batched, formatted, and emailed to PESO Admins for seamless regional reporting.',
-                icon: Icons.insert_chart_outlined_rounded,
-                accentColor: PesoTokens.brandGreen,
-              ),
-            ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              const gap = PesoTokens.spacingLG;
+              final columns = constraints.maxWidth >= 960
+                  ? 3
+                  : constraints.maxWidth >= 680
+                  ? 2
+                  : 1;
+              final availableCardWidth =
+                  (constraints.maxWidth - gap * (columns - 1)) / columns;
+              final cardWidth = availableCardWidth > 360
+                  ? 360.0
+                  : availableCardWidth;
+
+              return Wrap(
+                spacing: gap,
+                runSpacing: gap,
+                alignment: WrapAlignment.center,
+                children: [
+                  for (var index = 0; index < features.length; index++)
+                    SizedBox(
+                      width: cardWidth,
+                      child: ScrollReveal(
+                        key: ValueKey<String>('about-feature-$index'),
+                        scrollController: _scrollController,
+                        delay: Duration(milliseconds: index * 90),
+                        beginOffset: Offset(index.isEven ? -0.035 : 0.035, 0),
+                        zoom: true,
+                        child: _AboutAdvantageCard(
+                          badge: features[index].badge,
+                          title: features[index].title,
+                          description: features[index].description,
+                          footer: features[index].footer,
+                          icon: features[index].icon,
+                          footerIcon: features[index].footerIcon,
+                          accentColor: features[index].accentColor,
+                          iconKey: ValueKey<String>(
+                            'about-feature-icon-$index',
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
           ),
         ],
       ),
@@ -2553,41 +3241,77 @@ class _LandingPageState extends State<LandingPage> {
       width: double.infinity,
       padding: PesoTokens.horizontalPadding(context)
           .add(EdgeInsets.symmetric(vertical: PesoTokens.spacing4XL)),
-      color: Colors.white,
+      color: context.pesoPageSurface,
       child: Column(
         children: [
-          Text('Project Developers', style: PesoTokens.headlineLarge),
+          Text(
+            'Project Developers',
+            style: PesoTokens.headlineLarge.copyWith(
+              color: context.pesoTextPrimary,
+            ),
+          ),
           const SizedBox(height: PesoTokens.spacing2XL),
-          Wrap(
-            spacing: PesoTokens.spacingLG,
-            runSpacing: PesoTokens.spacingLG,
-            alignment: WrapAlignment.center,
-            children: [
-              _buildDeveloperCard(
-                name: 'Josh Lander Ferrera',
-                role: 'Lead Full Stack Engineer & Architect',
-                description: 'The driving force behind the platform architecture, bridging backend logic, AI LLM integrations, and the Flutter web application.',
-                imageAsset: 'lib/assets/josh.png',
-              ),
-              _buildDeveloperCard(
-                name: 'Lovely Anne C. Ilaya',
-                role: 'Full Stack & Lead UI/UX Designer',
-                description: 'Creates intuitive design systems and accessible web interfaces while contributing to full-stack frontend development.',
-                imageAsset: 'lib/assets/ilaya.jpg',
-              ),
-              _buildDeveloperCard(
-                name: 'Edward Marcelino',
-                role: 'Full Stack Engineer (Core Functionalities)',
-                description: 'Bridges frontend interfaces and backend databases, maintaining API routing and system stability.',
-                imageAsset: 'lib/assets/edward.png',
-              ),
-              _buildDeveloperCard(
-                name: 'John Paul Cesneros',
-                role: 'Frontend Engineer & Documentation Lead',
-                description: 'Drives frontend UI implementation and technical documentation for municipal system compliance.',
-                imageAsset: 'lib/assets/cesneros.png',
-              ),
-            ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              const gap = PesoTokens.spacingLG;
+              final columns = constraints.maxWidth >= 1120
+                  ? 4
+                  : constraints.maxWidth >= 640
+                  ? 2
+                  : 1;
+              final availableCardWidth =
+                  (constraints.maxWidth - gap * (columns - 1)) / columns;
+              final cardWidth = availableCardWidth > 420
+                  ? 420.0
+                  : availableCardWidth;
+
+              return Wrap(
+                spacing: gap,
+                runSpacing: gap,
+                alignment: WrapAlignment.center,
+                children: [
+                  for (var index = 0; index < 4; index++)
+                    SizedBox(
+                      key: ValueKey<String>('developer-card-$index'),
+                      width: cardWidth,
+                      child: ScrollReveal(
+                        key: ValueKey<String>('developer-reveal-$index'),
+                        scrollController: _scrollController,
+                        delay: Duration(milliseconds: (index % 2) * 90),
+                        beginOffset: Offset(index.isEven ? -0.035 : 0.035, 0),
+                        zoom: true,
+                        child: _buildDeveloperCard(
+                          width: cardWidth,
+                          name: const [
+                            'Josh Lander Ferrera',
+                            'Lovely Anne C. Ilaya',
+                            'Edward Marcelino',
+                            'John Paul Cesneros',
+                          ][index],
+                          role: const [
+                            'Lead Full Stack Engineer & Architect',
+                            'Full Stack & Lead UI/UX Designer',
+                            'Full Stack Engineer (Core Functionalities)',
+                            'Frontend Engineer & Documentation Lead',
+                          ][index],
+                          description: const [
+                            'The driving force behind the platform architecture, bridging backend logic, AI LLM integrations, and the Flutter web application.',
+                            'Creates intuitive design systems and accessible web interfaces while contributing to full-stack frontend development.',
+                            'Bridges frontend interfaces and backend databases, maintaining API routing and system stability.',
+                            'Drives frontend UI implementation and technical documentation for municipal system compliance.',
+                          ][index],
+                          imageAsset: const [
+                            'lib/assets/josh.png',
+                            'lib/assets/ilaya.jpg',
+                            'lib/assets/edward.png',
+                            'lib/assets/cesneros.png',
+                          ][index],
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
           ),
         ],
       ),
@@ -2595,6 +3319,7 @@ class _LandingPageState extends State<LandingPage> {
   }
 
   Widget _buildDeveloperCard({
+    required double width,
     required String name,
     required String role,
     required String description,
@@ -2607,66 +3332,13 @@ class _LandingPageState extends State<LandingPage> {
         .map((p) => p[0].toUpperCase())
         .join();
 
-    return Container(
-      width: 350,
-      padding: const EdgeInsets.all(PesoTokens.spacingLG),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(PesoTokens.radiusContainer),
-        boxShadow: PesoTokens.shadowMD,
-      ),
-      child: Column(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(5),
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(color: PesoTokens.brandGreen, width: 3),
-            ),
-            child: CircleAvatar(
-              radius: 50,
-              backgroundColor: PesoTokens.surfaceNeutral,
-              backgroundImage: imageAsset != null
-                  ? AssetImage(imageAsset)
-                  : null,
-              child: imageAsset == null
-                  ? Text(
-                      initials,
-                      style: PesoTokens.headlineMedium.copyWith(
-                        fontSize: 30,
-                        color: PesoTokens.textMuted,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    )
-                  : null,
-            ),
-          ),
-          const SizedBox(height: PesoTokens.spacingLG),
-          Text(
-            name,
-            textAlign: TextAlign.center,
-            style: PesoTokens.headlineSmall.copyWith(fontSize: 22),
-          ),
-          const SizedBox(height: PesoTokens.space1),
-          Text(
-            role,
-            textAlign: TextAlign.center,
-            style: PesoTokens.labelLarge.copyWith(
-              color: PesoTokens.brandGreen,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: PesoTokens.spacingLG),
-          Text(
-            description,
-            textAlign: TextAlign.center,
-            style: PesoTokens.bodyMedium.copyWith(
-              color: PesoTokens.textSecondary,
-              height: 1.6,
-            ),
-          ),
-        ],
-      ),
+    return _DeveloperProfileCard(
+      width: width,
+      name: name,
+      initials: initials,
+      role: role,
+      description: description,
+      imageAsset: imageAsset,
     );
   }
 }
@@ -2684,13 +3356,17 @@ class _HistoryLawChip extends StatelessWidget {
         vertical: PesoTokens.spacingSM,
       ),
       decoration: BoxDecoration(
-        color: PesoTokens.brandGreenPale,
+        color: context.pesoSoftGreen,
         borderRadius: BorderRadius.circular(PesoTokens.radiusFull),
-        border: Border.all(color: PesoTokens.brandGreenLight),
+        border: Border.all(color: context.pesoBorder),
       ),
       child: Text(
         label,
-        style: PesoTokens.labelSmall.copyWith(color: PesoTokens.brandGreenDark),
+        style: PesoTokens.labelSmall.copyWith(
+          color: context.isPesoDark
+              ? PesoTheme.darkTextSecondary
+              : PesoTokens.brandGreenDark,
+        ),
       ),
     );
   }
@@ -2727,6 +3403,442 @@ const List<_HistoryMilestoneData> _historyMilestones = [
     color: PesoTokens.brandGreen,
   ),
 ];
+
+class _AboutAdvantageCard extends StatelessWidget {
+  const _AboutAdvantageCard({
+    required this.badge,
+    required this.title,
+    required this.description,
+    required this.footer,
+    required this.icon,
+    required this.footerIcon,
+    required this.accentColor,
+    required this.iconKey,
+  });
+
+  final String badge;
+  final String title;
+  final String description;
+  final String footer;
+  final IconData icon;
+  final IconData footerIcon;
+  final Color accentColor;
+  final Key iconKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final borderRadius = BorderRadius.circular(PesoTokens.radiusContainer);
+    return HoverGlow(
+      glowColor: accentColor,
+      borderRadius: borderRadius,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 230),
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: Theme.of(context).cardColor,
+          borderRadius: borderRadius,
+          border: Border.all(color: context.pesoBorder),
+          boxShadow: PesoTokens.shadowSM,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(height: 4, color: accentColor),
+            Padding(
+              padding: const EdgeInsets.all(PesoTokens.spacingLG),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      _AboutAdvantageIcon(
+                        key: iconKey,
+                        icon: icon,
+                        color: accentColor,
+                      ),
+                      const Spacer(),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: PesoTokens.spacingSM,
+                          vertical: PesoTokens.spacingXS,
+                        ),
+                        decoration: BoxDecoration(
+                          color: accentColor.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(
+                            PesoTokens.radiusFull,
+                          ),
+                          border: Border.all(
+                            color: accentColor.withValues(alpha: 0.12),
+                          ),
+                        ),
+                        child: Text(
+                          badge,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: PesoTokens.labelSmall.copyWith(
+                            color: accentColor,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: PesoTokens.spacingMD),
+                  Text(
+                    title,
+                    style: PesoTokens.headlineSmall.copyWith(
+                      color: context.pesoTextPrimary,
+                      fontSize: 16,
+                    ),
+                  ),
+                  const SizedBox(height: PesoTokens.spacingSM),
+                  Text(
+                    description,
+                    style: PesoTokens.bodySmall.copyWith(
+                      color: context.pesoTextSecondary,
+                      height: 1.5,
+                    ),
+                  ),
+                  const SizedBox(height: PesoTokens.spacingMD),
+                  Divider(height: 1, color: context.pesoBorder),
+                  const SizedBox(height: PesoTokens.spacingSM),
+                  Row(
+                    children: [
+                      Icon(footerIcon, size: 15, color: accentColor),
+                      const SizedBox(width: PesoTokens.spacingSM),
+                      Expanded(
+                        child: Text(
+                          footer,
+                          style: PesoTokens.labelSmall.copyWith(
+                            color: accentColor,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AboutAdvantageIcon extends StatefulWidget {
+  const _AboutAdvantageIcon({
+    super.key,
+    required this.icon,
+    required this.color,
+  });
+
+  final IconData icon;
+  final Color color;
+
+  @override
+  State<_AboutAdvantageIcon> createState() => _AboutAdvantageIconState();
+}
+
+class _AboutAdvantageIconState extends State<_AboutAdvantageIcon> {
+  bool _hovering = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovering = true),
+      onExit: (_) => setState(() => _hovering = false),
+      child: AnimatedContainer(
+        duration: reducedMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        transform: Matrix4.translationValues(
+          0,
+          _hovering && !reducedMotion ? -4 : 0,
+          0,
+        ),
+        decoration: BoxDecoration(
+          color: widget.color.withValues(alpha: _hovering ? 0.16 : 0.09),
+          borderRadius: BorderRadius.circular(PesoTokens.radiusMD),
+          boxShadow: _hovering
+              ? [
+                  BoxShadow(
+                    color: widget.color.withValues(alpha: 0.24),
+                    blurRadius: 18,
+                    spreadRadius: 1,
+                  ),
+                ]
+              : const <BoxShadow>[],
+        ),
+        child: SizedBox(
+          width: 40,
+          height: 40,
+          child: Icon(widget.icon, color: widget.color, size: 19),
+        ),
+      ),
+    );
+  }
+}
+
+class _DeveloperProfileCard extends StatefulWidget {
+  const _DeveloperProfileCard({
+    required this.width,
+    required this.name,
+    required this.initials,
+    required this.role,
+    required this.description,
+    this.imageAsset,
+  });
+
+  final double width;
+  final String name;
+  final String initials;
+  final String role;
+  final String description;
+  final String? imageAsset;
+
+  @override
+  State<_DeveloperProfileCard> createState() => _DeveloperProfileCardState();
+}
+
+class _DeveloperProfileCardState extends State<_DeveloperProfileCard>
+    with SingleTickerProviderStateMixin {
+  static const _darkGlowGreen = Color(0xFF76E0A2);
+  static const _darkReadableText = Color(0xFFE2F0E7);
+  static const _darkHeadingText = Color(0xFFF4FFF7);
+  static const _darkRoleText = Color(0xFF9BFFBD);
+
+  late final AnimationController _glowController;
+  bool _hovering = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _glowController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1800),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final shouldAnimate =
+        context.isPesoDark && !MediaQuery.disableAnimationsOf(context);
+    if (shouldAnimate && !_glowController.isAnimating) {
+      _glowController.repeat(reverse: true);
+    } else if (!shouldAnimate && _glowController.isAnimating) {
+      _glowController.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _glowController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    final borderRadius = BorderRadius.circular(PesoTokens.radiusContainer);
+    final isDark = context.isPesoDark;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovering = true),
+      onExit: (_) => setState(() => _hovering = false),
+      child: AnimatedBuilder(
+        animation: _glowController,
+        builder: (context, _) {
+          final glow = isDark && !reducedMotion ? _glowController.value : 0.5;
+          final glowColor = Color.lerp(
+            PesoTheme.darkBorder,
+            _darkGlowGreen,
+            0.35 + glow * 0.55,
+          )!;
+          return Container(
+            key: ValueKey<String>('developer-card-frame-${widget.name}'),
+            width: widget.width,
+            height: 400,
+            padding: isDark ? const EdgeInsets.all(2) : EdgeInsets.zero,
+            decoration: BoxDecoration(
+              borderRadius: borderRadius,
+              border: isDark ? Border.all(color: glowColor, width: 2) : null,
+              boxShadow: isDark
+                  ? [
+                      BoxShadow(
+                        color: _darkGlowGreen.withValues(
+                          alpha: 0.12 + glow * 0.14,
+                        ),
+                        blurRadius: 12 + glow * 12,
+                        spreadRadius: 1 + glow * 2,
+                      ),
+                    ]
+                  : null,
+            ),
+            child: AnimatedContainer(
+              duration: reducedMotion
+                  ? Duration.zero
+                  : const Duration(milliseconds: 240),
+              curve: Curves.easeOutCubic,
+              width: widget.width,
+              height: 400,
+              transform: Matrix4.translationValues(
+                0,
+                _hovering && !reducedMotion ? -4 : 0,
+                0,
+              ),
+              decoration: BoxDecoration(
+                color: context.pesoSurface,
+                borderRadius: borderRadius,
+                border: Border.all(
+                  color: _hovering
+                      ? (isDark ? _darkGlowGreen : PesoTokens.brandGreen)
+                      : context.pesoBorder,
+                  width: _hovering ? 1.5 : 1,
+                ),
+                boxShadow: _hovering
+                    ? [
+                        BoxShadow(
+                          color:
+                              (isDark ? _darkGlowGreen : PesoTokens.brandGreen)
+                                  .withValues(alpha: 0.28),
+                          blurRadius: 28,
+                          spreadRadius: 2,
+                          offset: const Offset(0, 8),
+                        ),
+                      ]
+                    : PesoTokens.shadowMD,
+              ),
+              child: Padding(
+                padding: EdgeInsets.all(
+                  widget.width < 320
+                      ? PesoTokens.spacingXS
+                      : PesoTokens.spacingLG,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(5),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: isDark
+                              ? _darkGlowGreen
+                              : PesoTokens.brandGreen,
+                          width: 3,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color:
+                                (isDark
+                                        ? _darkGlowGreen
+                                        : PesoTokens.brandGreen)
+                                    .withValues(alpha: 0.2),
+                            blurRadius: 16,
+                            spreadRadius: 2,
+                          ),
+                        ],
+                      ),
+                      child: CircleAvatar(
+                        radius: widget.width < 260
+                            ? 28
+                            : widget.width < 360
+                            ? 26
+                            : 46,
+                        backgroundColor: context.pesoRaisedSurface,
+                        backgroundImage: widget.imageAsset != null
+                            ? AssetImage(widget.imageAsset!)
+                            : null,
+                        child: widget.imageAsset == null
+                            ? Text(
+                                widget.initials,
+                                style: PesoTokens.headlineMedium.copyWith(
+                                  fontSize: 30,
+                                  color: isDark
+                                      ? _darkReadableText
+                                      : context.pesoTextMuted,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              )
+                            : null,
+                      ),
+                    ),
+                    SizedBox(
+                      height: widget.width < 360
+                          ? PesoTokens.spacingXS
+                          : PesoTokens.spacingMD,
+                    ),
+                    Text(
+                      widget.name,
+                      textAlign: TextAlign.center,
+                      style: PesoTokens.headlineSmall.copyWith(
+                        color: isDark
+                            ? _darkHeadingText
+                            : context.pesoTextPrimary,
+                        fontSize: widget.width < 260
+                            ? 16
+                            : widget.width < 300
+                            ? 17
+                            : 20,
+                      ),
+                    ),
+                    const SizedBox(height: PesoTokens.space1),
+                    Text(
+                      widget.role,
+                      textAlign: TextAlign.center,
+                      style: PesoTokens.labelLarge.copyWith(
+                        color: isDark ? _darkRoleText : PesoTokens.brandGreen,
+                        fontWeight: FontWeight.w700,
+                        fontSize: widget.width < 260
+                            ? 12
+                            : widget.width < 300
+                            ? 13
+                            : null,
+                      ),
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    SizedBox(
+                      height: widget.width < 360
+                          ? PesoTokens.spacingXS
+                          : PesoTokens.spacingMD,
+                    ),
+                    Text(
+                      widget.description,
+                      textAlign: TextAlign.center,
+                      style: PesoTokens.bodyMedium.copyWith(
+                        color: isDark
+                            ? _darkReadableText
+                            : context.pesoTextSecondary,
+                        fontSize: widget.width < 260
+                            ? 12
+                            : widget.width < 300
+                            ? 13
+                            : null,
+                        height: widget.width < 260
+                            ? 1.25
+                            : widget.width < 300
+                            ? 1.3
+                            : 1.6,
+                      ),
+                      maxLines: 6,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
 
 class _LandingJob {
   const _LandingJob({
@@ -2825,242 +3937,253 @@ class _LandingJobCard extends StatelessWidget {
     final logoWidth = logoAsset == PesoEmployerBranding.puregoldLogoAsset
         ? 82.0
         : 46.0;
-    return Container(
-      padding: const EdgeInsets.all(PesoTokens.spacingLG),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(PesoTokens.radiusCard),
-        border: Border.all(color: const Color(0xFFDCE5E0)),
-        boxShadow: PesoTokens.shadowSM,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (job.imageUrl.isNotEmpty) ...[
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(PesoTokens.radiusMD),
-                  child: AspectRatio(
-                    aspectRatio: 16 / 9,
-                    child: Image.network(
-                      job.imageUrl,
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) =>
-                          const ColoredBox(
-                            color: PesoTokens.surfaceNeutral,
-                            child: Center(
-                              child: Icon(Icons.work_outline_rounded),
+    return HoverGlow(
+      glowColor: context.pesoAccent,
+      borderRadius: BorderRadius.circular(PesoTokens.radiusCard),
+      child: Container(
+        padding: const EdgeInsets.all(PesoTokens.spacingLG),
+        decoration: BoxDecoration(
+          color: context.pesoSurface,
+          borderRadius: BorderRadius.circular(PesoTokens.radiusCard),
+          border: Border.all(color: context.pesoBorder),
+          boxShadow: PesoTokens.shadowSM,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (job.imageUrl.isNotEmpty) ...[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(PesoTokens.radiusMD),
+                    child: AspectRatio(
+                      aspectRatio: 16 / 9,
+                      child: Image.network(
+                        job.imageUrl,
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stackTrace) =>
+                            ColoredBox(
+                              color: context.pesoPageSurface,
+                              child: Center(
+                                child: Icon(Icons.work_outline_rounded),
+                              ),
                             ),
-                          ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: PesoTokens.spacingMD),
-              ],
-              Row(
-                children: [
-                  Container(
-                    width: logoWidth,
-                    height: 46,
-                    padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(PesoTokens.radiusMD),
-                      border: Border.all(color: const Color(0xFFE6ECE8)),
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(PesoTokens.radiusSM),
-                      child: PesoEmployerLogo(
-                        company: job.company,
-                        logoUrl: job.logoUrl,
-                        size: 24,
                       ),
                     ),
                   ),
-                  const SizedBox(width: PesoTokens.spacingMD),
-                  Expanded(
-                    child: Text(
-                      job.company,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: PesoTokens.labelLarge.copyWith(
-                        color: PesoTokens.textSecondary,
-                      ),
-                    ),
-                  ),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 112),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: PesoTokens.spacingSM,
-                        vertical: PesoTokens.space1,
-                      ),
+                  const SizedBox(height: PesoTokens.spacingMD),
+                ],
+                Row(
+                  children: [
+                    Container(
+                      width: logoWidth,
+                      height: 46,
+                      padding: const EdgeInsets.all(4),
                       decoration: BoxDecoration(
-                        color: PesoTokens.brandGreenPale,
+                        color: context.pesoRaisedSurface,
                         borderRadius: BorderRadius.circular(
-                          PesoTokens.radiusFull,
+                          PesoTokens.radiusMD,
+                        ),
+                        border: Border.all(color: context.pesoBorder),
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(
+                          PesoTokens.radiusSM,
+                        ),
+                        child: PesoEmployerLogo(
+                          company: job.company,
+                          logoUrl: job.logoUrl,
+                          size: 24,
                         ),
                       ),
+                    ),
+                    const SizedBox(width: PesoTokens.spacingMD),
+                    Expanded(
                       child: Text(
-                        job.type,
+                        job.company,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: PesoTokens.labelSmall.copyWith(
-                          color: PesoTokens.brandGreenDark,
+                        style: PesoTokens.labelLarge.copyWith(
+                          color: context.pesoTextSecondary,
                         ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: PesoTokens.spacingLG),
-              Text(
-                job.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: PesoTokens.headlineSmall.copyWith(fontSize: 21),
-              ),
-              const SizedBox(height: PesoTokens.spacingSM),
-              Row(
-                children: [
-                  const Icon(
-                    Icons.location_on_outlined,
-                    size: 17,
-                    color: PesoTokens.textMuted,
-                  ),
-                  const SizedBox(width: PesoTokens.spacingXS),
-                  Expanded(
-                    child: Text(
-                      job.location,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: PesoTokens.bodySmall.copyWith(
-                        color: PesoTokens.textMuted,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: PesoTokens.spacingLG),
-              Row(
-                children: [
-                  const Icon(
-                    Icons.groups_outlined,
-                    size: 17,
-                    color: PesoTokens.textMuted,
-                  ),
-                  const SizedBox(width: PesoTokens.spacingXS),
-                  Expanded(
-                    child: Text(
-                      job.vacancies == null || job.vacancies! < 1
-                          ? 'Vacancy count not specified'
-                          : '${job.vacancies} ${job.vacancies == 1 ? 'vacancy' : 'vacancies'}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: PesoTokens.bodySmall.copyWith(
-                        color: PesoTokens.textMuted,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              if (job.description.trim().isNotEmpty) ...[
-                const SizedBox(height: PesoTokens.spacingMD),
-                Text(
-                  'ROLE DESCRIPTION',
-                  style: PesoTokens.labelSmall.copyWith(
-                    letterSpacing: 0.7,
-                    color: PesoTokens.textMuted,
-                  ),
-                ),
-                const SizedBox(height: PesoTokens.space1),
-                Text(
-                  job.description.trim(),
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: PesoTokens.bodySmall.copyWith(
-                    color: PesoTokens.textSecondary,
-                    height: 1.4,
-                  ),
-                ),
-              ],
-              if (job.requirements.isNotEmpty) ...[
-                const SizedBox(height: PesoTokens.spacingMD),
-                Text(
-                  'KEY REQUIREMENTS',
-                  style: PesoTokens.labelSmall.copyWith(
-                    letterSpacing: 0.7,
-                    color: PesoTokens.textMuted,
-                  ),
-                ),
-                const SizedBox(height: PesoTokens.space1),
-                for (final requirement in job.requirements.take(3))
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 3),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('• '),
-                        Expanded(
-                          child: Text(
-                            requirement,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: PesoTokens.bodySmall.copyWith(
-                              color: PesoTokens.textSecondary,
-                            ),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 112),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: PesoTokens.spacingSM,
+                          vertical: PesoTokens.space1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: context.pesoSoftGreen,
+                          borderRadius: BorderRadius.circular(
+                            PesoTokens.radiusFull,
                           ),
                         ),
-                      ],
+                        child: Text(
+                          job.type,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: PesoTokens.labelSmall.copyWith(
+                            color: PesoTokens.brandGreenDark,
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-              ],
-              if (job.tags.isNotEmpty) ...[
+                  ],
+                ),
                 const SizedBox(height: PesoTokens.spacingLG),
-                Wrap(
-                  spacing: PesoTokens.spacingSM,
-                  runSpacing: PesoTokens.spacingSM,
-                  children: job.tags
-                      .map(
-                        (tag) => Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: PesoTokens.spacingSM,
-                            vertical: PesoTokens.space1,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(
-                              PesoTokens.radiusFull,
-                            ),
-                            border: Border.all(color: const Color(0xFFDCE5E0)),
-                          ),
-                          child: Text(tag, style: PesoTokens.labelSmall),
-                        ),
-                      )
-                      .toList(),
+                Text(
+                  job.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: PesoTokens.headlineSmall.copyWith(
+                    color: context.pesoTextPrimary,
+                    fontSize: 21,
+                  ),
                 ),
+                const SizedBox(height: PesoTokens.spacingSM),
+                Row(
+                  children: [
+                    Icon(
+                      Icons.location_on_outlined,
+                      size: 17,
+                      color: context.pesoTextMuted,
+                    ),
+                    const SizedBox(width: PesoTokens.spacingXS),
+                    Expanded(
+                      child: Text(
+                        job.location,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: PesoTokens.bodySmall.copyWith(
+                          color: context.pesoTextMuted,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: PesoTokens.spacingLG),
+                Row(
+                  children: [
+                    Icon(
+                      Icons.groups_outlined,
+                      size: 17,
+                      color: context.pesoTextMuted,
+                    ),
+                    const SizedBox(width: PesoTokens.spacingXS),
+                    Expanded(
+                      child: Text(
+                        job.vacancies == null || job.vacancies! < 1
+                            ? 'Vacancy count not specified'
+                            : '${job.vacancies} ${job.vacancies == 1 ? 'vacancy' : 'vacancies'}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: PesoTokens.bodySmall.copyWith(
+                          color: context.pesoTextMuted,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (job.description.trim().isNotEmpty) ...[
+                  const SizedBox(height: PesoTokens.spacingMD),
+                  Text(
+                    'ROLE DESCRIPTION',
+                    style: PesoTokens.labelSmall.copyWith(
+                      letterSpacing: 0.7,
+                      color: context.pesoTextMuted,
+                    ),
+                  ),
+                  const SizedBox(height: PesoTokens.space1),
+                  Text(
+                    job.description.trim(),
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: PesoTokens.bodySmall.copyWith(
+                      color: context.pesoTextSecondary,
+                      height: 1.4,
+                    ),
+                  ),
+                ],
+                if (job.requirements.isNotEmpty) ...[
+                  const SizedBox(height: PesoTokens.spacingMD),
+                  Text(
+                    'KEY REQUIREMENTS',
+                    style: PesoTokens.labelSmall.copyWith(
+                      letterSpacing: 0.7,
+                      color: context.pesoTextMuted,
+                    ),
+                  ),
+                  const SizedBox(height: PesoTokens.space1),
+                  for (final requirement in job.requirements.take(3))
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 3),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('• '),
+                          Expanded(
+                            child: Text(
+                              requirement,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: PesoTokens.bodySmall.copyWith(
+                                color: context.pesoTextSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+                if (job.tags.isNotEmpty) ...[
+                  const SizedBox(height: PesoTokens.spacingLG),
+                  Wrap(
+                    spacing: PesoTokens.spacingSM,
+                    runSpacing: PesoTokens.spacingSM,
+                    children: job.tags
+                        .map(
+                          (tag) => Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: PesoTokens.spacingSM,
+                              vertical: PesoTokens.space1,
+                            ),
+                            decoration: BoxDecoration(
+                              color: context.pesoRaisedSurface,
+                              borderRadius: BorderRadius.circular(
+                                PesoTokens.radiusFull,
+                              ),
+                              border: Border.all(color: context.pesoBorder),
+                            ),
+                            child: Text(tag, style: PesoTokens.labelSmall),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                ],
               ],
-            ],
-          ),
-          Padding(
-            padding: const EdgeInsets.only(top: PesoTokens.spacingMD),
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                onPressed: onApply,
-                icon: const Icon(Icons.arrow_forward_rounded, size: 18),
-                label: const Text('View and apply'),
-                style: TextButton.styleFrom(
-                  foregroundColor: PesoTokens.brandGreen,
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: PesoTokens.spacingMD),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: onApply,
+                  icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+                  label: const Text('View and apply'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: PesoTokens.brandGreen,
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -3110,7 +4233,10 @@ class _HistoryMilestone extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: milestone.color,
                     shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 3),
+                    border: Border.all(
+                      color: context.pesoPageSurface,
+                      width: 3,
+                    ),
                     boxShadow: [
                       BoxShadow(
                         color: milestone.color.withValues(alpha: 0.3),
@@ -3126,7 +4252,7 @@ class _HistoryMilestone extends StatelessWidget {
                       margin: const EdgeInsets.symmetric(
                         vertical: PesoTokens.spacingSM,
                       ),
-                      color: const Color(0xFFDCE5E0),
+                      color: context.pesoBorder,
                     ),
                   ),
               ],
@@ -3141,9 +4267,9 @@ class _HistoryMilestone extends StatelessWidget {
                 child: Container(
                   padding: const EdgeInsets.all(PesoTokens.spacingLG),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: context.pesoSurface,
                     borderRadius: BorderRadius.circular(PesoTokens.radiusCard),
-                    border: Border.all(color: const Color(0xFFDCE5E0)),
+                    border: Border.all(color: context.pesoBorder),
                     boxShadow: PesoTokens.shadowSM,
                   ),
                   child: Column(
@@ -3181,13 +4307,16 @@ class _HistoryMilestone extends StatelessWidget {
                       const SizedBox(height: PesoTokens.spacingMD),
                       Text(
                         milestone.title,
-                        style: PesoTokens.headlineSmall.copyWith(fontSize: 21),
+                        style: PesoTokens.headlineSmall.copyWith(
+                          color: context.pesoTextPrimary,
+                          fontSize: 21,
+                        ),
                       ),
                       const SizedBox(height: PesoTokens.spacingSM),
                       Text(
                         milestone.description,
                         style: PesoTokens.bodyMedium.copyWith(
-                          color: PesoTokens.textSecondary,
+                          color: context.pesoTextSecondary,
                           height: 1.55,
                         ),
                       ),
@@ -3234,7 +4363,7 @@ class _ScrollGlowState extends State<_ScrollGlow>
     super.initState();
     _pulse = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1100),
+      duration: const Duration(milliseconds: 700),
     );
     _repaint = Listenable.merge([_pulse, _centered]);
     widget.scrollController.addListener(_update);
@@ -3281,7 +4410,7 @@ class _ScrollGlowState extends State<_ScrollGlow>
   @override
   Widget build(BuildContext context) {
     if (MediaQuery.disableAnimationsOf(context)) return widget.child;
-    final glowColor = PesoTokens.brandGreen;
+    final glowColor = context.pesoAccent;
     return AnimatedBuilder(
       animation: _repaint,
       builder: (context, child) {
@@ -3313,97 +4442,6 @@ class _ScrollGlowState extends State<_ScrollGlow>
   }
 }
 
-class _ScrollReveal extends StatefulWidget {
-  const _ScrollReveal({
-    super.key,
-    required this.child,
-    required this.scrollController,
-  });
-
-  final Widget child;
-  final ScrollController scrollController;
-
-  @override
-  State<_ScrollReveal> createState() => _ScrollRevealState();
-}
-
-class _ScrollRevealState extends State<_ScrollReveal>
-    with SingleTickerProviderStateMixin {
-  final GlobalKey _contentKey = GlobalKey();
-  late final AnimationController _controller;
-  late final Animation<double> _opacity;
-  late final Animation<Offset> _offset;
-  bool _hasRevealed = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 560),
-    );
-    final animation = CurvedAnimation(
-      parent: _controller,
-      curve: Curves.easeOutCubic,
-    );
-    _opacity = animation;
-    _offset = Tween<Offset>(
-      begin: const Offset(0, 0.06),
-      end: Offset.zero,
-    ).animate(animation);
-    // ScrollNotification bubbles upward, never to a descendant of the
-    // Scrollable. Listen to the owning controller so sections that start below
-    // the viewport are revealed when the user reaches them.
-    widget.scrollController.addListener(_revealIfVisible);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _revealIfVisible());
-  }
-
-  @override
-  void didUpdateWidget(covariant _ScrollReveal oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.scrollController == widget.scrollController) return;
-    oldWidget.scrollController.removeListener(_revealIfVisible);
-    widget.scrollController.addListener(_revealIfVisible);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _revealIfVisible());
-  }
-
-  void _revealIfVisible() {
-    if (_hasRevealed || !mounted) return;
-    final renderObject = _contentKey.currentContext?.findRenderObject();
-    if (renderObject is! RenderBox || !renderObject.hasSize) return;
-    final top = renderObject.localToGlobal(Offset.zero).dy;
-    final bottom = top + renderObject.size.height;
-    final viewportHeight = MediaQuery.sizeOf(context).height;
-    if (top < viewportHeight * 0.9 && bottom > 0) {
-      _hasRevealed = true;
-      if (MediaQuery.disableAnimationsOf(context)) {
-        _controller.value = 1;
-      } else {
-        _controller.forward();
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.scrollController.removeListener(_revealIfVisible);
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (MediaQuery.disableAnimationsOf(context)) return widget.child;
-    return FadeTransition(
-      opacity: _opacity,
-      child: SlideTransition(
-        position: _offset,
-        child: KeyedSubtree(key: _contentKey, child: widget.child),
-      ),
-    );
-  }
-}
-
 class _PesoGalleryItem {
   const _PesoGalleryItem({
     required this.asset,
@@ -3420,69 +4458,8 @@ class _PesoGalleryItem {
   final String description;
 }
 
-class _DownloadInfoCard extends StatelessWidget {
-  const _DownloadInfoCard({
-    required this.icon,
-    required this.title,
-    required this.description,
-  });
-
-  final IconData icon;
-  final String title;
-  final String description;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(PesoTokens.spacingLG),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(PesoTokens.radiusCard),
-        border: Border.all(color: PesoTokens.brandGreenLight),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: PesoTokens.brandGreenLight,
-              borderRadius: BorderRadius.circular(PesoTokens.radiusMD),
-            ),
-            child: Icon(icon, color: PesoTokens.brandGreen, size: 24),
-          ),
-          const SizedBox(width: PesoTokens.spacingMD),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: PesoTokens.labelLarge.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  description,
-                  style: PesoTokens.bodySmall.copyWith(
-                    color: PesoTokens.textSecondary,
-                    height: 1.5,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _PesoQrCode extends StatelessWidget {
-  const _PesoQrCode({required this.size});
+  const _PesoQrCode({super.key, required this.size});
 
   final double size;
 
@@ -3499,9 +4476,58 @@ class _PesoQrCode extends StatelessWidget {
           color: Colors.white,
           borderRadius: BorderRadius.circular(PesoTokens.radiusMD),
           border: Border.all(color: PesoTokens.brandGreenLight),
+          boxShadow: PesoTokens.shadowSM,
         ),
         child: CustomPaint(painter: _PesoQrPainter(_pesoAppInstallLink)),
       ),
+    );
+  }
+}
+
+class _RotatingBackgroundLogo extends StatefulWidget {
+  const _RotatingBackgroundLogo({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_RotatingBackgroundLogo> createState() =>
+      _RotatingBackgroundLogoState();
+}
+
+class _RotatingBackgroundLogoState extends State<_RotatingBackgroundLogo>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _rotationController = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 36),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!kIsWeb || MediaQuery.disableAnimationsOf(context)) {
+      _rotationController
+        ..stop()
+        ..value = 0;
+    } else if (!_rotationController.isAnimating) {
+      _rotationController.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _rotationController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!kIsWeb || MediaQuery.disableAnimationsOf(context)) {
+      return widget.child;
+    }
+    return RotationTransition(
+      key: const ValueKey<String>('peso-download-background-logo-rotation'),
+      turns: _rotationController,
+      child: widget.child,
     );
   }
 }

@@ -12,7 +12,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     await tester.pumpWidget(const PesoApp());
-    expect(find.text('JobKonek'), findsOneWidget);
+    expect(find.textContaining('JobKonek'), findsWidgets);
 
     // Dispose before the entrance delay elapses to verify the delayed start is cancellable.
     await tester.pumpWidget(const SizedBox.shrink());

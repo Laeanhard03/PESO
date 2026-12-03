@@ -40,6 +40,7 @@ class SiteEntryNoticeDialog extends StatefulWidget {
 }
 
 class _SiteEntryNoticeDialogState extends State<SiteEntryNoticeDialog> {
+  final ScrollController _policyScrollController = ScrollController();
   late int _selectedTab;
   bool _remember = false;
 
@@ -48,6 +49,12 @@ class _SiteEntryNoticeDialogState extends State<SiteEntryNoticeDialog> {
     super.initState();
     _selectedTab = widget.initialTab.clamp(0, 1).toInt();
     _remember = widget.initialRemember;
+  }
+
+  @override
+  void dispose() {
+    _policyScrollController.dispose();
+    super.dispose();
   }
 
   String get _title =>
@@ -174,9 +181,11 @@ class _SiteEntryNoticeDialogState extends State<SiteEntryNoticeDialog> {
                 ),
               Expanded(
                 child: Scrollbar(
+                  controller: _policyScrollController,
                   thumbVisibility: true,
                   child: SingleChildScrollView(
                     key: const Key('site-notice-policy-scroll'),
+                    controller: _policyScrollController,
                     padding: const EdgeInsets.fromLTRB(18, 8, 18, 16),
                     child: SelectableText(
                       _policyText,

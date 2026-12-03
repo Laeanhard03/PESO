@@ -29,6 +29,84 @@ void main() {
     );
   });
 
+  testWidgets('registration consent text and links contrast in both modes', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    for (final isLight in [true, false]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: RegisterForm(
+                pesoGreen: const Color(0xFF236349),
+                isLight: isLight,
+                onSwitchToLogin: () {},
+                onProceedToOnboarding: (_) {},
+                onEmailVerificationRequired: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final expectedTitleColor = isLight ? Colors.black87 : Colors.white;
+      final expectedSubtitleColor = isLight ? Colors.black54 : Colors.white70;
+      expect(
+        tester
+            .widget<Text>(find.textContaining('I consent to processing'))
+            .style
+            ?.color,
+        expectedTitleColor,
+      );
+      expect(
+        tester
+            .widget<Text>(
+              find.textContaining('AI-assisted compatibility is advisory'),
+            )
+            .style
+            ?.color,
+        expectedSubtitleColor,
+      );
+      expect(
+        tester
+            .widget<Text>(
+              find.textContaining('I agree to the Terms and Conditions'),
+            )
+            .style
+            ?.color,
+        expectedTitleColor,
+      );
+      expect(
+        tester
+            .widget<Text>(
+              find.textContaining('Required before creating an account'),
+            )
+            .style
+            ?.color,
+        expectedSubtitleColor,
+      );
+
+      final termsLink = tester.widget<TextButton>(
+        find.byKey(const Key('registration-terms-link')),
+      );
+      final expectedLinkColor = isLight
+          ? const Color(0xFF236349)
+          : const Color(0xFF8AE4B5);
+      expect(
+        termsLink.style?.foregroundColor?.resolve(<WidgetState>{}),
+        expectedLinkColor,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'Terms and Privacy Notice are independently accessible without accepting consent',
     (tester) async {
@@ -58,6 +136,26 @@ void main() {
       expect(privacyLink, findsOneWidget);
       final checkboxes = find.byType(CheckboxListTile);
       expect(checkboxes, findsNWidgets(2));
+      final passwordField = find.byKey(
+        const Key('registration-password-field'),
+      );
+      final confirmPasswordField = find.byKey(
+        const Key('registration-confirm-password-field'),
+      );
+      final passwordTop = tester.getTopLeft(passwordField).dy;
+      final confirmPasswordTop = tester.getTopLeft(confirmPasswordField).dy;
+      final dataConsentTop = tester.getTopLeft(checkboxes.first).dy;
+      final termsTop = tester.getTopLeft(checkboxes.last).dy;
+      expect(passwordTop, lessThan(confirmPasswordTop));
+      expect(confirmPasswordTop, lessThan(dataConsentTop));
+      expect(dataConsentTop, lessThan(termsTop));
+      expect(
+        find.ancestor(
+          of: find.text('Continue with Google'),
+          matching: find.byType(ShaderMask),
+        ),
+        findsOneWidget,
+      );
 
       await tester.ensureVisible(termsLink);
       await tester.pumpAndSettle();

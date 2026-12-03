@@ -11,6 +11,9 @@ class PesoMarquee extends StatefulWidget {
     this.speed = 38,
     this.reverse = false,
     this.semanticLabel,
+    this.pauseOnHover = false,
+    this.showControls = false,
+    this.stepExtent = 180,
   });
 
   final List<Widget> children;
@@ -19,6 +22,9 @@ class PesoMarquee extends StatefulWidget {
   final double speed;
   final bool reverse;
   final String? semanticLabel;
+  final bool pauseOnHover;
+  final bool showControls;
+  final double stepExtent;
 
   @override
   State<PesoMarquee> createState() => _PesoMarqueeState();
@@ -27,14 +33,21 @@ class PesoMarquee extends StatefulWidget {
 class _PesoMarqueeState extends State<PesoMarquee>
     with SingleTickerProviderStateMixin {
   final GlobalKey _measureKey = GlobalKey();
+  final ScrollController _manualScrollController = ScrollController();
   late final AnimationController _controller;
   double _contentWidth = 0;
   bool _running = false;
+  bool _isHovered = false;
+  int _navigationGeneration = 0;
 
-  bool get _isWidgetTest =>
-      WidgetsBinding.instance.runtimeType.toString().contains(
-        'TestWidgetsFlutterBinding',
-      );
+  bool get _isWidgetTest => WidgetsBinding.instance.runtimeType
+      .toString()
+      .contains('TestWidgetsFlutterBinding');
+
+  bool get _reduceMotion =>
+      MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+
+  bool get _usesManualScrolling => _isWidgetTest || _reduceMotion;
 
   @override
   void initState() {
@@ -49,14 +62,102 @@ class _PesoMarqueeState extends State<PesoMarquee>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
-    if (reduceMotion || _isWidgetTest) {
-      _controller.stop();
-      _running = false;
-    } else if (!_running) {
-      _controller.repeat();
-      _running = true;
+    if (_canAnimate) {
+      _startAnimation();
+    } else {
+      _stopAnimation();
     }
+  }
+
+  bool get _canAnimate => !_usesManualScrolling && !_isHovered;
+
+  void _startAnimation() {
+    if (_running || !_canAnimate) return;
+    _controller.repeat();
+    _running = true;
+  }
+
+  void _stopAnimation() {
+    _controller.stop(canceled: false);
+    _running = false;
+  }
+
+  void _handleHover(bool hovered) {
+    if (!widget.pauseOnHover || _isHovered == hovered) return;
+    _isHovered = hovered;
+    _navigationGeneration++;
+    if (hovered) {
+      _stopAnimation();
+    } else {
+      _startAnimation();
+    }
+  }
+
+  void _navigate(bool next) {
+    if (widget.children.isEmpty || widget.stepExtent <= 0) return;
+
+    if (_usesManualScrolling) {
+      if (!_manualScrollController.hasClients) return;
+      final position = _manualScrollController.position;
+      final direction = next ? 1 : -1;
+      final target = (position.pixels + direction * widget.stepExtent)
+          .clamp(position.minScrollExtent, position.maxScrollExtent)
+          .toDouble();
+      _manualScrollController.jumpTo(target);
+      return;
+    }
+
+    if (_contentWidth <= 0) return;
+    _navigationGeneration++;
+    final generation = _navigationGeneration;
+    _stopAnimation();
+    final direction = next
+        ? (widget.reverse ? -1 : 1)
+        : (widget.reverse ? 1 : -1);
+    final distance = widget.stepExtent / _contentWidth;
+    final target = _controller.value + direction * distance;
+
+    if (target > 1) {
+      _animateNavigationTo(1, generation, () {
+        _controller.value = 0;
+        _animateNavigationTo(target - 1, generation, () {
+          _resumeAfterNavigation(generation);
+        });
+      });
+    } else if (target < 0) {
+      _animateNavigationTo(0, generation, () {
+        _controller.value = 1;
+        _animateNavigationTo(target + 1, generation, () {
+          _resumeAfterNavigation(generation);
+        });
+      });
+    } else {
+      _animateNavigationTo(target, generation, () {
+        _resumeAfterNavigation(generation);
+      });
+    }
+  }
+
+  void _animateNavigationTo(
+    double target,
+    int generation,
+    VoidCallback onComplete,
+  ) {
+    _controller
+        .animateTo(
+          target,
+          duration: const Duration(milliseconds: 320),
+          curve: Curves.easeOutCubic,
+        )
+        .whenCompleteOrCancel(() {
+          if (!mounted || generation != _navigationGeneration) return;
+          onComplete();
+        });
+  }
+
+  void _resumeAfterNavigation(int generation) {
+    if (!mounted || generation != _navigationGeneration) return;
+    _startAnimation();
   }
 
   @override
@@ -104,32 +205,43 @@ class _PesoMarqueeState extends State<PesoMarquee>
     );
   }
 
+  Widget _navigationButton({required bool next}) {
+    final label = next ? 'Next employers' : 'Previous employers';
+    return Material(
+      color: Colors.white,
+      elevation: 3,
+      shape: const CircleBorder(),
+      child: IconButton(
+        key: ValueKey<String>(
+          next ? 'partner-carousel-next' : 'partner-carousel-previous',
+        ),
+        tooltip: label,
+        onPressed: () => _navigate(next),
+        color: const Color(0xFF174E3B),
+        icon: Icon(
+          next ? Icons.chevron_right_rounded : Icons.chevron_left_rounded,
+        ),
+      ),
+    );
+  }
+
   @override
   void dispose() {
+    _navigationGeneration++;
     _controller.dispose();
+    _manualScrollController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
-    if (reduceMotion || _isWidgetTest) {
-      return SizedBox(
-        height: widget.height,
-        width: double.infinity,
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: _sequence(),
-        ),
-      );
-    }
-    return Semantics(
-      label: widget.semanticLabel,
-      child: ClipRect(
-        child: SizedBox(
-          height: widget.height,
-          width: double.infinity,
-          child: AnimatedBuilder(
+    final track = _usesManualScrolling
+        ? SingleChildScrollView(
+            controller: _manualScrollController,
+            scrollDirection: Axis.horizontal,
+            child: _sequence(),
+          )
+        : AnimatedBuilder(
             animation: _controller,
             child: _track(),
             builder: (context, child) {
@@ -147,9 +259,34 @@ class _PesoMarqueeState extends State<PesoMarquee>
                 ),
               );
             },
+          );
+    final carousel = SizedBox(
+      height: widget.height,
+      width: double.infinity,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Positioned.fill(
+            child: ClipRect(
+              child: SizedBox(height: widget.height, child: track),
+            ),
           ),
-        ),
+          if (widget.showControls) ...[
+            Positioned(left: 4, child: _navigationButton(next: false)),
+            Positioned(right: 4, child: _navigationButton(next: true)),
+          ],
+        ],
       ),
+    );
+    return Semantics(
+      label: widget.semanticLabel,
+      child: widget.pauseOnHover
+          ? MouseRegion(
+              onEnter: (_) => _handleHover(true),
+              onExit: (_) => _handleHover(false),
+              child: carousel,
+            )
+          : carousel,
     );
   }
 }

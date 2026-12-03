@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../Reusable_Designs/reusable_ui.dart';
+import '../Reusable_Designs/peso_theme.dart';
 
 class JobKonekTutorial extends StatefulWidget {
   const JobKonekTutorial({
@@ -99,8 +100,8 @@ class _JobKonekTutorialState extends State<JobKonekTutorial> {
               key: ValueKey<String>('jobkonek-tutorial-screenshot-$_stepIndex'),
               fit: BoxFit.contain,
               semanticLabel: caption,
-              errorBuilder: (_, _, _) => ColoredBox(
-                color: Colors.white,
+              errorBuilder: (context, _, _) => ColoredBox(
+                color: context.pesoSurface,
                 child: Center(
                   child: Text(caption, textAlign: TextAlign.center),
                 ),
@@ -115,7 +116,7 @@ class _JobKonekTutorialState extends State<JobKonekTutorial> {
               child: Text(
                 caption,
                 style: PesoTokens.bodySmall.copyWith(
-                  color: PesoTokens.textSecondary,
+                  color: context.pesoTextSecondary,
                 ),
               ),
             ),
@@ -147,7 +148,12 @@ class _JobKonekTutorialState extends State<JobKonekTutorial> {
                 Row(
                   children: [
                     Expanded(
-                      child: Text(caption, style: PesoTokens.bodyMedium),
+                    child: Text(
+                      caption,
+                      style: PesoTokens.bodyMedium.copyWith(
+                        color: dialogContext.pesoTextPrimary,
+                      ),
+                    ),
                     ),
                     IconButton(
                       tooltip: 'Close screen preview',
@@ -187,7 +193,7 @@ class _JobKonekTutorialState extends State<JobKonekTutorial> {
     return Container(
       key: const Key('jobkonek-how-it-works'),
       width: double.infinity,
-      color: Colors.white,
+      color: context.pesoPageSurface,
       padding: EdgeInsets.symmetric(
         vertical: compact ? PesoTokens.spacing2XL : PesoTokens.spacing4XL,
         horizontal: compact ? PesoTokens.spacingMD : PesoTokens.spacing2XL,
@@ -202,14 +208,16 @@ class _JobKonekTutorialState extends State<JobKonekTutorial> {
                 'How JobKonek Works',
                 key: widget.headingKey,
                 textAlign: TextAlign.center,
-                style: PesoTokens.headlineLarge,
+                style: PesoTokens.headlineLarge.copyWith(
+                  color: context.pesoTextPrimary,
+                ),
               ),
               const SizedBox(height: PesoTokens.spacingSM),
               Text(
                 'Follow this interactive tutorial one step at a time. Use Next to continue or jump to a step below.',
                 textAlign: TextAlign.center,
                 style: PesoTokens.bodyLarge.copyWith(
-                  color: PesoTokens.textMuted,
+                  color: context.pesoTextMuted,
                 ),
               ),
               const SizedBox(height: PesoTokens.spacingXL),
@@ -219,9 +227,9 @@ class _JobKonekTutorialState extends State<JobKonekTutorial> {
                   key: const Key('jobkonek-tutorial-progress'),
                   value: (_stepIndex + 1) / _steps.length,
                   minHeight: 6,
-                  backgroundColor: PesoTokens.brandGreenPale,
-                  valueColor: const AlwaysStoppedAnimation<Color>(
-                    PesoTokens.brandGreen,
+                  backgroundColor: context.pesoSoftGreen,
+                  valueColor: AlwaysStoppedAnimation<Color>(
+                    context.pesoAccent,
                   ),
                 ),
               ),
@@ -230,7 +238,9 @@ class _JobKonekTutorialState extends State<JobKonekTutorial> {
                 'STEP ${_stepIndex + 1} OF ${_steps.length}',
                 textAlign: TextAlign.center,
                 style: PesoTokens.labelMedium.copyWith(
-                  color: PesoTokens.brandGreenDark,
+                  color: context.isPesoDark
+                      ? PesoTheme.darkTextSecondary
+                      : PesoTokens.brandGreenDark,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 1.1,
                 ),
@@ -246,7 +256,7 @@ class _JobKonekTutorialState extends State<JobKonekTutorial> {
                       key: ValueKey<String>('jobkonek-tutorial-step-$index'),
                       label: Text('${index + 1}. ${_steps[index].title}'),
                       selected: _stepIndex == index,
-                      selectedColor: PesoTokens.brandGreenPale,
+                      selectedColor: context.pesoSoftGreen,
                       onSelected: (_) => setState(() => _stepIndex = index),
                     ),
                 ],
@@ -258,11 +268,11 @@ class _JobKonekTutorialState extends State<JobKonekTutorial> {
                   compact ? PesoTokens.spacingLG : PesoTokens.spacing2XL,
                 ),
                 decoration: BoxDecoration(
-                  color: PesoTokens.surfaceNeutral,
+                  color: context.pesoSurface,
                   borderRadius: BorderRadius.circular(
                     PesoTokens.radiusContainer,
                   ),
-                  border: Border.all(color: PesoTokens.brandGreenLight),
+                  border: Border.all(color: context.pesoBorder),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -274,14 +284,14 @@ class _JobKonekTutorialState extends State<JobKonekTutorial> {
                           width: 48,
                           height: 48,
                           decoration: BoxDecoration(
-                            color: PesoTokens.brandGreenPale,
+                            color: context.pesoSoftGreen,
                             borderRadius: BorderRadius.circular(
                               PesoTokens.radiusMD,
                             ),
                           ),
                           child: Icon(
                             step.icon,
-                            color: PesoTokens.brandGreenDark,
+                            color: context.pesoAccent,
                             size: 26,
                           ),
                         ),
@@ -290,12 +300,17 @@ class _JobKonekTutorialState extends State<JobKonekTutorial> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(step.title, style: PesoTokens.headlineSmall),
+                              Text(
+                                step.title,
+                                style: PesoTokens.headlineSmall.copyWith(
+                                  color: context.pesoTextPrimary,
+                                ),
+                              ),
                               const SizedBox(height: PesoTokens.spacingSM),
                               Text(
                                 step.summary,
                                 style: PesoTokens.bodyMedium.copyWith(
-                                  color: PesoTokens.textSecondary,
+                                  color: context.pesoTextSecondary,
                                   height: 1.45,
                                 ),
                               ),
@@ -319,14 +334,14 @@ class _JobKonekTutorialState extends State<JobKonekTutorial> {
                               width: 26,
                               height: 26,
                               alignment: Alignment.center,
-                              decoration: const BoxDecoration(
-                                color: PesoTokens.brandGreenPale,
+                              decoration: BoxDecoration(
+                                color: context.pesoSoftGreen,
                                 shape: BoxShape.circle,
                               ),
                               child: Text(
                                 '${index + 1}',
                                 style: PesoTokens.labelMedium.copyWith(
-                                  color: PesoTokens.brandGreenDark,
+                                  color: context.pesoAccent,
                                   fontWeight: FontWeight.w800,
                                 ),
                               ),
@@ -338,7 +353,7 @@ class _JobKonekTutorialState extends State<JobKonekTutorial> {
                                 child: Text(
                                   step.actions[index],
                                   style: PesoTokens.bodyMedium.copyWith(
-                                    color: PesoTokens.textPrimary,
+                                    color: context.pesoTextPrimary,
                                     height: 1.45,
                                   ),
                                 ),
@@ -352,7 +367,7 @@ class _JobKonekTutorialState extends State<JobKonekTutorial> {
                       width: double.infinity,
                       padding: const EdgeInsets.all(PesoTokens.spacingMD),
                       decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: context.pesoRaisedSurface,
                         borderRadius: BorderRadius.circular(
                           PesoTokens.radiusMD,
                         ),
@@ -360,7 +375,7 @@ class _JobKonekTutorialState extends State<JobKonekTutorial> {
                       child: Text(
                         'TIP  ${step.tip}',
                         style: PesoTokens.bodySmall.copyWith(
-                          color: PesoTokens.textSecondary,
+                          color: context.pesoTextSecondary,
                           height: 1.45,
                         ),
                       ),
@@ -400,7 +415,7 @@ class _JobKonekTutorialState extends State<JobKonekTutorial> {
                           : 'Next step',
                     ),
                     style: FilledButton.styleFrom(
-                      backgroundColor: PesoTokens.brandGreenDark,
+                      backgroundColor: context.pesoAccent,
                       foregroundColor: Colors.white,
                     ),
                   ),

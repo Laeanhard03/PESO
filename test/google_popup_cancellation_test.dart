@@ -188,12 +188,25 @@ void main() {
       find.byKey(const Key('registration-password-field')),
       'PastedPassword1',
     );
+    await tester.enterText(
+      find.byKey(const Key('registration-confirm-password-field')),
+      'PastedPassword2',
+    );
     await tester.ensureVisible(find.byKey(const Key('registration-barangay')));
     await tester.tap(find.byKey(const Key('registration-barangay')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Balite').last);
     await tester.pumpAndSettle();
     await acceptRegistrationConsent(tester);
+    await tester.ensureVisible(find.text('Continue to profile photo'));
+    await tester.tap(find.text('Continue to profile photo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Step 1 of 2: Your account details'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const Key('registration-confirm-password-field')),
+      'PastedPassword1',
+    );
     await tester.ensureVisible(find.text('Continue to profile photo'));
     await tester.tap(find.text('Continue to profile photo'));
     await tester.pumpAndSettle();

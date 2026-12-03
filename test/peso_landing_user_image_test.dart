@@ -62,7 +62,7 @@ void main() {
 
       for (final feature in <String>[
         'Find Jobs',
-        'Explore Programs',
+        'Programs',
         'Get Started',
       ]) {
         expect(find.text(feature), findsOneWidget);

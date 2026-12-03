@@ -68,6 +68,104 @@ class RegistrationVerificationRequest {
   final String? personalDataConsentAt;
 }
 
+class _GoogleShimmer extends StatefulWidget {
+  const _GoogleShimmer({required this.enabled, required this.child});
+
+  final bool enabled;
+  final Widget child;
+
+  @override
+  State<_GoogleShimmer> createState() => _GoogleShimmerState();
+}
+
+class _GoogleShimmerState extends State<_GoogleShimmer>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  Timer? _timer;
+  bool _animationsDisabled = false;
+  bool _hasShimmered = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 850),
+    );
+    _scheduleShimmer(first: true);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final animationsDisabled = MediaQuery.disableAnimationsOf(context);
+    if (_animationsDisabled == animationsDisabled) return;
+    _animationsDisabled = animationsDisabled;
+    _scheduleShimmer(first: !_hasShimmered);
+  }
+
+  @override
+  void didUpdateWidget(covariant _GoogleShimmer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.enabled != widget.enabled) {
+      _scheduleShimmer(first: !_hasShimmered);
+    }
+  }
+
+  void _scheduleShimmer({bool first = false}) {
+    _timer?.cancel();
+    if (!widget.enabled || _animationsDisabled) {
+      _controller.stop();
+      return;
+    }
+    _timer = Timer(
+      first ? const Duration(milliseconds: 350) : const Duration(seconds: 4),
+      _startShimmer,
+    );
+  }
+
+  void _startShimmer() {
+    if (!mounted || !widget.enabled || _animationsDisabled) return;
+    _controller.forward(from: 0).whenComplete(() {
+      if (!mounted) return;
+      _hasShimmered = true;
+      _scheduleShimmer();
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.enabled || _animationsDisabled) return widget.child;
+    return AnimatedBuilder(
+      animation: _controller,
+      child: widget.child,
+      builder: (context, child) {
+        final start = -1.8 + _controller.value * 3.6;
+        return ShaderMask(
+          blendMode: BlendMode.srcATop,
+          shaderCallback: (bounds) => LinearGradient(
+            begin: Alignment(start, 0),
+            end: Alignment(start + 0.65, 0),
+            colors: [
+              Colors.transparent,
+              Colors.white.withValues(alpha: 0.24),
+              Colors.transparent,
+            ],
+          ).createShader(bounds),
+          child: child,
+        );
+      },
+    );
+  }
+}
+
 class _RegisterFormState extends State<RegisterForm> {
   final GlobalKey<SpotlightTourState> _tourKey =
       GlobalKey<SpotlightTourState>();
@@ -83,6 +181,8 @@ class _RegisterFormState extends State<RegisterForm> {
   );
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
+  final TextEditingController _confirmPasswordController =
+      TextEditingController();
   final TextEditingController _firstNameController = TextEditingController();
   final TextEditingController _lastNameController = TextEditingController();
   final TextEditingController _phoneController = TextEditingController();
@@ -206,6 +306,7 @@ class _RegisterFormState extends State<RegisterForm> {
     _draftTimer?.cancel();
     _emailController.dispose();
     _passwordController.dispose();
+    _confirmPasswordController.dispose();
     _firstNameController.dispose();
     _lastNameController.dispose();
     _phoneController.dispose();
@@ -332,8 +433,11 @@ class _RegisterFormState extends State<RegisterForm> {
     if (firstName.isEmpty ||
         lastName.isEmpty ||
         email.isEmpty ||
-        _passwordController.text.isEmpty) {
-      _showMessage('Complete your name, email, and password first.');
+        _passwordController.text.isEmpty ||
+        _confirmPasswordController.text.isEmpty) {
+      _showMessage(
+        'Complete your name, email, password, and confirm password first.',
+      );
       return;
     }
     if (!AuthService.isValidPersonName(firstName) ||
@@ -355,6 +459,10 @@ class _RegisterFormState extends State<RegisterForm> {
     }
     if (_passwordController.text.length < 6) {
       _showMessage('Password must be at least 6 characters.');
+      return;
+    }
+    if (_passwordController.text != _confirmPasswordController.text) {
+      _showMessage('Passwords do not match.');
       return;
     }
     if (_barangay == null ||
@@ -382,12 +490,16 @@ class _RegisterFormState extends State<RegisterForm> {
     final lastName = _lastNameController.text.trim();
     final email = _emailController.text.trim();
     final password = _passwordController.text;
+    final confirmPassword = _confirmPasswordController.text;
 
     if (firstName.isEmpty ||
         lastName.isEmpty ||
         email.isEmpty ||
-        password.isEmpty) {
-      _showMessage('First name, last name, email, and password are required.');
+        password.isEmpty ||
+        confirmPassword.isEmpty) {
+      _showMessage(
+        'First name, last name, email, password, and confirm password are required.',
+      );
       return;
     }
     if (!AuthService.isValidPersonName(firstName) ||
@@ -410,6 +522,10 @@ class _RegisterFormState extends State<RegisterForm> {
     }
     if (password.length < 6) {
       _showMessage('Password must be at least 6 characters.');
+      return;
+    }
+    if (password != confirmPassword) {
+      _showMessage('Passwords do not match.');
       return;
     }
 
@@ -613,9 +729,13 @@ class _RegisterFormState extends State<RegisterForm> {
         ? Colors.grey.shade300
         : Colors.white.withValues(alpha: 0.1);
     final Color hintColor = widget.isLight ? Colors.black38 : Colors.white38;
+    final Color consentLinkColor = widget.isLight
+        ? widget.pesoGreen
+        : const Color(0xFF8AE4B5);
 
     return SpotlightTour(
       key: _tourKey,
+      autoStart: false,
       tourId: _registrationStep == 0
           ? 'registration-details-v1'
           : 'registration-photo-v1',
@@ -812,9 +932,64 @@ class _RegisterFormState extends State<RegisterForm> {
               'Draft: $_draftStatus (encrypted on this device; passwords are never saved)',
               style: TextStyle(fontSize: 12, color: subtitleColor, height: 1.4),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 15),
+            _buildTextField(
+              'Password (at least 6 characters)',
+              Icons.lock_outline,
+              _passwordController,
+              fieldBg,
+              borderColor,
+              textColor,
+              hintColor,
+              isPassword: true,
+            ),
+            const SizedBox(height: 15),
+            _buildTextField(
+              'Confirm Password',
+              Icons.lock_outline,
+              _confirmPasswordController,
+              fieldBg,
+              borderColor,
+              textColor,
+              hintColor,
+              isPassword: true,
+              fieldKey: const Key('registration-confirm-password-field'),
+            ),
+            const SizedBox(height: 20),
             Material(
               key: _consentTourKey,
+              color: Colors.transparent,
+              child: CheckboxListTile(
+                value: _personalDataConsent,
+                onChanged: _isLoading
+                    ? null
+                    : (value) =>
+                          setState(() => _personalDataConsent = value == true),
+                controlAffinity: ListTileControlAffinity.leading,
+                contentPadding: EdgeInsets.zero,
+                activeColor: widget.pesoGreen,
+                checkColor: Colors.white,
+                title: Text(
+                  'I consent to processing the personal information I submit, including sensitive information in NSRP Form 1 such as date of birth, sex, religion, education and documents, for the purposes described in the Privacy Notice.',
+                  style: TextStyle(
+                    color: textColor,
+                    fontSize: 14,
+                    height: 1.35,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                subtitle: Text(
+                  'AI-assisted compatibility is advisory only. Do not submit real applicant data to this unapproved prototype.',
+                  style: TextStyle(
+                    color: subtitleColor,
+                    fontSize: 12,
+                    height: 1.35,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Material(
               color: Colors.transparent,
               child: CheckboxListTile(
                 value: _termsAccepted,
@@ -823,11 +998,24 @@ class _RegisterFormState extends State<RegisterForm> {
                     : (value) => setState(() => _termsAccepted = value == true),
                 controlAffinity: ListTileControlAffinity.leading,
                 contentPadding: EdgeInsets.zero,
-                title: const Text(
+                activeColor: widget.pesoGreen,
+                checkColor: Colors.white,
+                title: Text(
                   'I agree to the Terms and Conditions and acknowledge the Privacy Notice.',
+                  style: TextStyle(
+                    color: textColor,
+                    fontSize: 14,
+                    height: 1.35,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-                subtitle: const Text(
+                subtitle: Text(
                   'Required before creating an account or continuing with Google.',
+                  style: TextStyle(
+                    color: subtitleColor,
+                    fontSize: 12,
+                    height: 1.35,
+                  ),
                 ),
               ),
             ),
@@ -845,6 +1033,9 @@ class _RegisterFormState extends State<RegisterForm> {
                             'Terms and Conditions',
                             pesoTermsAndConditionsText,
                           ),
+                    style: TextButton.styleFrom(
+                      foregroundColor: consentLinkColor,
+                    ),
                     child: const Text('Read Terms and Conditions'),
                   ),
                   TextButton(
@@ -855,39 +1046,13 @@ class _RegisterFormState extends State<RegisterForm> {
                             'Privacy Notice',
                             pesoPrivacyNoticeText,
                           ),
+                    style: TextButton.styleFrom(
+                      foregroundColor: consentLinkColor,
+                    ),
                     child: const Text('Read Privacy Notice'),
                   ),
                 ],
               ),
-            ),
-            Material(
-              color: Colors.transparent,
-              child: CheckboxListTile(
-                value: _personalDataConsent,
-                onChanged: _isLoading
-                    ? null
-                    : (value) =>
-                          setState(() => _personalDataConsent = value == true),
-                controlAffinity: ListTileControlAffinity.leading,
-                contentPadding: EdgeInsets.zero,
-                title: const Text(
-                  'I consent to processing the personal information I submit, including sensitive information in NSRP Form 1 such as date of birth, sex, religion, education and documents, for the purposes described in the Privacy Notice.',
-                ),
-                subtitle: const Text(
-                  'AI-assisted compatibility is advisory only. Do not submit real applicant data to this unapproved prototype.',
-                ),
-              ),
-            ),
-            const SizedBox(height: 15),
-            _buildTextField(
-              'Password (at least 6 characters)',
-              Icons.lock_outline,
-              _passwordController,
-              fieldBg,
-              borderColor,
-              textColor,
-              hintColor,
-              isPassword: true,
             ),
             const SizedBox(height: 28),
           ],
@@ -1014,27 +1179,31 @@ class _RegisterFormState extends State<RegisterForm> {
           ),
           const SizedBox(height: 15),
           if (_registrationStep == 0)
-            OutlinedButton.icon(
-              onPressed: _googlePending
-                  ? _cancelGoogle
-                  : (_isLoading ? null : _registerWithGoogle),
-              icon: Icon(
-                _googlePending ? Icons.close_rounded : Icons.g_mobiledata,
-                size: 28,
-              ),
-              label: Text(
-                _googlePending
-                    ? 'Cancel Google sign-in / unlock form'
-                    : 'Continue with Google',
-              ),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: _googlePending
-                    ? Colors.orangeAccent
-                    : textColor,
-                side: BorderSide(color: borderColor),
-                padding: const EdgeInsets.symmetric(vertical: 17),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+            _GoogleShimmer(
+              enabled: !_googlePending && !_isLoading,
+              child: OutlinedButton.icon(
+                onPressed: _googlePending
+                    ? _cancelGoogle
+                    : (_isLoading ? null : _registerWithGoogle),
+                icon: Icon(
+                  _googlePending ? Icons.close_rounded : Icons.g_mobiledata,
+                  size: 28,
+                ),
+                label: Text(
+                  _googlePending
+                      ? 'Cancel Google sign-in / unlock form'
+                      : 'Continue with Google',
+                ),
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: fieldBg,
+                  foregroundColor: _googlePending
+                      ? Colors.orangeAccent
+                      : textColor,
+                  side: BorderSide(color: borderColor),
+                  padding: const EdgeInsets.symmetric(vertical: 17),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
                 ),
               ),
             ),
@@ -1088,9 +1257,11 @@ class _RegisterFormState extends State<RegisterForm> {
     String? helperText,
     List<TextInputFormatter>? inputFormatters,
     GlobalKey? tourAnchorKey,
+    Key? fieldKey,
   }) {
     return TextField(
       key:
+          fieldKey ??
           tourAnchorKey ??
           (isPassword ? const Key('registration-password-field') : null),
       controller: controller,

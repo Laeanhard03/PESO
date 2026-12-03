@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'design_tokens.dart';
 import 'peso_logo.dart';
+import 'peso_theme.dart';
 
 /// Adaptive navigation bar that provides:
 /// - Desktop: Horizontal nav with pill indicator (>= 1024dp)
@@ -100,6 +101,8 @@ class _DesktopNavBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDarkTheme = theme.brightness == Brightness.dark;
+    final isDark = isScrolled || isDarkTheme;
 
     return SafeArea(
       child: AnimatedContainer(
@@ -108,7 +111,9 @@ class _DesktopNavBar extends StatelessWidget {
         height: PesoTokens.headerHeightDesktop,
         padding: const EdgeInsets.symmetric(horizontal: PesoTokens.spacingMD),
         decoration: BoxDecoration(
-          color: isScrolled
+          color: isDarkTheme
+              ? PesoTheme.darkPageBackground
+              : isScrolled
               ? PesoTokens.brandGreenDark
               : theme.colorScheme.surface,
           boxShadow: [
@@ -129,11 +134,13 @@ class _DesktopNavBar extends StatelessWidget {
               wordmarkStyle: PesoTokens.headlineSmall.copyWith(
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
-                color: isScrolled ? Colors.white : PesoTokens.textPrimary,
+                color: isDark ? Colors.white : theme.colorScheme.onSurface,
               ),
               taglineStyle: PesoTokens.labelSmall.copyWith(
                 fontSize: 9,
-                color: isScrolled ? Colors.white70 : PesoTokens.textMuted,
+                color: isDark
+                    ? Colors.white70
+                    : theme.colorScheme.onSurfaceVariant,
               ),
             ),
             const SizedBox(width: PesoTokens.spacingMD),
@@ -152,7 +159,7 @@ class _DesktopNavBar extends StatelessWidget {
                       destination: AdaptiveNavBar._destinations[i],
                       isActive:
                           activeIndex == AdaptiveNavBar._destinations[i].index,
-                      isDark: isScrolled,
+                      isDark: isDark,
                       onTap: () =>
                           onTabSelected(AdaptiveNavBar._destinations[i].index),
                     ),
@@ -166,9 +173,11 @@ class _DesktopNavBar extends StatelessWidget {
               _AuthActions(
                 onRegisterTap: onRegisterTap,
                 onLoginTap: onLoginTap,
-                isDark: isScrolled,
+                isDark: isDark,
               ),
             ],
+            const SizedBox(width: PesoTokens.spacingSM),
+            _ThemeModeButton(isScrolled: isScrolled),
           ],
         ),
       ),
@@ -250,6 +259,8 @@ class _TabletNavBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDarkTheme = theme.brightness == Brightness.dark;
+    final isDark = isScrolled || isDarkTheme;
 
     return SafeArea(
       child: AnimatedContainer(
@@ -258,7 +269,9 @@ class _TabletNavBar extends StatelessWidget {
         height: PesoTokens.headerHeightCompact,
         padding: const EdgeInsets.symmetric(horizontal: PesoTokens.spacingLG),
         decoration: BoxDecoration(
-          color: isScrolled
+          color: isDarkTheme
+              ? PesoTheme.darkPageBackground
+              : isScrolled
               ? PesoTokens.brandGreenDark
               : theme.colorScheme.surface,
           boxShadow: [
@@ -280,11 +293,13 @@ class _TabletNavBar extends StatelessWidget {
               wordmarkStyle: PesoTokens.headlineSmall.copyWith(
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
-                color: isScrolled ? Colors.white : PesoTokens.textPrimary,
+                color: isDark ? Colors.white : theme.colorScheme.onSurface,
               ),
               taglineStyle: PesoTokens.labelSmall.copyWith(
                 fontSize: 8,
-                color: isScrolled ? Colors.white70 : PesoTokens.textMuted,
+                color: isDark
+                    ? Colors.white70
+                    : theme.colorScheme.onSurfaceVariant,
               ),
             ),
             const SizedBox(width: PesoTokens.spacingLG),
@@ -305,7 +320,7 @@ class _TabletNavBar extends StatelessWidget {
                         isActive:
                             activeIndex ==
                             AdaptiveNavBar._destinations[i].index,
-                        isDark: isScrolled,
+                        isDark: isDark,
                         onTap: () => onTabSelected(
                           AdaptiveNavBar._destinations[i].index,
                         ),
@@ -315,6 +330,7 @@ class _TabletNavBar extends StatelessWidget {
                 ),
               ),
             ),
+            _ThemeModeButton(isScrolled: isScrolled),
             // Auth actions (compact)
             if (showAuthActions) ...[
               const SizedBox(width: PesoTokens.spacingLG),
@@ -322,7 +338,7 @@ class _TabletNavBar extends StatelessWidget {
                 onRegisterTap: onRegisterTap,
                 onLoginTap: onLoginTap,
                 compact: true,
-                isDark: isScrolled,
+                isDark: isDark,
               ),
             ],
           ],
@@ -356,15 +372,22 @@ class _MobileNavBar extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDarkTheme = theme.brightness == Brightness.dark;
+    final isDark = isScrolled || isDarkTheme;
+    final isNarrow = MediaQuery.sizeOf(context).width < 360;
 
     return SafeArea(
       child: AnimatedContainer(
         duration: PesoTokens.durationMedium,
         curve: PesoTokens.curveStandard,
         height: PesoTokens.headerHeightCompact,
-        padding: const EdgeInsets.symmetric(horizontal: PesoTokens.spacingMD),
+        padding: EdgeInsets.symmetric(
+          horizontal: isNarrow ? PesoTokens.spacingSM : PesoTokens.spacingMD,
+        ),
         decoration: BoxDecoration(
-          color: isScrolled
+          color: isDarkTheme
+              ? PesoTheme.darkPageBackground
+              : isScrolled
               ? PesoTokens.brandGreenDark
               : theme.colorScheme.surface,
           boxShadow: [
@@ -379,24 +402,24 @@ class _MobileNavBar extends StatelessWidget implements PreferredSizeWidget {
           children: [
             // Compact logo
             PesoLogo.full(
-              size: PesoTokens.logoSizeSmall,
+              size: isNarrow ? 32 : PesoTokens.logoSizeSmall,
               showTagline: false,
               wordmark: 'JobKonek',
               wordmarkStyle: PesoTokens.headlineSmall.copyWith(
-                fontSize: 20,
+                fontSize: isNarrow ? 17 : 20,
                 fontWeight: FontWeight.w700,
-                color: isScrolled ? Colors.white : PesoTokens.textPrimary,
+                color: isDark ? Colors.white : theme.colorScheme.onSurface,
               ),
+              logoToTextGap: isNarrow ? 6 : null,
             ),
             const Spacer(),
+            _ThemeModeButton(isScrolled: isScrolled),
             if (showAuthActions)
               PopupMenuButton<int>(
                 tooltip: 'Account options',
                 icon: Icon(
                   Icons.account_circle_outlined,
-                  color: isScrolled
-                      ? Colors.white
-                      : theme.colorScheme.onSurface,
+                  color: isDark ? Colors.white : theme.colorScheme.onSurface,
                 ),
                 onSelected: (value) {
                   if (value == 0) onRegisterTap?.call();
@@ -428,6 +451,7 @@ class MobileBottomNavBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
 
     return SafeArea(
       top: false,
@@ -454,7 +478,9 @@ class MobileBottomNavBar extends StatelessWidget {
           onDestinationSelected: onTabSelected,
           height: PesoTokens.bottomNavHeight,
           backgroundColor: Colors.transparent,
-          indicatorColor: PesoTokens.brandGreenLight,
+          indicatorColor: isDark
+              ? PesoTokens.brandGreen.withValues(alpha: 0.28)
+              : PesoTokens.brandGreenLight,
           indicatorShape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(PesoTokens.radiusContainer),
           ),
@@ -467,17 +493,115 @@ class MobileBottomNavBar extends StatelessWidget {
                   dest.icon,
                   size: 24,
                   color: activeIndex == dest.index
-                      ? PesoTokens.brandGreenDark
-                      : PesoTokens.textMuted,
+                      ? theme.colorScheme.primary
+                      : theme.colorScheme.onSurfaceVariant,
                 ),
                 selectedIcon: Icon(
                   dest.icon,
                   size: 24,
-                  color: PesoTokens.brandGreenDark,
+                  color: theme.colorScheme.primary,
                 ),
                 label: dest.label,
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ThemeModeButton extends StatelessWidget {
+  const _ThemeModeButton({required this.isScrolled});
+
+  final bool isScrolled;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    if (MediaQuery.sizeOf(context).width < 850) {
+      return IconButton(
+        key: const Key('theme-mode-toggle'),
+        tooltip: isDark ? 'Switch to light mode' : 'Switch to dark mode',
+        onPressed: PesoTheme.toggleMode,
+        icon: Icon(
+          isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+          color: isScrolled ? Colors.white : theme.colorScheme.onSurface,
+        ),
+      );
+    }
+
+    return Container(
+      key: const Key('theme-mode-toggle-group'),
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: theme.brightness == Brightness.dark
+            ? PesoTheme.darkSurface
+            : const Color(0xFFF0F5F2),
+        border: Border.all(
+          color: theme.brightness == Brightness.dark
+              ? PesoTheme.darkBorder
+              : const Color(0xFFDCE5E0),
+        ),
+        borderRadius: BorderRadius.circular(PesoTokens.radiusFull),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _ThemeModeChoice(
+            mode: ThemeMode.light,
+            icon: Icons.light_mode_outlined,
+            isSelected: !isDark,
+          ),
+          _ThemeModeChoice(
+            mode: ThemeMode.dark,
+            icon: Icons.dark_mode_outlined,
+            isSelected: isDark,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ThemeModeChoice extends StatelessWidget {
+  const _ThemeModeChoice({
+    required this.mode,
+    required this.icon,
+    required this.isSelected,
+  });
+
+  final ThemeMode mode;
+  final IconData icon;
+  final bool isSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDarkModeChoice = mode == ThemeMode.dark;
+    final isDarkTheme = Theme.of(context).brightness == Brightness.dark;
+    return AnimatedContainer(
+      duration: PesoTokens.durationFast,
+      curve: PesoTokens.curveStandard,
+      decoration: BoxDecoration(
+        color: isSelected ? PesoTheme.darkAccent : Colors.transparent,
+        borderRadius: BorderRadius.circular(PesoTokens.radiusFull),
+      ),
+      child: IconButton(
+        key: Key('theme-mode-${isDarkModeChoice ? 'dark' : 'light'}'),
+        constraints: const BoxConstraints.tightFor(width: 38, height: 38),
+        padding: EdgeInsets.zero,
+        tooltip: isSelected
+            ? '${isDarkModeChoice ? 'Dark' : 'Light'} mode is on'
+            : 'Switch to ${isDarkModeChoice ? 'dark' : 'light'} mode',
+        onPressed: () => PesoTheme.setMode(mode),
+        icon: Icon(
+          icon,
+          size: 19,
+          color: isSelected
+              ? Colors.white
+              : isDarkTheme
+              ? PesoTheme.darkTextSecondary
+              : PesoTokens.textMuted,
         ),
       ),
     );
@@ -500,6 +624,22 @@ class _AuthActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDarkTheme = theme.brightness == Brightness.dark;
+    final authTextColor = isDarkTheme
+        ? PesoTheme.darkText
+        : isDark
+        ? Colors.white
+        : PesoTokens.textPrimary;
+    final loginBackground = isDarkTheme
+        ? PesoTheme.darkAccent
+        : isDark
+        ? Colors.white
+        : PesoTokens.brandGreen;
+    final loginForeground = isDarkTheme
+        ? Colors.white
+        : isDark
+        ? PesoTokens.brandGreenDark
+        : PesoTokens.textOnGreen;
     final register =
         onRegisterTap ??
         () => Navigator.push(
@@ -524,9 +664,13 @@ class _AuthActions extends StatelessWidget {
           OutlinedButton(
             onPressed: register,
             style: OutlinedButton.styleFrom(
-              foregroundColor: isDark ? Colors.white : PesoTokens.textPrimary,
+              foregroundColor: authTextColor,
               side: BorderSide(
-                color: isDark ? Colors.white54 : theme.dividerColor,
+                color: isDarkTheme
+                    ? PesoTheme.darkBorder
+                    : isDark
+                    ? Colors.white54
+                    : theme.dividerColor,
                 width: 1.5,
               ),
               shape: RoundedRectangleBorder(
@@ -540,7 +684,7 @@ class _AuthActions extends StatelessWidget {
             child: Text(
               'Register',
               style: PesoTokens.labelLarge.copyWith(
-                color: isDark ? Colors.white : PesoTokens.textPrimary,
+                color: authTextColor,
               ),
             ),
           ),
@@ -548,10 +692,8 @@ class _AuthActions extends StatelessWidget {
           FilledButton(
             onPressed: login,
             style: FilledButton.styleFrom(
-              backgroundColor: isDark ? Colors.white : PesoTokens.brandGreen,
-              foregroundColor: isDark
-                  ? PesoTokens.brandGreenDark
-                  : PesoTokens.textOnGreen,
+              backgroundColor: loginBackground,
+              foregroundColor: loginForeground,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(PesoTokens.radiusButton),
               ),
@@ -564,7 +706,7 @@ class _AuthActions extends StatelessWidget {
               'Login',
               style: PesoTokens.labelLarge.copyWith(
                 color: isDark
-                    ? PesoTokens.brandGreenDark
+                    ? loginForeground
                     : PesoTokens.textOnGreen,
               ),
             ),
@@ -579,9 +721,13 @@ class _AuthActions extends StatelessWidget {
         OutlinedButton(
           onPressed: register,
           style: OutlinedButton.styleFrom(
-            foregroundColor: isDark ? Colors.white : PesoTokens.textPrimary,
+            foregroundColor: authTextColor,
             side: BorderSide(
-              color: isDark ? Colors.white54 : theme.dividerColor,
+              color: isDarkTheme
+                  ? PesoTheme.darkBorder
+                  : isDark
+                  ? Colors.white54
+                  : theme.dividerColor,
               width: 2,
             ),
             shape: RoundedRectangleBorder(
@@ -595,7 +741,7 @@ class _AuthActions extends StatelessWidget {
           child: Text(
             'Register',
             style: PesoTokens.buttonMedium.copyWith(
-              color: isDark ? Colors.white : PesoTokens.textPrimary,
+              color: authTextColor,
             ),
           ),
         ),
@@ -603,10 +749,8 @@ class _AuthActions extends StatelessWidget {
         FilledButton(
           onPressed: login,
           style: FilledButton.styleFrom(
-            backgroundColor: isDark ? Colors.white : PesoTokens.brandGreen,
-            foregroundColor: isDark
-                ? PesoTokens.brandGreenDark
-                : PesoTokens.textOnGreen,
+            backgroundColor: loginBackground,
+            foregroundColor: loginForeground,
             elevation: 0,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(PesoTokens.radiusButton),
@@ -619,7 +763,7 @@ class _AuthActions extends StatelessWidget {
           child: Text(
             'Login',
             style: PesoTokens.buttonMedium.copyWith(
-              color: isDark ? PesoTokens.brandGreenDark : Colors.white,
+              color: loginForeground,
             ),
           ),
         ),

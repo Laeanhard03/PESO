@@ -8,8 +8,9 @@ void main() {
     const Size(768, 1024),
     const Size(1366, 900),
   ]) {
-    testWidgets('authentication card fits ${size.width.toInt()}px viewport',
-        (WidgetTester tester) async {
+    testWidgets('authentication card fits ${size.width.toInt()}px viewport', (
+      WidgetTester tester,
+    ) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -21,7 +22,14 @@ void main() {
       await tester.pump(const Duration(milliseconds: 800));
       await tester.pump(const Duration(milliseconds: 200));
 
-      expect(find.text('Your Gateway to\nLocal Opportunities.'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('auth-video-background')),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Your Gateway to\nLocal Opportunities.'),
+        findsOneWidget,
+      );
       final googleButton = find.ancestor(
         of: find.text('Google'),
         matching: find.byType(OutlinedButton),
@@ -39,8 +47,7 @@ void main() {
       );
       expect(googleContent, findsOneWidget);
       expect(
-        (tester.getCenter(googleContent).dx -
-                tester.getCenter(googleButton).dx)
+        (tester.getCenter(googleContent).dx - tester.getCenter(googleButton).dx)
             .abs(),
         lessThan(2),
         reason: 'Google icon and label should be centered inside the button',
@@ -48,4 +55,25 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('registration screen uses the animated video background', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(768, 1024);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      const MaterialApp(home: AuthPage(initialIsLogin: false)),
+    );
+    await tester.pump(const Duration(milliseconds: 800));
+
+    expect(find.text('Create Account'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('auth-video-background')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
 }

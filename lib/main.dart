@@ -58,13 +58,18 @@ class PesoApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'PESO JobKonek',
-      theme: PesoTheme.light,
-      home: kIsWeb && Uri.base.queryParameters['liveApplicants'] == '1'
-          ? const AdminLiveApplicantsPage()
-          : const AuthSessionGate(),
-      debugShowCheckedModeBanner: false,
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: PesoTheme.themeMode,
+      builder: (context, themeMode, _) => MaterialApp(
+        title: 'PESO JobKonek',
+        theme: PesoTheme.light,
+        darkTheme: PesoTheme.dark,
+        themeMode: themeMode,
+        home: kIsWeb && Uri.base.queryParameters['liveApplicants'] == '1'
+            ? const AdminLiveApplicantsPage()
+            : const AuthSessionGate(),
+        debugShowCheckedModeBanner: false,
+      ),
     );
   }
 }
