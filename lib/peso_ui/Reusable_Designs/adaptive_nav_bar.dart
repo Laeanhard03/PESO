@@ -123,12 +123,17 @@ class _DesktopNavBar extends StatelessWidget {
           children: [
             // Logo lockup
             PesoLogo.full(
-              size: PesoTokens.logoSizeMedium,
-              showTagline: false,
+              size: 40,
+              showTagline: true,
+              tagline: 'Montalban, Rizal',
               wordmarkStyle: PesoTokens.headlineSmall.copyWith(
-                fontSize: 24,
+                fontSize: 14,
                 fontWeight: FontWeight.w700,
                 color: isScrolled ? Colors.white : PesoTokens.textPrimary,
+              ),
+              taglineStyle: PesoTokens.labelSmall.copyWith(
+                fontSize: 9,
+                color: isScrolled ? Colors.white70 : PesoTokens.textMuted,
               ),
             ),
             const SizedBox(width: PesoTokens.spacingMD),
@@ -268,13 +273,18 @@ class _TabletNavBar extends StatelessWidget {
           children: [
             // Compact logo
             PesoLogo.full(
-              size: PesoTokens.logoSizeSmall,
-              showTagline: false,
-              wordmark: 'JobKonek',
+              size: 36,
+              showTagline: true,
+              tagline: 'Montalban, Rizal',
+              wordmark: 'PESO JobKonek',
               wordmarkStyle: PesoTokens.headlineSmall.copyWith(
-                fontSize: 20,
+                fontSize: 13,
                 fontWeight: FontWeight.w700,
                 color: isScrolled ? Colors.white : PesoTokens.textPrimary,
+              ),
+              taglineStyle: PesoTokens.labelSmall.copyWith(
+                fontSize: 8,
+                color: isScrolled ? Colors.white70 : PesoTokens.textMuted,
               ),
             ),
             const SizedBox(width: PesoTokens.spacingLG),

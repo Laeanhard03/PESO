@@ -291,7 +291,7 @@ class PesoTokens {
   static const double breakpointDesktop = 1280;
 
   /// Header heights.
-  static const double headerHeightDesktop = 76;
+  static const double headerHeightDesktop = 64;
   static const double headerHeightCompact = 64;
 
   /// Bottom navigation bar height.

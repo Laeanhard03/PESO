@@ -10,6 +10,11 @@ class PesoImageAssets {
   PesoImageAssets._();
 
   static const String heroBanner = 'lib/assets/peso_cover.jpg';
+  static const String heroCareer = 'lib/assets/peso_hero_career.jpg';
+  static const String targetHeroPortrait = 'lib/assets/peso_target_hero.png';
+  static const String targetHeroBanner =
+      'lib/assets/peso_target_hero_banner.png';
+  static const String historyBanner = 'lib/assets/peso_about_team.jpg';
   static const String programsBanner = 'lib/assets/peso_programs_workshop.jpg';
   static const String aboutBanner = 'lib/assets/peso_about_reference.jpg';
   static const String jobDefault = 'lib/assets/peso_job_default.jpg';

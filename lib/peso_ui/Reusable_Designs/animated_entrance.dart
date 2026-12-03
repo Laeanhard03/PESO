@@ -9,8 +9,8 @@ class AnimatedEntrance extends StatefulWidget {
     super.key,
     required this.child,
     this.delay = 0,
-    this.duration = const Duration(milliseconds: 320),
-    this.beginOffset = const Offset(0, 0.035),
+    this.duration = const Duration(milliseconds: 480),
+    this.beginOffset = const Offset(0, 0.06),
   });
 
   final Widget child;
@@ -38,7 +38,10 @@ class _AnimatedEntranceState extends State<AnimatedEntrance>
   }
 
   void _configureAnimations() {
-    final curve = CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic);
+    final curve = CurvedAnimation(
+      parent: _controller,
+      curve: Curves.easeOutCubic,
+    );
     _opacity = curve;
     _position = Tween<Offset>(
       begin: widget.beginOffset,

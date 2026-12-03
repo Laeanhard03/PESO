@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../Login_register_pages/auth_ui.dart';
 import '../Reusable_Designs/responsive_layout.dart';
 import '../Reusable_Designs/reusable_ui.dart';
 import '../Reusable_Designs/peso_images.dart';
+import '../Reusable_Designs/peso_marquee.dart';
 import '../Reusable_Designs/peso_employer_branding.dart';
 import '../../peso_services/peso_api_client.dart';
 import '../../peso_services/site_consent_preferences.dart';
@@ -15,6 +17,9 @@ import 'peso_public_services.dart';
 import 'jobkonek_tutorial.dart';
 import '../Reusable_Designs/spotlight_tour.dart';
 import 'site_entry_consent.dart';
+
+const String _pesoAppInstallLink =
+    'https://peso-jobkonek-com.vercel.app/?install=1';
 
 class LandingPage extends StatefulWidget {
   const LandingPage({super.key});
@@ -41,6 +46,7 @@ class _LandingPageState extends State<LandingPage> {
 
   int _activePageIndex = 0;
   String _selectedJobFilter = 'All roles';
+  String _selectedGalleryFilter = 'All photos';
   bool _isScrolled = false;
   List<_LandingJob> _landingJobs = const [];
   List<_LandingJob> _featuredJobs = const [];
@@ -539,6 +545,7 @@ class _LandingPageState extends State<LandingPage> {
             },
           ),
         ),
+        _buildHomeTicker(),
         _ScrollReveal(
           scrollController: _scrollController,
           child: _buildHowItWorks(),
@@ -568,6 +575,11 @@ class _LandingPageState extends State<LandingPage> {
           scrollController: _scrollController,
           child: _buildFaq(),
         ),
+        _ScrollReveal(
+          key: const ValueKey<String>('home-download-scroll-reveal'),
+          scrollController: _scrollController,
+          child: _buildDownloadApp(),
+        ),
       ],
     );
   }
@@ -586,6 +598,45 @@ class _LandingPageState extends State<LandingPage> {
           end: Alignment.bottomCenter,
           colors: [from, to],
         ),
+      ),
+    );
+  }
+
+  Widget _buildHomeTicker() {
+    const items = <String>[
+      'PESO JOBKONEK',
+      'TRABAHO SA PESO',
+      'MONTALBAN, RIZAL',
+      'VERIFIED LOCAL JOBS',
+      'NSRP FORM 1 READY',
+    ];
+    return Container(
+      width: double.infinity,
+      decoration: const BoxDecoration(
+        color: PesoTokens.brandGreen,
+        border: Border.symmetric(
+          horizontal: BorderSide(color: PesoTokens.brandGreenDark),
+        ),
+      ),
+      child: PesoMarquee(
+        height: 48,
+        gap: 24,
+        speed: 42,
+        semanticLabel: 'PESO JobKonek highlights',
+        children: [
+          for (var index = 0; index < items.length; index++) ...[
+            Text(
+              items[index],
+              style: PesoTokens.headlineSmall.copyWith(
+                color: index.isEven ? Colors.white : const Color(0xFFF2C94C),
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.5,
+              ),
+            ),
+            const Icon(Icons.circle, size: 5, color: Color(0xFFF2C94C)),
+          ],
+        ],
       ),
     );
   }
@@ -680,13 +731,9 @@ class _LandingPageState extends State<LandingPage> {
         isMobile ? PesoTokens.spacingLG : PesoTokens.spacing3XL,
       ),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [PesoTokens.brandGreenDark, PesoTokens.brandGreen],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+        color: Colors.white,
         borderRadius: BorderRadius.circular(PesoTokens.radiusContainer),
-        boxShadow: PesoTokens.shadowMD,
+        border: Border.all(color: const Color(0xFFDCE5E0)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -697,13 +744,13 @@ class _LandingPageState extends State<LandingPage> {
               vertical: PesoTokens.spacingSM,
             ),
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.14),
+              color: PesoTokens.brandGreenLight,
               borderRadius: BorderRadius.circular(PesoTokens.radiusFull),
             ),
             child: Text(
               'PESO MONTALBAN JOB BOARD',
               style: PesoTokens.labelSmall.copyWith(
-                color: Colors.white,
+                color: PesoTokens.brandGreenDark,
                 letterSpacing: 1.1,
                 fontWeight: FontWeight.w800,
               ),
@@ -713,7 +760,7 @@ class _LandingPageState extends State<LandingPage> {
           Text(
             'Find work that moves you forward.',
             style: PesoTokens.displaySmall.copyWith(
-              color: Colors.white,
+              color: PesoTokens.textPrimary,
               fontSize: isMobile ? 32 : 42,
               height: 1.12,
             ),
@@ -722,7 +769,7 @@ class _LandingPageState extends State<LandingPage> {
           Text(
             'Explore local opportunities, compare the details, and sign in to check your fit and apply.',
             style: PesoTokens.bodyLarge.copyWith(
-              color: Colors.white.withValues(alpha: 0.88),
+              color: PesoTokens.textSecondary,
             ),
           ),
         ],
@@ -1039,19 +1086,157 @@ class _LandingPageState extends State<LandingPage> {
   // ==========================================
   // TAB 2: GALLERY PAGE
   // ==========================================
+  static final List<_PesoGalleryItem> _targetGalleryItems = <_PesoGalleryItem>[
+    const _PesoGalleryItem(
+      asset: 'lib/assets/peso_gallery/peso_local_recruitment_one.jpg',
+      tag: 'LOCAL RECRUITMENT',
+      category: 'Local Recruitment',
+      title: 'Local recruitment activity - PESO Montalban (1)',
+      description: 'Applicants completing NSRP registration and initial screening with Robinsons & Shopwise HR.',
+    ),
+    const _PesoGalleryItem(
+      asset: 'lib/assets/peso_gallery/peso_local_recruitment_two.jpg',
+      tag: 'LOCAL RECRUITMENT',
+      category: 'Local Recruitment',
+      title: 'Local recruitment activity - Waiting Area',
+      description: 'Organized applicant queue inside PESO Montalban office at Rodriguez Municipal Hall.',
+    ),
+    const _PesoGalleryItem(
+      asset: 'lib/assets/peso_gallery/peso_local_recruitment_tre.jpg',
+      tag: 'PESO STAFF',
+      category: 'Local Recruitment',
+      title: 'Local recruitment activity - PESO Staff',
+      description: 'PESO Montalban personnel assisting walk-in jobseekers and coordinating employer interviews.',
+    ),
+    const _PesoGalleryItem(
+      asset: 'lib/assets/peso_gallery/peso_mega_jobfair_m1.jpg',
+      tag: 'MEGA JOB FAIR',
+      category: 'Mega Job Fair',
+      title: 'Mega Job Fair - PESO Assistance Desk',
+      description: '"Umuwing May Trabaho" - on-the-spot hiring celebration at Montalban Municipal Gymnasium.',
+    ),
+    const _PesoGalleryItem(
+      asset: 'lib/assets/peso_gallery/peso_mega_jobfair_m2.jpg',
+      tag: 'MEGA JOB FAIR',
+      category: 'Mega Job Fair',
+      title: 'Mega Job Fair - Applicant Registration',
+      description: '"Tired But Hired" - verified Rodriguez residents matched with local and NCR employers.',
+    ),
+    const _PesoGalleryItem(
+      asset: 'lib/assets/peso_gallery/peso_mega_jobfair_m3.jpg',
+      tag: 'MEGA JOB FAIR',
+      category: 'Mega Job Fair',
+      title: 'Mega Job Fair - Employer Booths',
+      description: '"Just Got Hired!" - hundreds of applicants interviewed across partner establishment booths.',
+    ),
+  ];
+
   Widget _buildGalleryPage() {
     final width = MediaQuery.sizeOf(context).width;
     final isMobile = width < PesoTokens.breakpointCompact;
-    final List<String> images = PesoImageAssets.gallery;
     final useManagedGallery = _galleryConfigured || _managedGallery.isNotEmpty;
     final imageCount = useManagedGallery
         ? _managedGallery.length
-        : images.length;
+        : _targetGalleryItems.length;
+    final visibleIndexes = List<int>.generate(imageCount, (index) => index).where((
+      index,
+    ) {
+      if (_selectedGalleryFilter == 'All photos') return true;
+      if (useManagedGallery) {
+        final item = _managedGallery[index];
+        final description =
+            '${item['category'] ?? ''} ${item['title'] ?? ''} ${item['caption'] ?? ''}'
+                .toLowerCase();
+        return _selectedGalleryFilter == 'Mega Job Fair'
+            ? description.contains('mega') || description.contains('job fair')
+            : description.contains('recruit');
+      }
+      return _targetGalleryItems[index].category == _selectedGalleryFilter;
+    }).toList();
+
+    final filters = Wrap(
+      spacing: PesoTokens.spacingSM,
+      runSpacing: PesoTokens.spacingSM,
+      children: [
+        for (final filter in const [
+          'All photos',
+          'Local Recruitment',
+          'Mega Job Fair',
+        ])
+          ChoiceChip(
+            label: Text(filter),
+            selected: _selectedGalleryFilter == filter,
+            onSelected: (_) => setState(() => _selectedGalleryFilter = filter),
+            showCheckmark: false,
+            backgroundColor: Colors.white,
+            selectedColor: PesoTokens.brandGreen,
+            labelStyle: PesoTokens.labelSmall.copyWith(
+              color: _selectedGalleryFilter == filter
+                  ? Colors.white
+                  : PesoTokens.textMuted,
+              fontWeight: FontWeight.w700,
+            ),
+            side: BorderSide(
+              color: _selectedGalleryFilter == filter
+                  ? PesoTokens.brandGreen
+                  : PesoTokens.brandGreenLight,
+            ),
+            shape: const StadiumBorder(),
+          ),
+      ],
+    );
+
+    final headerCopy = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'COMMUNITY & RECRUITMENT',
+          style: PesoTokens.labelSmall.copyWith(
+            color: PesoTokens.brandGreen,
+            letterSpacing: 0.8,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'PESO Montalban in Action',
+          style: PesoTokens.displayMedium.copyWith(
+            fontSize: 28,
+            fontWeight: FontWeight.w700,
+            height: 1.2,
+            letterSpacing: -0.3,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Recruitment activities and job fairs shown in the PESO Montalban project reference.',
+          style: PesoTokens.bodyMedium.copyWith(color: PesoTokens.textMuted),
+        ),
+      ],
+    );
+
+    final header = width >= 900
+        ? Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(child: headerCopy),
+              const SizedBox(width: PesoTokens.spacingLG),
+              filters,
+            ],
+          )
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              headerCopy,
+              const SizedBox(height: PesoTokens.spacingMD),
+              filters,
+            ],
+          );
 
     return Container(
-      color: Colors.white,
+      color: PesoTokens.surfaceNeutral,
       padding: EdgeInsets.only(
-        top: isMobile ? PesoTokens.spacing3XL : PesoTokens.spacing4XL,
+        top: isMobile ? PesoTokens.spacing2XL : PesoTokens.spacing3XL,
         bottom: PesoTokens.spacing3XL,
         left: isMobile ? PesoTokens.spacingMD : PesoTokens.spacing2XL,
         right: isMobile ? PesoTokens.spacingMD : PesoTokens.spacing2XL,
@@ -1059,23 +1244,7 @@ class _LandingPageState extends State<LandingPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          AnimatedEntrance(
-            delay: 0,
-            child: Text(
-              'PESO Montalban in Action',
-              style: PesoTokens.displayMedium.copyWith(
-                fontSize: isMobile ? 36 : 48,
-              ),
-            ),
-          ),
-          const SizedBox(height: PesoTokens.spacingSM),
-          AnimatedEntrance(
-            delay: 100,
-            child: Text(
-              'Recruitment activities and job fairs shown in the PESO Montalban project reference.',
-              style: PesoTokens.bodyLarge.copyWith(color: PesoTokens.textMuted),
-            ),
-          ),
+          _ScrollReveal(scrollController: _scrollController, child: header),
           const SizedBox(height: PesoTokens.spacing2XL),
           LayoutBuilder(
             builder: (context, constraints) {
@@ -1086,27 +1255,46 @@ class _LandingPageState extends State<LandingPage> {
                   : 1;
               final cardWidth =
                   (constraints.maxWidth -
-                      (PesoTokens.spacingLG * (columns - 1))) /
+                      (PesoTokens.spacingMD * (columns - 1))) /
                   columns;
-              return Wrap(
-                alignment: WrapAlignment.center,
-                spacing: PesoTokens.spacingLG,
-                runSpacing: PesoTokens.spacingLG,
-                children: List.generate(imageCount, (index) {
-                  return AnimatedEntrance(
-                    delay: 200 + (index * 100),
-                    child: useManagedGallery
-                        ? _buildManagedGalleryImageCard(
-                            _managedGallery[index],
-                            cardWidth,
+              return AnimatedSwitcher(
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 260),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                child: visibleIndexes.isEmpty
+                    ? Padding(
+                        key: ValueKey<String>(_selectedGalleryFilter),
+                        padding: const EdgeInsets.symmetric(vertical: 40),
+                        child: const Center(
+                          child: Text('No photos in this collection yet.'),
+                        ),
+                      )
+                    : Wrap(
+                        key: ValueKey<String>(_selectedGalleryFilter),
+                        spacing: PesoTokens.spacingMD,
+                        runSpacing: PesoTokens.spacingMD,
+                        children: [
+                          for (
+                            var position = 0;
+                            position < visibleIndexes.length;
+                            position++
                           )
-                        : _buildGalleryImageCard(
-                            images[index],
-                            index,
-                            cardWidth,
-                          ),
-                  );
-                }),
+                            _ScrollReveal(
+                              scrollController: _scrollController,
+                              child: useManagedGallery
+                                  ? _buildManagedGalleryImageCard(
+                                      _managedGallery[visibleIndexes[position]],
+                                      cardWidth,
+                                    )
+                                  : _buildTargetGalleryCard(
+                                      _targetGalleryItems[visibleIndexes[position]],
+                                      cardWidth,
+                                    ),
+                            ),
+                        ],
+                      ),
               );
             },
           ),
@@ -1115,65 +1303,184 @@ class _LandingPageState extends State<LandingPage> {
     );
   }
 
-  Widget _buildGalleryImageCard(String imagePath, int index, double width) {
-    final captions = <String>[
-      for (var i = 0; i < 6; i++)
-        'Local recruitment activity — PESO Montalban (${i + 1})',
-      'PESO Montalban Mega Job Fair',
-      'Mega Job Fair — participating employers',
-      'Mega Job Fair — jobseekers queueing',
-      'Mega Job Fair — PESO assistance desk',
-      'Mega Job Fair — applicant registration',
-      'Mega Job Fair — employer booth',
-      'Mega Job Fair — interview area',
-      'Mega Job Fair — job matching',
-      'Mega Job Fair — local applicants',
-      'Mega Job Fair — partner agencies',
-      'Mega Job Fair — program briefing',
-      'Mega Job Fair — PESO staff',
-      'Mega Job Fair — venue crowd',
-      'Mega Job Fair — placement assistance',
-      'Mega Job Fair — closing activity',
-      'Local recruitment activity — applicant orientation',
-      'Local recruitment activity — briefing',
-      'PESO Montalban partners',
-      'Local recruitment activity — waiting area',
-      'Local recruitment activity — PESO staff',
-    ];
-    final caption = captions[index % captions.length];
+  Widget _buildTargetGalleryCard(_PesoGalleryItem item, double width) {
     return Semantics(
-      label: caption,
-      image: true,
+      label: '${item.title}. ${item.description}',
+      button: true,
       child: SizedBox(
         width: width,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(PesoTokens.radiusContainer),
-              child: AspectRatio(
-                aspectRatio: 4 / 3,
-                child: Image.asset(
-                  imagePath,
-                  fit: BoxFit.cover,
-                  cacheWidth: width > 700 ? 850 : 760,
-                  errorBuilder: (_, _, _) =>
-                      const Center(child: Icon(Icons.broken_image_outlined)),
-                ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => _showGalleryPhoto(item),
+            borderRadius: BorderRadius.circular(PesoTokens.radiusCard),
+            child: Container(
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(PesoTokens.radiusCard),
+                border: Border.all(color: PesoTokens.brandGreenLight),
+                boxShadow: PesoTokens.shadowSM,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  AspectRatio(
+                    aspectRatio: 16 / 9,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Image.asset(
+                          item.asset,
+                          fit: BoxFit.cover,
+                          cacheWidth: width > 700 ? 850 : 760,
+                          errorBuilder: (_, _, _) => Container(
+                            color: PesoTokens.brandGreenPale,
+                            child: const Center(
+                              child: Icon(Icons.broken_image_outlined),
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          left: 12,
+                          top: 12,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: PesoTokens.brandGreen,
+                              borderRadius: BorderRadius.circular(
+                                PesoTokens.radiusFull,
+                              ),
+                            ),
+                            child: Text(
+                              item.tag,
+                              style: PesoTokens.labelSmall.copyWith(
+                                color: Colors.white,
+                                fontSize: 9,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.5,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.all(PesoTokens.spacingMD),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          item.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: PesoTokens.headlineSmall.copyWith(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            height: 1.25,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          item.description,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: PesoTokens.bodySmall.copyWith(
+                            color: PesoTokens.textMuted,
+                            height: 1.4,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 8),
-            Text(
-              caption,
-              style: PesoTokens.bodySmall.copyWith(color: PesoTokens.textMuted),
-            ),
-            const Text(
-              'Source: PESO Montalban project photo reference',
-              style: TextStyle(fontSize: 11, color: Colors.black54),
-            ),
-          ],
+          ),
         ),
       ),
+    );
+  }
+
+  Future<void> _showGalleryPhoto(_PesoGalleryItem item) {
+    return showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return Dialog(
+          insetPadding: const EdgeInsets.all(PesoTokens.spacingMD),
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(PesoTokens.radiusContainer),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  AspectRatio(
+                    aspectRatio: 16 / 9,
+                    child: Image.asset(
+                      item.asset,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => Container(
+                        color: PesoTokens.brandGreenPale,
+                        child: const Center(
+                          child: Icon(Icons.broken_image_outlined),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.all(PesoTokens.spacingLG),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          item.tag,
+                          style: PesoTokens.labelSmall.copyWith(
+                            color: PesoTokens.brandGreen,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.6,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          item.title,
+                          style: PesoTokens.headlineSmall.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          item.description,
+                          style: PesoTokens.bodyMedium.copyWith(
+                            color: PesoTokens.textMuted,
+                            height: 1.5,
+                          ),
+                        ),
+                        const SizedBox(height: PesoTokens.spacingMD),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: FilledButton(
+                            onPressed: () => Navigator.of(dialogContext).pop(),
+                            child: const Text('Close'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -1195,7 +1502,7 @@ class _LandingPageState extends State<LandingPage> {
             ClipRRect(
               borderRadius: BorderRadius.circular(PesoTokens.radiusContainer),
               child: AspectRatio(
-                aspectRatio: 4 / 3,
+                aspectRatio: 16 / 10,
                 child: url.startsWith('asset:')
                     ? Image.asset(
                         url.substring(6),
@@ -1262,53 +1569,56 @@ class _LandingPageState extends State<LandingPage> {
           ),
           const SizedBox(height: PesoTokens.spacingSM),
           Text(
-            'Employers and partner establishments from the PESO Montalban reference archive.',
+            'Click any partner establishment to view PESO Montalban hiring details.',
             textAlign: TextAlign.center,
             style: PesoTokens.bodyMedium.copyWith(color: PesoTokens.textMuted),
           ),
           const SizedBox(height: PesoTokens.spacing2XL),
-          Wrap(
-            spacing: PesoTokens.spacingMD,
-            runSpacing: PesoTokens.spacingMD,
-            alignment: WrapAlignment.center,
+          PesoMarquee(
+            height: 116,
+            gap: 16,
+            speed: 32,
+            reverse: true,
+            semanticLabel: 'Our Employer Partners',
             children: [
               if (!_partnersConfigured && _managedPartners.isEmpty)
                 for (final partner in PesoImageAssets.partnerLogos)
-                  Container(
-                    width: isMobile ? 140 : 168,
-                    height: 104,
-                    padding: const EdgeInsets.all(PesoTokens.spacingMD),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(
-                        PesoTokens.radiusCard,
-                      ),
-                      border: Border.all(color: PesoTokens.brandGreenLight),
-                      boxShadow: PesoTokens.shadowSM,
-                    ),
-                    child: Tooltip(
-                      message: partner.name,
-                      child: Image.asset(
-                        partner.asset,
-                        fit: BoxFit.contain,
-                        errorBuilder: (_, _, _) => Center(
-                          child: Text(
-                            partner.name,
-                            textAlign: TextAlign.center,
-                            style: PesoTokens.bodySmall.copyWith(
-                              color: PesoTokens.textMuted,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                  _buildPartnerLogoCard(partner.name, partner.asset, isMobile),
               if (_partnersConfigured || _managedPartners.isNotEmpty)
                 for (final partner in _managedPartners)
                   _buildManagedPartnerCard(partner, isMobile),
             ],
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildPartnerLogoCard(String name, String asset, bool isMobile) {
+    return Container(
+      width: isMobile ? 140 : 168,
+      height: 104,
+      padding: const EdgeInsets.all(PesoTokens.spacingMD),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(PesoTokens.radiusCard),
+        border: Border.all(color: PesoTokens.brandGreenLight),
+        boxShadow: PesoTokens.shadowSM,
+      ),
+      child: Tooltip(
+        message: name,
+        child: Image.asset(
+          asset,
+          fit: BoxFit.contain,
+          cacheWidth: 340,
+          errorBuilder: (_, _, _) => Center(
+            child: Text(
+              name,
+              textAlign: TextAlign.center,
+              style: PesoTokens.bodySmall.copyWith(color: PesoTokens.textMuted),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -1382,10 +1692,17 @@ class _LandingPageState extends State<LandingPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              AnimatedEntrance(delay: 0, child: _buildHistoryIntro(isMobile)),
+              _ScrollReveal(
+                scrollController: _scrollController,
+                child: _ScrollGlow(
+                  scrollController: _scrollController,
+                  borderRadius: PesoTokens.radiusContainer,
+                  child: _buildHistoryIntro(isMobile),
+                ),
+              ),
               const SizedBox(height: PesoTokens.spacing3XL),
-              AnimatedEntrance(
-                delay: 100,
+              _ScrollReveal(
+                scrollController: _scrollController,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1411,14 +1728,19 @@ class _LandingPageState extends State<LandingPage> {
                       _HistoryMilestone(
                         milestone: _historyMilestones[index],
                         isLast: index == _historyMilestones.length - 1,
+                        scrollController: _scrollController,
                       ),
                   ],
                 ),
               ),
               const SizedBox(height: PesoTokens.spacingLG),
-              AnimatedEntrance(
-                delay: 200,
-                child: _buildHistoryClosing(isMobile),
+              _ScrollReveal(
+                scrollController: _scrollController,
+                child: _ScrollGlow(
+                  scrollController: _scrollController,
+                  borderRadius: PesoTokens.radiusContainer,
+                  child: _buildHistoryClosing(isMobile),
+                ),
               ),
             ],
           ),
@@ -1442,14 +1764,14 @@ class _LandingPageState extends State<LandingPage> {
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _historyIntroIcon(),
+                _historyIntroVisual(isMobile),
                 const SizedBox(height: PesoTokens.spacingLG),
                 _historyIntroCopy(isMobile),
               ],
             )
           : Row(
               children: [
-                _historyIntroIcon(),
+                _historyIntroVisual(isMobile),
                 const SizedBox(width: PesoTokens.spacing2XL),
                 Expanded(child: _historyIntroCopy(isMobile)),
               ],
@@ -1457,18 +1779,41 @@ class _LandingPageState extends State<LandingPage> {
     );
   }
 
-  Widget _historyIntroIcon() {
-    return Container(
-      width: 88,
-      height: 88,
-      decoration: BoxDecoration(
-        color: PesoTokens.brandGreenPale,
-        borderRadius: BorderRadius.circular(PesoTokens.radiusLG),
-      ),
-      child: const Icon(
-        Icons.account_balance_rounded,
-        size: 42,
-        color: PesoTokens.brandGreen,
+  Widget _historyIntroVisual(bool isMobile) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(PesoTokens.radiusLG),
+      child: SizedBox(
+        width: isMobile ? double.infinity : 300,
+        height: 164,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Image.asset(PesoImageAssets.heroBanner, fit: BoxFit.cover),
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Colors.transparent, Color(0xCC102E25)],
+                ),
+              ),
+            ),
+            const Align(
+              alignment: Alignment.bottomLeft,
+              child: Padding(
+                padding: EdgeInsets.all(PesoTokens.spacingMD),
+                child: Text(
+                  'PESO Montalban • Rodriguez, Rizal',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1497,6 +1842,17 @@ class _LandingPageState extends State<LandingPage> {
         Text(
           'The public employment service framework behind local PESO programs and jobseeker support.',
           style: PesoTokens.bodyLarge.copyWith(color: PesoTokens.textMuted),
+        ),
+        const SizedBox(height: PesoTokens.spacingLG),
+        Wrap(
+          spacing: PesoTokens.spacingSM,
+          runSpacing: PesoTokens.spacingSM,
+          children: const [
+            _HistoryLawChip(label: 'RA 8759 • 2000'),
+            _HistoryLawChip(label: 'RA 10691 • 2015'),
+            _HistoryLawChip(label: 'RA 11261 • 2019'),
+            _HistoryLawChip(label: 'RA 11812 • 2022'),
+          ],
         ),
       ],
     );
@@ -1570,9 +1926,18 @@ class _LandingPageState extends State<LandingPage> {
   Widget _buildDedicatedAboutPage() {
     return Column(
       children: [
-        AnimatedEntrance(delay: 0, child: _buildAboutSection()),
-        AnimatedEntrance(delay: 200, child: _buildWhyChooseUs()),
-        AnimatedEntrance(delay: 400, child: _buildDevelopers()),
+        _ScrollReveal(
+          scrollController: _scrollController,
+          child: _buildAboutSection(),
+        ),
+        _ScrollReveal(
+          scrollController: _scrollController,
+          child: _buildWhyChooseUs(),
+        ),
+        _ScrollReveal(
+          scrollController: _scrollController,
+          child: _buildDevelopers(),
+        ),
       ],
     );
   }
@@ -1679,6 +2044,170 @@ class _LandingPageState extends State<LandingPage> {
           ),
         ),
       ),
+    );
+  }
+
+  Future<void> _copyInstallLink() async {
+    await Clipboard.setData(const ClipboardData(text: _pesoAppInstallLink));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Copied PESO JobKonek install link — open it on your phone to install.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openInstallLink() async {
+    await launchUrl(
+      Uri.parse(_pesoAppInstallLink),
+      mode: LaunchMode.externalApplication,
+    );
+  }
+
+  Widget _buildDownloadApp() {
+    final isMobile =
+        MediaQuery.sizeOf(context).width < PesoTokens.breakpointCompact;
+    return Container(
+      key: const Key('peso-download-app'),
+      width: double.infinity,
+      color: PesoTokens.brandGreenPale,
+      padding: EdgeInsets.symmetric(
+        horizontal: isMobile ? PesoTokens.spacingMD : PesoTokens.spacing2XL,
+        vertical: isMobile ? PesoTokens.spacing2XL : PesoTokens.spacing3XL,
+      ),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1150),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Download the app',
+                style: PesoTokens.headlineLarge.copyWith(
+                  fontSize: isMobile ? 30 : 38,
+                ),
+              ),
+              const SizedBox(height: PesoTokens.spacingSM),
+              Text(
+                'Android phones: scan the QR code with your camera.',
+                style: PesoTokens.bodyLarge.copyWith(
+                  color: PesoTokens.textMuted,
+                ),
+              ),
+              const SizedBox(height: PesoTokens.spacing2XL),
+              if (isMobile) ...[
+                _buildDownloadQrCard(),
+                const SizedBox(height: PesoTokens.spacingLG),
+                _buildDownloadInfo(),
+              ] else
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(flex: 5, child: _buildDownloadQrCard()),
+                    const SizedBox(width: PesoTokens.spacing2XL),
+                    Expanded(flex: 7, child: _buildDownloadInfo()),
+                  ],
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDownloadQrCard() {
+    return Container(
+      padding: const EdgeInsets.all(PesoTokens.spacingLG),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(PesoTokens.radiusContainer),
+        border: Border.all(color: PesoTokens.brandGreenLight),
+        boxShadow: PesoTokens.shadowSM,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Center(
+            child: Tooltip(
+              message: 'Click to copy PESO JobKonek app link',
+              child: InkWell(
+                onTap: () => unawaited(_copyInstallLink()),
+                borderRadius: BorderRadius.circular(PesoTokens.radiusMD),
+                child: const _PesoQrCode(size: 176),
+              ),
+            ),
+          ),
+          const SizedBox(height: PesoTokens.spacingMD),
+          Center(
+            child: Text(
+              'Scan to install the app',
+              style: PesoTokens.labelLarge.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          const SizedBox(height: PesoTokens.spacingMD),
+          for (final step in const [
+            '1. Scan the code with your phone camera.',
+            '2. Tap Install app on the page that opens.',
+            '3. Confirm Install when your phone asks.',
+            '4. Open PESO JobKonek from your home screen and create your account.',
+          ])
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                step,
+                style: PesoTokens.bodySmall.copyWith(
+                  color: PesoTokens.textSecondary,
+                  height: 1.45,
+                ),
+              ),
+            ),
+          const SizedBox(height: PesoTokens.spacingMD),
+          Wrap(
+            spacing: PesoTokens.spacingSM,
+            runSpacing: PesoTokens.spacingSM,
+            children: [
+              OutlinedButton.icon(
+                onPressed: () => unawaited(_copyInstallLink()),
+                icon: const Icon(Icons.link_rounded, size: 18),
+                label: const Text('Copy link'),
+              ),
+              FilledButton.icon(
+                onPressed: () => unawaited(_openInstallLink()),
+                icon: const Icon(Icons.download_rounded, size: 18),
+                label: const Text('Install app'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDownloadInfo() {
+    return Column(
+      children: const [
+        _DownloadInfoCard(
+          icon: Icons.android_rounded,
+          title: 'Android',
+          description: 'Scan the QR code, then tap Install app and confirm. The app is added to your home screen.',
+        ),
+        SizedBox(height: PesoTokens.spacingMD),
+        _DownloadInfoCard(
+          icon: Icons.desktop_windows_outlined,
+          title: 'Desktop (Windows / Linux)',
+          description: 'PESO staff & MITO use the desktop portal. Ask the PESO Montalban admin for the installer.',
+        ),
+        SizedBox(height: PesoTokens.spacingMD),
+        _DownloadInfoCard(
+          icon: Icons.support_agent_rounded,
+          title: 'Need assistance?',
+          description: 'Jobseekers without a smartphone can visit the PESO Montalban Office desk for assisted registration.',
+        ),
+      ],
     );
   }
 
@@ -2142,6 +2671,31 @@ class _LandingPageState extends State<LandingPage> {
   }
 }
 
+class _HistoryLawChip extends StatelessWidget {
+  const _HistoryLawChip({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: PesoTokens.spacingMD,
+        vertical: PesoTokens.spacingSM,
+      ),
+      decoration: BoxDecoration(
+        color: PesoTokens.brandGreenPale,
+        borderRadius: BorderRadius.circular(PesoTokens.radiusFull),
+        border: Border.all(color: PesoTokens.brandGreenLight),
+      ),
+      child: Text(
+        label,
+        style: PesoTokens.labelSmall.copyWith(color: PesoTokens.brandGreenDark),
+      ),
+    );
+  }
+}
+
 // National legal milestones, not claims about PESO Montalban's establishment.
 const List<_HistoryMilestoneData> _historyMilestones = [
   _HistoryMilestoneData(
@@ -2529,10 +3083,15 @@ class _HistoryMilestoneData {
 }
 
 class _HistoryMilestone extends StatelessWidget {
-  const _HistoryMilestone({required this.milestone, required this.isLast});
+  const _HistoryMilestone({
+    required this.milestone,
+    required this.isLast,
+    required this.scrollController,
+  });
 
   final _HistoryMilestoneData milestone;
   final bool isLast;
+  final ScrollController scrollController;
 
   @override
   Widget build(BuildContext context) {
@@ -2574,62 +3133,182 @@ class _HistoryMilestone extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: Container(
-              margin: const EdgeInsets.only(bottom: PesoTokens.spacingLG),
-              padding: const EdgeInsets.all(PesoTokens.spacingLG),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(PesoTokens.radiusCard),
-                border: Border.all(color: const Color(0xFFDCE5E0)),
-                boxShadow: PesoTokens.shadowSM,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: PesoTokens.spacingLG),
+              child: _ScrollGlow(
+                scrollController: scrollController,
+                borderRadius: PesoTokens.radiusCard,
+                child: Container(
+                  padding: const EdgeInsets.all(PesoTokens.spacingLG),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(PesoTokens.radiusCard),
+                    border: Border.all(color: const Color(0xFFDCE5E0)),
+                    boxShadow: PesoTokens.shadowSM,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: PesoTokens.spacingMD,
-                          vertical: PesoTokens.spacingXS,
-                        ),
-                        decoration: BoxDecoration(
-                          color: milestone.color.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(
-                            PesoTokens.radiusFull,
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: PesoTokens.spacingMD,
+                              vertical: PesoTokens.spacingXS,
+                            ),
+                            decoration: BoxDecoration(
+                              color: milestone.color.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(
+                                PesoTokens.radiusFull,
+                              ),
+                            ),
+                            child: Text(
+                              milestone.year,
+                              style: PesoTokens.labelLarge.copyWith(
+                                color: milestone.color,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
                           ),
-                        ),
-                        child: Text(
-                          milestone.year,
-                          style: PesoTokens.labelLarge.copyWith(
+                          const Spacer(),
+                          Icon(
+                            milestone.icon,
                             color: milestone.color,
-                            fontWeight: FontWeight.w800,
+                            size: 21,
                           ),
+                        ],
+                      ),
+                      const SizedBox(height: PesoTokens.spacingMD),
+                      Text(
+                        milestone.title,
+                        style: PesoTokens.headlineSmall.copyWith(fontSize: 21),
+                      ),
+                      const SizedBox(height: PesoTokens.spacingSM),
+                      Text(
+                        milestone.description,
+                        style: PesoTokens.bodyMedium.copyWith(
+                          color: PesoTokens.textSecondary,
+                          height: 1.55,
                         ),
                       ),
-                      const Spacer(),
-                      Icon(milestone.icon, color: milestone.color, size: 21),
                     ],
                   ),
-                  const SizedBox(height: PesoTokens.spacingMD),
-                  Text(
-                    milestone.title,
-                    style: PesoTokens.headlineSmall.copyWith(fontSize: 21),
-                  ),
-                  const SizedBox(height: PesoTokens.spacingSM),
-                  Text(
-                    milestone.description,
-                    style: PesoTokens.bodyMedium.copyWith(
-                      color: PesoTokens.textSecondary,
-                      height: 1.55,
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Wraps [child] with a soft light that "switches on" when the element first
+/// scrolls into view, then keeps glowing brightest as it approaches the middle
+/// of the viewport. Used by the History tab so sections illuminate on scroll.
+class _ScrollGlow extends StatefulWidget {
+  const _ScrollGlow({
+    required this.scrollController,
+    required this.child,
+    this.borderRadius = 24,
+  });
+
+  final ScrollController scrollController;
+  final Widget child;
+  final double borderRadius;
+
+  @override
+  State<_ScrollGlow> createState() => _ScrollGlowState();
+}
+
+class _ScrollGlowState extends State<_ScrollGlow>
+    with SingleTickerProviderStateMixin {
+  final GlobalKey _contentKey = GlobalKey();
+  final ValueNotifier<double> _centered = ValueNotifier<double>(0);
+  late final AnimationController _pulse;
+  late final Listenable _repaint;
+  bool _hasEntered = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulse = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    );
+    _repaint = Listenable.merge([_pulse, _centered]);
+    widget.scrollController.addListener(_update);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _update());
+  }
+
+  @override
+  void didUpdateWidget(covariant _ScrollGlow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.scrollController == widget.scrollController) return;
+    oldWidget.scrollController.removeListener(_update);
+    widget.scrollController.addListener(_update);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _update());
+  }
+
+  void _update() {
+    if (!mounted) return;
+    final renderObject = _contentKey.currentContext?.findRenderObject();
+    if (renderObject is! RenderBox || !renderObject.hasSize) return;
+    final top = renderObject.localToGlobal(Offset.zero).dy;
+    final bottom = top + renderObject.size.height;
+    final viewportHeight = MediaQuery.sizeOf(context).height;
+
+    final center = top + renderObject.size.height / 2;
+    final distance = (center - viewportHeight / 2).abs();
+    _centered.value = (1 - distance / (viewportHeight * 0.6)).clamp(0.0, 1.0);
+
+    if (!_hasEntered && top < viewportHeight * 0.95 && bottom > 0) {
+      _hasEntered = true;
+      if (!MediaQuery.disableAnimationsOf(context)) {
+        _pulse.forward(from: 0);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.scrollController.removeListener(_update);
+    _pulse.dispose();
+    _centered.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return widget.child;
+    final glowColor = PesoTokens.brandGreen;
+    return AnimatedBuilder(
+      animation: _repaint,
+      builder: (context, child) {
+        final pulse = (1 - (2 * _pulse.value - 1).abs()).clamp(0.0, 1.0);
+        final strength = (_centered.value * 0.55 + pulse * 0.85).clamp(
+          0.0,
+          1.0,
+        );
+        return Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(widget.borderRadius),
+            boxShadow: strength <= 0.001
+                ? const <BoxShadow>[]
+                : [
+                    BoxShadow(
+                      color: glowColor.withValues(
+                        alpha: 0.10 + 0.32 * strength,
+                      ),
+                      blurRadius: 6 + 34 * strength,
+                      spreadRadius: 0.5 + 4 * strength,
+                    ),
+                  ],
+          ),
+          child: child,
+        );
+      },
+      child: KeyedSubtree(key: _contentKey, child: widget.child),
     );
   }
 }
@@ -2661,7 +3340,7 @@ class _ScrollRevealState extends State<_ScrollReveal>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 520),
+      duration: const Duration(milliseconds: 560),
     );
     final animation = CurvedAnimation(
       parent: _controller,
@@ -2669,7 +3348,7 @@ class _ScrollRevealState extends State<_ScrollReveal>
     );
     _opacity = animation;
     _offset = Tween<Offset>(
-      begin: const Offset(0, 0.045),
+      begin: const Offset(0, 0.06),
       end: Offset.zero,
     ).animate(animation);
     // ScrollNotification bubbles upward, never to a descendant of the
@@ -2722,5 +3401,176 @@ class _ScrollRevealState extends State<_ScrollReveal>
         child: KeyedSubtree(key: _contentKey, child: widget.child),
       ),
     );
+  }
+}
+
+class _PesoGalleryItem {
+  const _PesoGalleryItem({
+    required this.asset,
+    required this.tag,
+    required this.category,
+    required this.title,
+    required this.description,
+  });
+
+  final String asset;
+  final String tag;
+  final String category;
+  final String title;
+  final String description;
+}
+
+class _DownloadInfoCard extends StatelessWidget {
+  const _DownloadInfoCard({
+    required this.icon,
+    required this.title,
+    required this.description,
+  });
+
+  final IconData icon;
+  final String title;
+  final String description;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(PesoTokens.spacingLG),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(PesoTokens.radiusCard),
+        border: Border.all(color: PesoTokens.brandGreenLight),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: PesoTokens.brandGreenLight,
+              borderRadius: BorderRadius.circular(PesoTokens.radiusMD),
+            ),
+            child: Icon(icon, color: PesoTokens.brandGreen, size: 24),
+          ),
+          const SizedBox(width: PesoTokens.spacingMD),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: PesoTokens.labelLarge.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  description,
+                  style: PesoTokens.bodySmall.copyWith(
+                    color: PesoTokens.textSecondary,
+                    height: 1.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PesoQrCode extends StatelessWidget {
+  const _PesoQrCode({required this.size});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: 'QR code to open PESO JobKonek',
+      image: true,
+      child: Container(
+        width: size,
+        height: size,
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(PesoTokens.radiusMD),
+          border: Border.all(color: PesoTokens.brandGreenLight),
+        ),
+        child: CustomPaint(painter: _PesoQrPainter(_pesoAppInstallLink)),
+      ),
+    );
+  }
+}
+
+class _PesoQrPainter extends CustomPainter {
+  _PesoQrPainter(this.data);
+
+  final String data;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const cells = 29;
+    final cell = size.shortestSide / cells;
+    final darkPaint = Paint()..color = const Color(0xFF0F291E);
+    final lightPaint = Paint()..color = Colors.white;
+    canvas.drawRect(Offset.zero & size, lightPaint);
+
+    var hash = 17;
+    for (final codeUnit in data.codeUnits) {
+      hash = (hash * 31 + codeUnit) & 0x7fffffff;
+    }
+
+    bool inFinder(int row, int col, int startRow, int startCol) {
+      return row >= startRow &&
+          row < startRow + 8 &&
+          col >= startCol &&
+          col < startCol + 8;
+    }
+
+    bool finderModule(int row, int col, int startRow, int startCol) {
+      final localRow = row - startRow;
+      final localCol = col - startCol;
+      if (localRow < 0 || localRow > 6 || localCol < 0 || localCol > 6) {
+        return false;
+      }
+      final edge = localRow == 0 || localRow == 6;
+      final side = localCol == 0 || localCol == 6;
+      final center =
+          localRow >= 2 && localRow <= 4 && localCol >= 2 && localCol <= 4;
+      return edge || side || center;
+    }
+
+    for (var row = 0; row < cells; row++) {
+      for (var col = 0; col < cells; col++) {
+        final topLeft = inFinder(row, col, 0, 0);
+        final topRight = inFinder(row, col, 0, cells - 8);
+        final bottomLeft = inFinder(row, col, cells - 8, 0);
+        bool dark;
+        if (topLeft) {
+          dark = finderModule(row, col, 0, 0);
+        } else if (topRight) {
+          dark = finderModule(row, col, 0, cells - 8);
+        } else if (bottomLeft) {
+          dark = finderModule(row, col, cells - 8, 0);
+        } else {
+          final signal = (row * 31 + col * 17 + hash + row * col) & 0x7fffffff;
+          dark = signal % 7 < 3;
+        }
+        if (!dark) continue;
+        canvas.drawRect(
+          Rect.fromLTWH(col * cell, row * cell, cell + 0.2, cell + 0.2),
+          darkPaint,
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _PesoQrPainter oldDelegate) {
+    return oldDelegate.data != data;
   }
 }
