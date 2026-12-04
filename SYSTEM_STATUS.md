@@ -468,3 +468,16 @@ The Render GitHub App repository authorization is restored and push-based deploy
 - Parent note: `PESO JobKonek - Admin Access Recovery and Requested Upgrades`; revision advanced from 28 to 29; status `implemented`.
 - Final checklist count: 15/15 completed. The row-aligned Jobs card fix is production-verified on Render and Vercel, with the first two same-row `View and apply` controls measured at the same vertical coordinate (0 px delta) at 1030 x 647.
 - This closure supersedes the earlier checkpoint note that said the item was awaiting approval.
+
+
+## 2026-12-05 - Facebook poster-image upload and OCR review
+
+- Extended the existing facebookJobPosts review queue with optional one-image poster attachment (JPG/PNG/WEBP, maximum 5 MiB), private original-image preview, OCR status/text/confidence and OCR retry.
+- Original image bytes are stored in the existing private profileArtifacts GridFS bucket with category=facebook_job_poster, the exact Facebook queue record ID and uploader UID in metadata. Preview verifies ownership metadata, is Admin-only, and returns private, no-store/nosniff headers.
+- Reused extractResumeImageTexts / Tesseract / canvas; no new OCR dependency or external OCR provider was added. Invalid signatures and oversized images are rejected; replacement removes the previous stored image after the new record is saved.
+- OCR output remains unverified evidence. The review dialog shows the original Facebook text and poster transcription separately; the actual job-description field starts blank. IT Admin must independently verify all published facts. Existing public serialization excludes internal Facebook source text, poster metadata and OCR transcription.
+- Added regression tests for private GridFS ownership, preview, OCR retry, low-confidence and null-confidence behavior, oversized/mismatched image rejection, replacement cleanup, cross-post isolation, protected routes and public-feed privacy.
+- Scoped feature commit: 32713ad (feat(facebook): add private poster image OCR review), applied directly to production deploy/render-failover tip ff554ef after a concurrent remote update. This keeps the newer production README/deployment and Jobs-card fixes and excludes nine unrelated commits from the original local sync branch.
+- Verification before release: backend suite 358/358 passed; Flutter full suite 301/301 passed; Admin responsive-navigation test 1/1 passed; focused Facebook tests 21/21 passed; new Facebook screen analyzer reported no issues. The combined analyzer has only eight info-level notices in older shared API-client code.
+- Production build/deployment is pending. The local pinned Flutter/Vite build wrapper lost its response while a separate pre-existing Flutter run held the shared SDK lock. Do not mark deployed until the production branch push, Vercel READY state, Render LIVE state, and live HTTP smoke checks are confirmed.
+- No Meta Page credentials were configured or live-synced. Video/Reels ingestion and AI extraction are not implemented. No credentials or secrets were added to Git.

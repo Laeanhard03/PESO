@@ -76,6 +76,16 @@ synthetic tests do not establish real hiring outcomes or user
 comprehension. Run the PR #15 checks and perform a signed-in review with
 human readers before production release.
 
+## Facebook poster-image OCR review
+
+Admin > Jobs > Facebook Jobs accepts public Facebook post permalinks and original post text, with an optional on-demand official Page Feed sync. IT Admin can attach one JPG, PNG or WEBP poster per queued post (maximum 5 MB).
+
+Original poster images are stored privately in the existing MongoDB GridFS profileArtifacts bucket. The Admin-only preview verifies the image-to-queue ownership metadata and uses private, no-store response headers. OCR reuses the existing server-side Tesseract/canvas resume-image pipeline and reports status, extracted text, timestamp and confidence; an administrator can retry a scan.
+
+The original post and poster transcription are shown as source evidence in the review dialog, separately from the blank job-description field. OCR does not fill verified job facts or publish a vacancy. IT Admin must compare the transcription with the original image and verify the employer and every job field before deliberately publishing into the existing jobPostings collection. Internal source provenance is excluded from the public job serializer.
+
+Automatic Page sync remains on-demand and requires an authorized server-side Meta Page ID/token. This implementation does not process videos/Reels, run background scraping or treat OCR as independent verification. See docs/FACEBOOK_JOB_INGESTION.md for storage, Meta access and setup details.
+
 ## Application data and AI backend
 
 The primary desktop/local development path is the authenticated Node API in
