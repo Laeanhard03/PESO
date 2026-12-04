@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'admin_excel_live_preview.dart';
 import 'admin_pdf_link_ingestion.dart';
+import 'admin_facebook_job_ingestion.dart';
 
 import 'dart:math' as math;
 
@@ -1201,8 +1202,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
         return const AdminDevelopmentNotesSection();
       case AdminTab.jobs:
         return const _WorkspaceSubTabs(
-          labels: ['Job Postings', 'Online PDF Sources'],
-          children: [JobManagementSection(), AdminPdfLinkIngestionSection()],
+          labels: ['Job Postings', 'Online PDF Sources', 'Facebook Jobs'],
+          children: [JobManagementSection(), AdminPdfLinkIngestionSection(), AdminFacebookJobIngestionSection()],
         );
       case AdminTab.applications:
         return _WorkspaceSubTabs(

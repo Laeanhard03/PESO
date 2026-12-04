@@ -1087,6 +1087,134 @@ class PesoApiClient {
     timeout: const Duration(seconds: 35),
   );
 
+  /// Admin-only Facebook post intake. Facebook Page tokens never reach the app.
+  static Future<Map<String, dynamic>> adminFacebookJobStatus() => _request(
+    'GET',
+    '/api/admin/facebook/jobs/status',
+    timeout: const Duration(seconds: 20),
+  );
+
+  static Future<Map<String, dynamic>> adminListFacebookJobs({String status = 'all'}) => _request(
+    'GET',
+    '/api/admin/facebook/jobs?status=${Uri.encodeQueryComponent(status)}',
+    timeout: const Duration(seconds: 30),
+  );
+
+  static Future<Map<String, dynamic>> adminSubmitFacebookJob({
+    required String pageName,
+    required String permalink,
+    required String sourceText,
+    String? pageId,
+    String? postId,
+    String? postedAt,
+  }) => _request(
+    'POST',
+    '/api/admin/facebook/jobs',
+    body: <String, dynamic>{
+      'pageName': pageName.trim(),
+      'permalink': permalink.trim(),
+      'sourceText': sourceText.trim(),
+      if (pageId != null && pageId.trim().isNotEmpty) 'pageId': pageId.trim(),
+      if (postId != null && postId.trim().isNotEmpty) 'postId': postId.trim(),
+      if (postedAt != null && postedAt.trim().isNotEmpty) 'postedAt': postedAt.trim(),
+    },
+    timeout: const Duration(seconds: 35),
+  );
+
+  static Future<Map<String, dynamic>> adminSyncFacebookJobs() => _request(
+    'POST',
+    '/api/admin/facebook/jobs/sync',
+    body: const <String, dynamic>{},
+    timeout: const Duration(seconds: 90),
+  );
+
+  static Future<Map<String, dynamic>> adminPublishFacebookJob(
+    String intakeId,
+    Map<String, dynamic> job,
+  ) => _request(
+    'POST',
+    '/api/admin/facebook/jobs/${Uri.encodeComponent(intakeId)}/publish',
+    body: <String, dynamic>{'job': job},
+    timeout: const Duration(seconds: 45),
+  );
+
+  static Future<Map<String, dynamic>> adminRejectFacebookJob(
+    String intakeId, {
+    String reason = '',
+  }) => _request(
+    'POST',
+    '/api/admin/facebook/jobs/${Uri.encodeComponent(intakeId)}/reject',
+    body: <String, dynamic>{'reason': reason.trim()},
+    timeout: const Duration(seconds: 30),
+  );
+  static Future<Map<String, dynamic>> adminUploadFacebookPoster(
+    String intakeId, {
+    required String fileName,
+    required String mimeType,
+    required List<int> bytes,
+  }) => _request(
+    'POST',
+    '/api/admin/facebook/jobs/${Uri.encodeComponent(intakeId)}/poster',
+    body: <String, dynamic>{
+      'fileName': fileName,
+      'mimeType': mimeType,
+      'base64': base64Encode(bytes),
+    },
+    timeout: const Duration(seconds: 90),
+  );
+
+  static Future<Map<String, dynamic>> adminReprocessFacebookPosterOcr(
+    String intakeId,
+  ) => _request(
+    'POST',
+    '/api/admin/facebook/jobs/${Uri.encodeComponent(intakeId)}/poster/ocr',
+    body: const <String, dynamic>{},
+    timeout: const Duration(seconds: 90),
+  );
+
+  static Future<List<int>> adminReadFacebookPoster(String intakeId) async {
+    final token = await PesoAuthSession.getBearerToken();
+    if (token == null || token.isEmpty) {
+      throw const PesoApiException(
+        statusCode: 401,
+        code: 'unauthenticated',
+        message: 'Sign in as an administrator to view this poster.',
+      );
+    }
+    final base = Uri.parse(baseUrl);
+    final uri = base.replace(
+      path: '${base.path.replaceFirst(RegExp(r'/$'), '')}/api/admin/facebook/jobs/${Uri.encodeComponent(intakeId)}/poster',
+    );
+    try {
+      final response = await _http.get(uri, headers: <String, String>{
+        'Authorization': 'Bearer $token',
+        'Accept': 'image/png, image/jpeg, image/webp',
+      }).timeout(const Duration(seconds: 45));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw PesoApiException(
+          statusCode: response.statusCode,
+          code: 'facebook_poster_unavailable',
+          message: _statusMessage(response.statusCode),
+        );
+      }
+      if (response.bodyBytes.isEmpty || response.bodyBytes.length > 5 * 1024 * 1024) {
+        throw const PesoApiException(
+          statusCode: 502,
+          code: 'invalid_facebook_poster',
+          message: 'The stored Facebook poster is empty or too large to preview.',
+        );
+      }
+      return response.bodyBytes;
+    } on PesoApiException {
+      rethrow;
+    } catch (_) {
+      throw const PesoApiException(
+        statusCode: 0,
+        code: 'facebook_poster_network_unavailable',
+        message: 'Could not retrieve the private Facebook poster.',
+      );
+    }
+  }
   static Future<Map<String, dynamic>> adminSetJobStatus(
     String jobId, {
     required bool active,

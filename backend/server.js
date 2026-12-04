@@ -26,6 +26,8 @@ import {
   syncAllPublicPdfAiJobs,
 } from './src/public-pdf-ai-listings.js';
 import { installPublicPdfRoutes } from './src/public-pdf-routes.js';
+import { createFacebookJobIngestion } from './src/facebook-job-ingestion.js';
+import { installFacebookJobRoutes } from './src/facebook-job-routes.js';
 import { generateAdminWorkbookBuffer } from './src/admin-excel-report.js';
 import { sanitizeLandingSiteContent } from './src/landing-site-content.js';
 import { sendAdminWorkbookEmail } from './src/admin-report-email.js';
@@ -700,6 +702,9 @@ installPublicPdfRoutes(app, {
     warn: (message) => console.warn(String(message || '').slice(0, 400)),
   },
 });
+
+const facebookJobIngestion = createFacebookJobIngestion({ getDb: () => state.db, getBucket: () => state.bucket, extractImageTexts: extractResumeImageTexts });
+installFacebookJobRoutes(app, { ingestion: facebookJobIngestion, requireAuth, requireAdmin, requireMongo });
 
 async function readLegacyFirestoreProfile() { return null; }
 
