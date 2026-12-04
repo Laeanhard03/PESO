@@ -45,8 +45,7 @@ class PesoAIEngine {
     }
 
     debugPrint(
-      '[PESO AI] Sending profile request to the authenticated PESO API (' +
-          encodedArtifacts.length.toString() + ' resume attachment(s)).',
+      '[PESO AI] Sending profile request to the authenticated PESO API (${encodedArtifacts.length} resume attachment(s)).',
     );
     final response = await PesoApiClient.extractProfile(
       rawText: supplementalText,

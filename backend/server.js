@@ -681,7 +681,13 @@ function profileFromIdentity(identity, requested = {}, legacy = null) {
     onboardingText: typeof old.onboardingText === 'string' ? old.onboardingText : '',
     preferences: old.preferences && typeof old.preferences === 'object'
       ? sanitizePreferences(old.preferences)
-      : { language: 'English', emailNotifications: true, appNotifications: true },
+      : {
+          language: 'English',
+          emailNotifications: true,
+          appNotifications: true,
+          darkMode: false,
+          shareNsrpProfile: false,
+        },
     assessmentOutcomes: Array.isArray(old.assessmentOutcomes) ? old.assessmentOutcomes.slice(0, 100) : [],
     profileCompleted: old.profileCompleted === true,
     createdAt: new Date(),
@@ -1205,6 +1211,7 @@ async function readLandingSiteContent() {
     galleryConfigured: saved?.galleryConfigured === true || (Array.isArray(saved?.gallery) && saved.gallery.length > 0),
     partnersConfigured: saved?.partnersConfigured === true || (Array.isArray(saved?.partners) && saved.partners.length > 0),
     partners: Array.isArray(saved?.partners) ? saved.partners : [],
+    events: Array.isArray(saved?.events) ? saved.events : [],
     updatedAt: saved?.updatedAt instanceof Date ? saved.updatedAt.toISOString() : null,
   };
 }
@@ -1231,6 +1238,10 @@ app.put('/api/admin/site-content', requireAuth, requireAdmin, requireMongo, asyn
     let content;
     try {
       content = sanitizeLandingSiteContent(req.body);
+      if (!Array.isArray(req.body?.events)) {
+        const saved = await state.db.collection('landingSiteContent').findOne({ key: 'home' });
+        content.events = Array.isArray(saved?.events) ? saved.events : [];
+      }
     } catch (error) {
       return res.status(400).json({
         ok: false,

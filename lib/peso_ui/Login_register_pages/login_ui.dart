@@ -80,11 +80,12 @@ class _LoginFormState extends State<LoginForm> {
       }
       return error.message ?? 'Authentication failed. Please try again.';
     }
-    if (error is StateError || error is ArgumentError)
+    if (error is StateError || error is ArgumentError) {
       return error
           .toString()
           .replaceFirst('Bad state: ', '')
           .replaceFirst('Invalid argument(s): ', '');
+    }
     return 'Something went wrong. Please try again. ($error)';
   }
 

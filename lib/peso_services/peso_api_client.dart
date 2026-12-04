@@ -212,7 +212,7 @@ class PesoApiClient {
       'municipality': 'Montalban',
       'barangay': barangay,
       'address': address,
-      if (expectedRevision != null) 'expectedRevision': expectedRevision,
+      'expectedRevision': ?expectedRevision,
     },
   );
 
@@ -224,18 +224,18 @@ class PesoApiClient {
     String? evidenceType,
   }) => _request(
     'PATCH',
-    '/api/admin/users/' + Uri.encodeComponent(uid) + '/residency',
+    '/api/admin/users/${Uri.encodeComponent(uid)}/residency',
     body: {
       'status': status,
       'expectedRevision': expectedRevision,
-      if (note != null) 'note': note,
-      if (evidenceType != null) 'evidenceType': evidenceType,
+      'note': ?note,
+      'evidenceType': ?evidenceType,
     },
   );
 
   static Future<Map<String, dynamic>> getResidencyAudit(String uid) => _request(
     'GET',
-    '/api/admin/users/' + Uri.encodeComponent(uid) + '/residency/audit',
+    '/api/admin/users/${Uri.encodeComponent(uid)}/residency/audit',
   );
 
   static Future<Map<String, dynamic>> getMyDocumentStatus() =>
@@ -566,8 +566,9 @@ class PesoApiClient {
       timeout: const Duration(seconds: 20),
     );
     final rows = result['notifications'];
-    if (rows is! List)
+    if (rows is! List) {
       throw const FormatException('Invalid notifications response');
+    }
     return rows
         .whereType<Map>()
         .map((item) => Map<String, dynamic>.from(item))
@@ -692,8 +693,7 @@ class PesoApiClient {
     final base = Uri.parse(baseUrl);
     final uri = base.replace(
       path:
-          base.path.replaceFirst(RegExp(r'/$'), '') +
-          '/api/admin/users/${Uri.encodeComponent(uid)}/documents/$kind/content',
+          '${base.path.replaceFirst(RegExp(r'/$'), '')}/api/admin/users/${Uri.encodeComponent(uid)}/documents/$kind/content',
       queryParameters: artifactId == null || artifactId.isEmpty
           ? null
           : <String, String>{'artifactId': artifactId},

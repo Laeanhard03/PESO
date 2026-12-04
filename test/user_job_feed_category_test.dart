@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:peso_prototype/peso_models/job_posting.dart';
+import 'package:peso_prototype/peso_ui/Reusable_Designs/animated_entrance.dart';
 import 'package:peso_prototype/peso_ui/User/user_job_feed_tab.dart';
 
 void main() {
-  testWidgets('job feed category chips filter the correct job postings',
-      (WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1366, 1000);
+  testWidgets('job feed category chips filter the correct job postings', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(768, 1024);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -82,10 +85,15 @@ void main() {
       MaterialApp(
         home: StatefulBuilder(
           builder: (context, setState) {
-            final visibleJobs = jobs.where((job) =>
-                (selectedCategory == PesoJobCategories.all ||
-                    job['category'] == selectedCategory) &&
-                (selectedCompany.isEmpty || job['company'] == selectedCompany)).toList();
+            final visibleJobs = jobs
+                .where(
+                  (job) =>
+                      (selectedCategory == PesoJobCategories.all ||
+                          job['category'] == selectedCategory) &&
+                      (selectedCompany.isEmpty ||
+                          job['company'] == selectedCompany),
+                )
+                .toList();
             return Scaffold(
               body: UserJobFeedTab(
                 userName: 'Test User',
@@ -119,8 +127,24 @@ void main() {
     expect(find.text('LRA Data Encoder'), findsOneWidget);
     expect(find.text('SEAP Trainee'), findsOneWidget);
     expect(find.text('GIP Intern'), findsOneWidget);
-    expect(find.widgetWithText(ChoiceChip, 'SEAP Program'), findsOneWidget);
-    expect(find.widgetWithText(ChoiceChip, 'Government Internship Program (GIP)'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'SEAP'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'GIP'), findsOneWidget);
+
+    final seapChip = find.widgetWithText(ChoiceChip, 'SEAP');
+    final glowWrapper = find.ancestor(
+      of: seapChip,
+      matching: find.byType(HoverGlow),
+    );
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: tester.getCenter(seapChip));
+    await mouse.moveTo(tester.getCenter(seapChip));
+    await tester.pump(const Duration(milliseconds: 250));
+    final glowContainer = tester.widget<AnimatedContainer>(
+      find
+          .descendant(of: glowWrapper, matching: find.byType(AnimatedContainer))
+          .first,
+    );
+    expect((glowContainer.decoration! as BoxDecoration).boxShadow, isNotEmpty);
 
     await tester.tap(find.byType(ChoiceChip).at(2));
     await tester.pump(const Duration(milliseconds: 550));
@@ -138,13 +162,13 @@ void main() {
     expect(find.text('GIP Intern'), findsNothing);
     expect(selectedCategory, PesoJobCategories.walkInApplication);
 
-    await tester.tap(find.widgetWithText(ChoiceChip, 'SEAP Program'));
+    await tester.tap(find.widgetWithText(ChoiceChip, 'SEAP'));
     await tester.pump(const Duration(milliseconds: 550));
     expect(find.text('SEAP Trainee'), findsOneWidget);
     expect(find.text('GIP Intern'), findsNothing);
     expect(find.text('Walk-in Office Assistant'), findsNothing);
 
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Government Internship Program (GIP)'));
+    await tester.tap(find.widgetWithText(ChoiceChip, 'GIP'));
     await tester.pump(const Duration(milliseconds: 550));
     expect(find.text('GIP Intern'), findsOneWidget);
     expect(find.text('SEAP Trainee'), findsNothing);
@@ -160,6 +184,14 @@ void main() {
     expect(find.text('LRA Data Encoder'), findsOneWidget);
     expect(find.text('Walk-in Office Assistant'), findsNothing);
     expect(selectedCompany, 'PESO Recruitment');
+
+    expect(find.text('Role Description'), findsNothing);
+    await tester.tap(find.text('LRA Data Encoder'));
+    await tester.pumpAndSettle();
+    expect(find.text('Role Description'), findsOneWidget);
+    expect(find.text('Short-term local recruitment role.'), findsOneWidget);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(Dialog), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

@@ -3,8 +3,8 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../lib/peso_ui/Admin/admin_applicant_document_viewer.dart';
-import '../lib/peso_ui/User/profile_document_dialog.dart';
+import 'package:peso_prototype/peso_ui/Admin/admin_applicant_document_viewer.dart';
+import 'package:peso_prototype/peso_ui/User/profile_document_dialog.dart';
 
 void main() {
   test('selects private documents by UID and type, not by applicant name', () {

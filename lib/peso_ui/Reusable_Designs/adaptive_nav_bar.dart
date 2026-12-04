@@ -267,7 +267,7 @@ class _TabletNavBar extends StatelessWidget {
         duration: PesoTokens.durationMedium,
         curve: PesoTokens.curveStandard,
         height: PesoTokens.headerHeightCompact,
-        padding: const EdgeInsets.symmetric(horizontal: PesoTokens.spacingLG),
+        padding: const EdgeInsets.symmetric(horizontal: PesoTokens.spacingMD),
         decoration: BoxDecoration(
           color: isDarkTheme
               ? PesoTheme.darkPageBackground
@@ -302,7 +302,7 @@ class _TabletNavBar extends StatelessWidget {
                     : theme.colorScheme.onSurfaceVariant,
               ),
             ),
-            const SizedBox(width: PesoTokens.spacingLG),
+            const SizedBox(width: PesoTokens.spacingMD),
             // Navigation pills (compact)
             Expanded(
               child: SingleChildScrollView(
@@ -333,7 +333,7 @@ class _TabletNavBar extends StatelessWidget {
             _ThemeModeButton(isScrolled: isScrolled),
             // Auth actions (compact)
             if (showAuthActions) ...[
-              const SizedBox(width: PesoTokens.spacingLG),
+              const SizedBox(width: PesoTokens.spacingMD),
               _AuthActions(
                 onRegisterTap: onRegisterTap,
                 onLoginTap: onLoginTap,

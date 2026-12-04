@@ -133,7 +133,7 @@ class AdminApplicantDocumentViewer {
       }
       _notice(context, '$applicantName has not submitted a viewable $label yet.');
     } on PesoApiException catch (error) {
-      _notice(context, 'Unable to view $label: ' + error.message);
+      _notice(context, 'Unable to view $label: ${error.message}');
     } catch (_) {
       _notice(context, 'Unable to view the selected applicant\'s $label. Please retry.');
     }

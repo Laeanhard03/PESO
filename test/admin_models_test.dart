@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import '../lib/peso_ui/Admin/admin_models.dart';
+import 'package:peso_prototype/peso_ui/Admin/admin_models.dart';
 
 void main() {
   group('Admin match status models', () {

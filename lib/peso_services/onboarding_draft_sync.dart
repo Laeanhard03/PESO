@@ -31,14 +31,13 @@ typedef DraftActiveUid = Future<String?> Function();
 /// remote changes to the same field, and never persist credentials or PDF bytes.
 class OnboardingDraftSync {
   OnboardingDraftSync({
-    required DraftRead read,
+    required this._read,
     required DraftWrite write,
-    required DraftDelete delete,
-    required DraftGetProfile getProfile,
-    required DraftPost post,
+    required this._delete,
+    required this._getProfile,
+    required this._post,
     DraftActiveUid? activeUid,
-  }) : _read = read, _write = write, _delete = delete,
-       _getProfile = getProfile, _post = post,
+  }) : _write = write,
        _activeUidProvider = activeUid;
 
   static const FlutterSecureStorage _secure = FlutterSecureStorage();
@@ -113,8 +112,7 @@ class OnboardingDraftSync {
 
   String _newMutationId() {
     final entropy = Random.secure().nextInt(0x7fffffff);
-    return 'peso-' + DateTime.now().microsecondsSinceEpoch.toString() +
-        '-' + entropy.toString();
+    return 'peso-${DateTime.now().microsecondsSinceEpoch}-$entropy';
   }
 
   Future<void> save({
@@ -176,7 +174,9 @@ class OnboardingDraftSync {
           return false;
         }
         if ((remote['uid'] != null && remote['uid'] != uid) ||
-            !await _ownsSession(uid)) return false;
+            !await _ownsSession(uid)) {
+          return false;
+        }
         if (remote['onboardingLastMutationId'] == pending['id']) {
           await _write(_baseKey(uid), jsonEncode(_snapshot(remote)));
           await _delete(_pendingKey(uid));
@@ -203,7 +203,7 @@ class OnboardingDraftSync {
             final live = currentEntries[entry.key];
             if (jsonEncode(live) != jsonEncode(prior) &&
                 jsonEncode(live) != jsonEncode(entry.value)) {
-              conflicts.add(field + '.' + entry.key);
+              conflicts.add('$field.${entry.key}');
             }
           }
         }
@@ -224,14 +224,18 @@ class OnboardingDraftSync {
           });
           final savedProfile = _map(saved['profile']);
           if ((savedProfile['uid'] != null && savedProfile['uid'] != uid) ||
-              !await _ownsSession(uid)) return false;
+              !await _ownsSession(uid)) {
+            return false;
+          }
           await _write(_baseKey(uid), jsonEncode(_snapshot(savedProfile)));
           await _delete(_pendingKey(uid));
           stopRetry();
           return true;
         } on PesoApiException catch (error) {
           if (error.statusCode == 409 &&
-              error.code == 'onboarding_revision_conflict') continue;
+              error.code == 'onboarding_revision_conflict') {
+            continue;
+          }
           if (error.statusCode == 0 || error.statusCode == 429 ||
               error.statusCode == 502 || error.statusCode == 503) {
             _schedule(uid);

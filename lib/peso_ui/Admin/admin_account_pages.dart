@@ -483,7 +483,7 @@ class _AccountInfoCard extends StatelessWidget {
                 child: row,
               ),
             ),
-          if (child != null) child!,
+          ?child,
         ],
       ),
     );

@@ -76,8 +76,9 @@ class _JobApplicationsSectionState extends State<JobApplicationsSection> {
         pageToken: token,
       );
       final rows = response['applications'];
-      if (rows is! List)
+      if (rows is! List) {
         throw const FormatException('Invalid applications response');
+      }
       if (!mounted) return;
       final ids = _applications.map((row) => row['id']?.toString()).toSet();
       setState(() {
@@ -115,8 +116,9 @@ class _JobApplicationsSectionState extends State<JobApplicationsSection> {
         status,
       );
       final saved = response['application'];
-      if (saved is! Map)
+      if (saved is! Map) {
         throw const FormatException('Invalid application status response');
+      }
       if (!mounted) return;
       final index = _applications.indexWhere(
         (item) => item['id']?.toString() == id,
@@ -200,7 +202,7 @@ class _JobApplicationsSectionState extends State<JobApplicationsSection> {
       child: ListView.separated(
         padding: const EdgeInsets.all(16),
         itemCount: _applications.length + (_nextPageToken == null ? 0 : 1),
-        separatorBuilder: (_, __) => const SizedBox(height: 12),
+        separatorBuilder: (_, _) => const SizedBox(height: 12),
         itemBuilder: (context, index) {
           if (index == _applications.length) {
             return Center(

@@ -105,7 +105,7 @@ class _AdminUserManagementSectionState
       }
     } on PesoApiException catch (error) {
       if (mounted) setState(() => _error = error.message);
-      debugPrint('[ADMIN_USERS] API load failed: ' + error.code);
+      debugPrint('[ADMIN_USERS] API load failed: ${error.code}');
     } catch (error) {
       if (mounted) {
         setState(
@@ -225,11 +225,7 @@ class _AdminUserManagementSectionState
       'Nov',
       'Dec',
     ];
-    return months[date.month - 1] +
-        ' ' +
-        date.day.toString() +
-        ', ' +
-        date.year.toString();
+    return '${months[date.month - 1]} ${date.day}, ${date.year}';
   }
 
   // _friendlyError, _displayName, _profileUpdate, _updateUser, _editUser,
@@ -250,7 +246,7 @@ class _AdminUserManagementSectionState
     final name = _text(user['displayName']).trim();
     if (name.isNotEmpty) return name;
     final combined =
-        _text(user['firstName']).trim() + ' ' + _text(user['lastName']).trim();
+        '${_text(user['firstName']).trim()} ${_text(user['lastName']).trim()}';
     return combined.trim().isNotEmpty
         ? combined.trim()
         : _text(user['email']).ifEmpty('Unnamed account');
@@ -315,20 +311,22 @@ class _AdminUserManagementSectionState
       if (index >= 0) {
         final updated = Map<String, dynamic>.from(_users[index])
           ..addAll(payload);
-        if (serverUser is Map)
+        if (serverUser is Map) {
           updated.addAll(Map<String, dynamic>.from(serverUser));
+        }
         setState(() => _users[index] = updated);
       }
       _toast(successMessage);
     } on PesoApiException catch (error) {
       if (mounted) _toast(_friendlyError(error), error: true);
-      debugPrint('[ADMIN_USERS] API profile update failed: ' + error.code);
+      debugPrint('[ADMIN_USERS] API profile update failed: ${error.code}');
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         _toast(
           'Could not update this profile. Check the PESO API and retry.',
           error: true,
         );
+      }
       debugPrint('[ADMIN_USERS] API profile update failed: $error');
     } finally {
       if (mounted) setState(() => _busyUsers.remove(uid));
@@ -365,7 +363,7 @@ class _AdminUserManagementSectionState
               children: values.entries.map((entry) => Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: SelectableText(
-                  entry.key + ': ' + entry.value,
+                  '${entry.key}: ${entry.value}',
                   style: const TextStyle(fontSize: 13),
                 ),
               )).toList(),
@@ -451,7 +449,7 @@ class _AdminUserManagementSectionState
                                   entry.key == 'lastName' ||
                                   entry.key == 'email') &&
                               text.isEmpty) {
-                            return entry.value + ' is required.';
+                            return '${entry.value} is required.';
                           }
                           if (entry.key == 'email' &&
                               !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
@@ -557,7 +555,9 @@ class _AdminUserManagementSectionState
     final uid = _text(user['uid']);
     if (uid.isEmpty || _protected(user) || _busyUsers.contains(uid) ||
         user['disabled'] == true || user['deletionPending'] == true ||
-        user['profileMissing'] == true) return;
+        user['profileMissing'] == true) {
+      return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -627,20 +627,23 @@ class _AdminUserManagementSectionState
       if (index >= 0 && mounted) {
         final updated = Map<String, dynamic>.from(_users[index])
           ..['disabled'] = disabled;
-        if (serverUser is Map)
+        if (serverUser is Map) {
           updated.addAll(Map<String, dynamic>.from(serverUser));
+        }
         setState(() => _users[index] = updated);
       }
-      if (mounted)
+      if (mounted) {
         _toast(disabled ? 'PESO access disabled.' : 'PESO access restored.');
+      }
     } on PesoApiException catch (error) {
       if (mounted) _toast(_friendlyError(error), error: true);
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         _toast(
           'Could not change PESO access. Check the PESO API.',
           error: true,
         );
+      }
       debugPrint('[ADMIN_USERS] API status update failed: $error');
     } finally {
       if (mounted) setState(() => _busyUsers.remove(uid));
@@ -653,14 +656,10 @@ class _AdminUserManagementSectionState
     if (uid.isEmpty || _busyUsers.contains(uid)) return;
     final isAdministrator =
         user['role'] == 'admin' || user['customAdmin'] == true;
-    final accountIdentity = _displayName(user) + ' (' + _text(user['email']) + ')';
+    final accountIdentity = '${_displayName(user)} (${_text(user['email'])})';
     final confirmationMessage = isAdministrator
-        ? 'Are you sure you want to delete this admin account? Their Firebase Authentication account will also be permanently deleted, along with their PESO profile and stored documents for ' +
-            accountIdentity +
-            '. This cannot be undone. If Firebase deletion cannot be verified, PESO access will be revoked and the pending deletion will remain visible for retry.'
-        : 'This permanently removes the Firebase sign-in account, clears its PESO profile, and deletes stored documents for ' +
-            accountIdentity +
-            '. If Firebase deletion cannot be verified, PESO access is revoked and the pending deletion stays visible here for retry. This action cannot be undone.';
+        ? 'Are you sure you want to delete this admin account? Their Firebase Authentication account will also be permanently deleted, along with their PESO profile and stored documents for $accountIdentity. This cannot be undone. If Firebase deletion cannot be verified, PESO access will be revoked and the pending deletion will remain visible for retry.'
+        : 'This permanently removes the Firebase sign-in account, clears its PESO profile, and deletes stored documents for $accountIdentity. If Firebase deletion cannot be verified, PESO access is revoked and the pending deletion stays visible here for retry. This action cannot be undone.';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -715,11 +714,12 @@ class _AdminUserManagementSectionState
       }
       if (mounted) _toast(_friendlyError(error), error: true);
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         _toast(
           'Could not delete this account. Check the PESO API and retry.',
           error: true,
         );
+      }
       debugPrint('[ADMIN_USERS] API delete failed: $error');
     } finally {
       if (mounted) setState(() => _busyUsers.remove(uid));
@@ -862,7 +862,7 @@ class _AdminUserManagementSectionState
               label: const Text('Add administrator'),
             ),
             Text(
-              _users.length.toString() + ' account(s) loaded',
+              '${_users.length} account(s) loaded',
               style: const TextStyle(
                 color: _muted,
                 fontWeight: FontWeight.w600,

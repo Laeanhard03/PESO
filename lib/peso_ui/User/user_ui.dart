@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../peso_services/app_toast.dart';
 
@@ -23,12 +24,14 @@ import 'package:firebase_core/firebase_core.dart';
 import '../../peso_models/job_posting.dart';
 import '../Reusable_Designs/peso_images.dart';
 import '../Reusable_Designs/design_tokens.dart';
+import '../Reusable_Designs/peso_theme.dart';
 import '../Reusable_Designs/pesoform_ui.dart';
 import '../Reusable_Designs/resumebuilder_ui.dart';
 
 // Tab File Imports
 import 'user_job_feed_tab.dart';
 import 'user_ai_profile_tab.dart';
+import 'user_vacancies_tab.dart';
 import 'user_outcomes_tab.dart';
 import '../Reusable_Designs/spotlight_tour.dart';
 import 'user_settings_tab.dart';
@@ -76,6 +79,9 @@ class _UserProfileState extends State<UserProfile> {
   final GlobalKey _tourOutcomesKey = GlobalKey(
     debugLabel: 'jobseeker-outcomes-tab',
   );
+  final GlobalKey _tourVacanciesKey = GlobalKey(
+    debugLabel: 'jobseeker-vacancies-tab',
+  );
   final GlobalKey _tourSettingsKey = GlobalKey(
     debugLabel: 'jobseeker-settings-tab',
   );
@@ -85,16 +91,17 @@ class _UserProfileState extends State<UserProfile> {
     1 => _tourProfileKey,
     2 => _tourOutcomesKey,
     3 => _tourSettingsKey,
+    5 => _tourVacanciesKey,
     _ => null,
   };
   int _selectedIndex = 0;
-  final GlobalKey _jobDetailsAnchor = GlobalKey();
   String? _submittingReportId;
   bool _isLoggingOut = false;
   String _selectedLanguage = 'English';
   bool _languageChosenInThisSession = false;
   bool _emailNotifications = true;
   bool _appNotifications = true;
+  bool _shareNsrpProfile = false;
   bool _aiUnavailable = false;
   bool _retryingAi = false;
   bool _regeneratingNsrp = false;
@@ -144,6 +151,9 @@ class _UserProfileState extends State<UserProfile> {
   int _expiryRefreshTicks = 0;
   String? _nextJobPageToken;
   bool _loadingMoreJobs = false;
+  List<Map<String, dynamic>> _pesoEvents = [];
+  bool _eventsLoading = true;
+  String? _eventsLoadError;
 
   // Controllers for AI Profile Tab
   late final TextEditingController _nameController;
@@ -203,6 +213,7 @@ class _UserProfileState extends State<UserProfile> {
     _loadAccountProfile();
     _loadJobPostings();
     _loadMyApplications();
+    unawaited(_loadPublicEvents());
     _welcomeFinished = !widget.newRegistration;
     if (widget.newRegistration) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -641,7 +652,7 @@ class _UserProfileState extends State<UserProfile> {
     }
     try {
       final result = await PesoApiClient.listJobsPage(
-        limit: 60,
+        limit: 100,
         search: _serverJobSearch,
         category: _selectedJobCategory,
       );
@@ -1055,6 +1066,35 @@ class _UserProfileState extends State<UserProfile> {
     }
   }
 
+  Future<void> _restartResumeNsrpFlow() async {
+    final step = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Restart Resume — NSRP Flow'),
+        content: const Text(
+          'Choose which saved profile step to continue. Your existing information will not be deleted.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          OutlinedButton(
+            onPressed: () => Navigator.pop(dialogContext, 'nsrp'),
+            child: const Text('Edit NSRP Form 1'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, 'resume'),
+            child: const Text('Create or upload resume'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (step == 'resume') await _chooseResumePath();
+    if (step == 'nsrp') await _editOfficialNsrp();
+  }
+
   Future<void> _openResumeBuilder() async {
     await Navigator.push<void>(
       context,
@@ -1128,6 +1168,7 @@ class _UserProfileState extends State<UserProfile> {
       final preferences = data['preferences'] is Map
           ? Map<String, dynamic>.from(data['preferences'] as Map)
           : <String, dynamic>{};
+      final darkMode = preferences['darkMode'] == true;
       final savedOutcomes = data['assessmentOutcomes'];
       final aiProfile = data['aiProfile'] is Map
           ? Map<String, dynamic>.from(data['aiProfile'] as Map)
@@ -1195,6 +1236,7 @@ class _UserProfileState extends State<UserProfile> {
         if (preferences['appNotifications'] is bool) {
           _appNotifications = preferences['appNotifications'] as bool;
         }
+        _shareNsrpProfile = preferences['shareNsrpProfile'] == true;
         if (savedOutcomes is List) {
           _assessmentOutcomes
             ..clear()
@@ -1225,6 +1267,7 @@ class _UserProfileState extends State<UserProfile> {
           _nameController.text = _userName;
         }
       });
+      PesoTheme.setMode(darkMode ? ThemeMode.dark : ThemeMode.light);
       unawaited(_translateSelectedJob());
       unawaited(_refreshCareerRecommendations());
       if (_accountDocuments.isNotEmpty &&
@@ -1641,9 +1684,17 @@ class _UserProfileState extends State<UserProfile> {
         'language': _selectedLanguage,
         'emailNotifications': _emailNotifications,
         'appNotifications': _appNotifications,
+        'darkMode': PesoTheme.themeMode.value == ThemeMode.dark,
+        'shareNsrpProfile': _shareNsrpProfile,
       });
     } catch (error) {
       debugPrint('[PROFILE] Could not save preferences: $error');
+      if (mounted) {
+        AppToast.error(
+          context,
+          'Settings could not be saved. Check your connection and retry.',
+        );
+      }
     }
   }
 
@@ -1667,6 +1718,41 @@ class _UserProfileState extends State<UserProfile> {
     super.dispose();
   }
 
+  Future<void> _loadPublicEvents() async {
+    if (mounted && !_eventsLoading) {
+      setState(() {
+        _eventsLoading = true;
+        _eventsLoadError = null;
+      });
+    }
+    try {
+      final response = await PesoApiClient.publicGetLandingSiteContent();
+      final rawEvents = response['events'];
+      final events = rawEvents is List
+          ? rawEvents
+                .whereType<Map>()
+                .map((event) => Map<String, dynamic>.from(event))
+                .toList()
+          : <Map<String, dynamic>>[];
+      if (mounted) {
+        setState(() {
+          _pesoEvents = events;
+          _eventsLoadError = null;
+          _eventsLoading = false;
+        });
+      }
+    } catch (error) {
+      debugPrint('[PROFILE] Could not load PESO calendar events: $error');
+      if (mounted) {
+        setState(() {
+          _eventsLoadError =
+              'Could not load PESO events. Check your connection and retry.';
+          _eventsLoading = false;
+        });
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return SpotlightTour(
@@ -1684,6 +1770,12 @@ class _UserProfileState extends State<UserProfile> {
           title: 'Review your AI profile',
           description: 'Check the information extracted from your documents. Make corrections when needed; matching is guidance, not hiring approval.',
         ),
+        if (MediaQuery.sizeOf(context).width < 1100)
+          SpotlightStep(
+            target: _tourVacanciesKey,
+            title: 'Browse current vacancies',
+            description: 'Search current PESO openings by role, employer, or location, then open a listing to review its details.',
+          ),
         SpotlightStep(
           target: _tourOutcomesKey,
           title: 'Track applications',
@@ -1705,7 +1797,7 @@ class _UserProfileState extends State<UserProfile> {
           }
         },
         child: Scaffold(
-          backgroundColor: const Color(0xFFF3F7F4),
+          backgroundColor: Theme.of(context).scaffoldBackgroundColor,
           body: Stack(
             children: [
               Column(
@@ -1748,13 +1840,16 @@ class _UserProfileState extends State<UserProfile> {
 
   Widget _buildTopNavBar() {
     final screenWidth = MediaQuery.sizeOf(context).width;
-    final compactDesktop = screenWidth < 1450;
+    final compactDesktop = screenWidth < 1700;
+    final smallPhone = screenWidth < 380;
+    final theme = Theme.of(context);
+    final navText = theme.colorScheme.onSurface;
     if (screenWidth < 1100) {
       return Container(
         height: 72,
         padding: const EdgeInsets.symmetric(horizontal: 16),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: theme.colorScheme.surface,
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.03),
@@ -1766,8 +1861,8 @@ class _UserProfileState extends State<UserProfile> {
         child: Row(
           children: [
             Container(
-              width: 52,
-              height: 52,
+              width: smallPhone ? 40 : 52,
+              height: smallPhone ? 40 : 52,
               padding: const EdgeInsets.all(4),
               decoration: BoxDecoration(
                 gradient: LinearGradient(
@@ -1787,58 +1882,77 @@ class _UserProfileState extends State<UserProfile> {
                   color: Colors.white,
                   child: Image.asset(
                     'lib/assets/peso_app_icon.png',
-                    width: 44,
-                    height: 44,
+                    width: smallPhone ? 32 : 44,
+                    height: smallPhone ? 32 : 44,
                     fit: BoxFit.contain,
                   ),
                 ),
               ),
             ),
-            const SizedBox(width: 10),
+            SizedBox(width: smallPhone ? 6 : 10),
             Expanded(
               child: Text(
                 'JobKonek',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  color: _textDark,
-                  fontSize: 22,
+                  color: navText,
+                  fontSize: smallPhone ? 17 : 22,
                   fontWeight: FontWeight.w900,
                 ),
               ),
             ),
             const SizedBox(width: 6),
-            IconButton(
-              key: const Key('jobseeker-start-tour'),
-              tooltip: 'Guide me through JobKonek',
-              icon: Icon(Icons.tips_and_updates_outlined, color: _primary),
-              onPressed: () =>
-                  unawaited(_tourKey.currentState?.start(replay: true)),
+            Tooltip(
+              message: 'Guide me through JobKonek',
+              child: TextButton.icon(
+                key: const Key('jobseeker-start-tour'),
+                icon: const Icon(Icons.tips_and_updates_outlined, size: 15),
+                label: const Text('Guide me'),
+                onPressed: () =>
+                    unawaited(_tourKey.currentState?.start(replay: true)),
+                style: TextButton.styleFrom(
+                  backgroundColor: _primary,
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size(0, 34),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  visualDensity: VisualDensity.compact,
+                  textStyle: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  shape: const StadiumBorder(),
+                ),
+              ),
             ),
-            IconButton(
-              tooltip: 'PESO application notifications',
-              icon: const Icon(Icons.notifications_outlined),
-              onPressed: () => unawaited(_openNotifications()),
-            ),
+            if (screenWidth >= 340)
+              IconButton(
+                tooltip: 'PESO application notifications',
+                icon: const Icon(Icons.notifications_outlined),
+                onPressed: () => unawaited(_openNotifications()),
+              ),
             PopupMenuButton<int>(
               tooltip: 'Open dashboard navigation',
               icon: Icon(Icons.menu, color: _primary),
               onSelected: (value) async {
-                if (value < 4) {
-                  setState(() => _selectedIndex = value);
-                } else if (value == 4) {
-                  setState(() => _selectedIndex = 4);
-                } else {
+                if (value == 6) {
                   await _logoutAndReturnToLanding();
+                } else if (value == 7) {
+                  await _openNotifications();
+                } else {
+                  setState(() => _selectedIndex = value);
                 }
               },
-              itemBuilder: (context) => const [
+              itemBuilder: (context) => [
+                if (screenWidth < 340)
+                  const PopupMenuItem(value: 7, child: Text('Notifications')),
                 PopupMenuItem(value: 0, child: Text('Job Feed')),
                 PopupMenuItem(value: 1, child: Text('AI Profile')),
+                PopupMenuItem(value: 5, child: Text('Vacancies')),
                 PopupMenuItem(value: 2, child: Text('Outcomes')),
                 PopupMenuItem(value: 3, child: Text('Settings')),
                 PopupMenuItem(value: 4, child: Text('My Account')),
-                PopupMenuItem(value: 5, child: Text('Logout')),
+                PopupMenuItem(value: 6, child: Text('Logout')),
               ],
             ),
           ],
@@ -1847,9 +1961,9 @@ class _UserProfileState extends State<UserProfile> {
     }
     return Container(
       height: 90,
-      padding: EdgeInsets.symmetric(horizontal: screenWidth < 1450 ? 24 : 50),
+      padding: EdgeInsets.symmetric(horizontal: compactDesktop ? 24 : 50),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: theme.colorScheme.surface,
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.03),
@@ -1896,7 +2010,7 @@ class _UserProfileState extends State<UserProfile> {
               Text(
                 'JobKonek',
                 style: TextStyle(
-                  color: _textDark,
+                  color: navText,
                   fontSize: 26,
                   fontWeight: FontWeight.w900,
                   letterSpacing: -0.5,
@@ -1905,9 +2019,11 @@ class _UserProfileState extends State<UserProfile> {
             ],
           ),
           Row(
+            key: const Key('jobseeker-desktop-navigation'),
             children: [
               _buildNavTab('Job Feed', 0),
               _buildNavTab('AI Profile', 1),
+              _buildNavTab('Vacancies', 5),
               _buildNavTab('Outcomes', 2),
               _buildNavTab('Settings', 3),
             ],
@@ -1942,33 +2058,39 @@ class _UserProfileState extends State<UserProfile> {
                   ),
                   child: Row(
                     children: [
-                      Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text(
-                            _userName,
-                            style: TextStyle(
-                              color: _textDark,
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
+                      if (!compactDesktop) ...[
+                        Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              _userName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: navText,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
-                          ),
-                          Text(
-                            (_accountProfile['location'] as String?)
-                                        ?.isNotEmpty ==
-                                    true
-                                ? _accountProfile['location'] as String
-                                : 'My Account',
-                            style: TextStyle(
-                              color: _textLight,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
+                            Text(
+                              (_accountProfile['location'] as String?)
+                                          ?.isNotEmpty ==
+                                      true
+                                  ? _accountProfile['location'] as String
+                                  : 'My Account',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: _textLight,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                      SizedBox(width: compactDesktop ? 8 : 15),
+                          ],
+                        ),
+                        SizedBox(width: compactDesktop ? 8 : 15),
+                      ],
                       Container(
                         padding: const EdgeInsets.all(3),
                         decoration: BoxDecoration(
@@ -2004,60 +2126,118 @@ class _UserProfileState extends State<UserProfile> {
   }
 
   Widget _buildCompactNavigation() {
-    const icons = <IconData>[
-      Icons.work_outline_rounded,
-      Icons.auto_awesome_outlined,
-      Icons.bar_chart_outlined,
-      Icons.tune_outlined,
-      Icons.person_outline_rounded,
+    const destinations = <({int index, String label, IconData icon})>[
+      (index: 0, label: 'Job Feed', icon: Icons.work_outline_rounded),
+      (index: 1, label: 'AI Profile', icon: Icons.auto_awesome_outlined),
+      (index: 5, label: 'Vacancies', icon: Icons.business_center_outlined),
+      (index: 2, label: 'Outcomes', icon: Icons.task_alt_rounded),
+      (index: 3, label: 'Settings', icon: Icons.settings_outlined),
     ];
-    const names = <String>[
-      'Job Feed',
-      'AI Profile',
-      'Outcomes',
-      'Settings',
-      'My Account',
-    ];
+    final animationDuration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 220);
+
+    Widget buildDestination(
+      ({int index, String label, IconData icon}) destination,
+    ) {
+      final active = destination.index == _selectedIndex;
+      return Expanded(
+        child: Semantics(
+          button: true,
+          selected: active,
+          label: destination.label,
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              key:
+                  _tourTabKey(destination.index) ??
+                  ValueKey<String>('jobseeker-mobile-tab-${destination.index}'),
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => setState(() => _selectedIndex = destination.index),
+              child: Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 4),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    AnimatedScale(
+                      duration: animationDuration,
+                      curve: Curves.easeOutCubic,
+                      scale: active ? 1 : 0.96,
+                      child: AnimatedContainer(
+                        duration: animationDuration,
+                        curve: Curves.easeOutCubic,
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: active
+                              ? const Color(0xFF138B4B)
+                              : Colors.transparent,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          destination.icon,
+                          size: 20,
+                          color: active
+                              ? Colors.white
+                              : const Color(0xFFBDCCC3),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    AnimatedDefaultTextStyle(
+                      duration: animationDuration,
+                      curve: Curves.easeOutCubic,
+                      style: TextStyle(
+                        color: active
+                            ? const Color(0xFF59D88A)
+                            : const Color(0xFFBDCCC3),
+                        fontSize: 9,
+                        height: 1.1,
+                        fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                      ),
+                      child: Text(
+                        destination.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return SafeArea(
       top: false,
       child: Container(
-        height: 70,
-        decoration: const BoxDecoration(
-          color: Color(0xFCFFFFFF),
-          border: Border(top: BorderSide(color: Color(0xFFDCE9E1))),
+        key: const Key('jobseeker-mobile-navigation'),
+        height: 78,
+        decoration: BoxDecoration(
+          color: const Color(0xFF071A13),
+          border: Border(
+            top: BorderSide(color: Colors.white.withValues(alpha: 0.09)),
+          ),
         ),
         child: Row(
-          children: List.generate(icons.length, (index) {
-            final active = index == _selectedIndex;
-            return Expanded(
-              child: Center(
-                child: IconButton(
-                  key: _tourTabKey(index),
-                  tooltip: names[index],
-                  isSelected: active,
-                  onPressed: () => setState(() => _selectedIndex = index),
-                  style: IconButton.styleFrom(
-                    minimumSize: const Size(48, 48),
-                    backgroundColor: active
-                        ? const Color(0xFFE1F0E6)
-                        : Colors.transparent,
-                    foregroundColor: active ? _primary : _textLight,
-                  ),
-                  icon: Icon(icons[index], size: 23),
-                ),
-              ),
-            );
-          }),
+          children: [
+            for (final destination in destinations)
+              buildDestination(destination),
+          ],
         ),
       ),
     );
   }
 
   Widget _buildNavTab(String title, int index) {
-    bool isActive = _selectedIndex == index;
+    final theme = Theme.of(context);
+    final compactDesktop = MediaQuery.sizeOf(context).width < 1700;
+    final isActive = _selectedIndex == index;
     return Padding(
       key: _tourTabKey(index),
-      padding: const EdgeInsets.symmetric(horizontal: 5),
+      padding: EdgeInsets.symmetric(horizontal: compactDesktop ? 3 : 5),
       child: InkWell(
         onTap: () => setState(() => _selectedIndex = index),
         borderRadius: BorderRadius.circular(30),
@@ -2066,22 +2246,28 @@ class _UserProfileState extends State<UserProfile> {
               ? Duration.zero
               : PesoTokens.durationNormal,
           padding: EdgeInsets.symmetric(
-            horizontal: MediaQuery.sizeOf(context).width < 1450 ? 8 : 22,
+            horizontal: compactDesktop ? 4 : 22,
             vertical: 12,
           ),
           decoration: BoxDecoration(
-            color: isActive ? const Color(0xFFE8F3ED) : Colors.transparent,
+            color: isActive
+                ? theme.colorScheme.secondaryContainer
+                : Colors.transparent,
             border: Border.all(
-              color: isActive ? const Color(0xFFCEE2D4) : Colors.transparent,
+              color: isActive
+                  ? theme.colorScheme.outlineVariant
+                  : Colors.transparent,
             ),
             borderRadius: BorderRadius.circular(30),
           ),
           child: Text(
             _translate(title),
             style: TextStyle(
-              color: isActive ? _primary : _textLight,
+              color: isActive
+                  ? theme.colorScheme.primary
+                  : theme.colorScheme.onSurfaceVariant,
               fontWeight: isActive ? FontWeight.w800 : FontWeight.w600,
-              fontSize: 15,
+              fontSize: compactDesktop ? 13 : 15,
             ),
           ),
         ),
@@ -2089,11 +2275,104 @@ class _UserProfileState extends State<UserProfile> {
     );
   }
 
+  Widget _buildAccountDashboardTab() => UserAccountTab(
+    profile: _accountProfile,
+    documents: _accountDocuments,
+    onEditNsrp: () => unawaited(_editOfficialNsrp()),
+    onCreateResume: () => unawaited(_openResumeBuilder()),
+    onReplaceResume: () => _replacePdf('resume_upload'),
+    onReviewAi: () => unawaited(_openAiProfileDetails()),
+    photoBytes: _profilePhotoBytes,
+    onUploadPhoto: _uploadProfilePhoto,
+    onChooseAvatar: _setAvatarStyle,
+    onSave: _saveAccountProfile,
+    primary: _primary,
+    textDark: _textDark,
+    textLight: _textLight,
+  );
+
+  Widget _buildAiProfileDetailsTab() => UserAiProfileTab(
+    nameController: _nameController,
+    titleController: _titleController,
+    bioController: _bioController,
+    userSkills: _userSkills,
+    aiProfileData: _aiProfileData,
+    aiExtractionUnavailable: _aiUnavailable,
+    sourcesSaved: widget.onboardingSourcesSaved,
+    retryingAi: _retryingAi,
+    onRetryAi: _retryAiExtraction,
+    onSavePersonalDetails: _savePersonalEdits,
+    onEditQualifications: () => _editQualifications(<String, dynamic>{}),
+    resumeData: _resumeData,
+    pesoFormData: _pesoFormData,
+    artifacts: _profileArtifacts,
+    onReplacePdf: _replacePdf,
+    onSaveNsrp: _saveNsrpForm,
+    onRebuildNsrp: _editOfficialNsrp,
+    translate: _translate,
+    primary: _primary,
+    textDark: _textDark,
+    textLight: _textLight,
+  );
+
+  Future<void> _contactPeso(Map<String, dynamic>? application) async {
+    final jobTitle = application?['jobTitle']?.toString().trim() ?? '';
+    final applicationId = application?['id']?.toString().trim() ?? '';
+    final training = application?['training']?.toString().trim() ?? '';
+    final isTrainingInquiry = training.isNotEmpty;
+    final body = <String>[
+      isTrainingInquiry
+          ? 'I have a question about a recommended PESO/TESDA training course.'
+          : 'I need help with my PESO JobKonek application.',
+      if (jobTitle.isNotEmpty)
+        '${isTrainingInquiry ? 'Career option' : 'Job'}: $jobTitle',
+      if (training.isNotEmpty) 'Recommended training: $training',
+      if (applicationId.isNotEmpty) 'Application reference: $applicationId',
+    ].join('\n');
+    final email = Uri(
+      scheme: 'mailto',
+      path: 'peso.rod@gmail.com',
+      queryParameters: <String, String>{
+        'subject': isTrainingInquiry
+            ? 'PESO JobKonek training inquiry'
+            : jobTitle.isEmpty
+            ? 'PESO JobKonek concern'
+            : 'PESO JobKonek application follow-up',
+        'body': body,
+      },
+    );
+    try {
+      if (await launchUrl(email, mode: LaunchMode.externalApplication)) return;
+    } catch (error) {
+      debugPrint('[OUTCOMES] Could not open PESO contact email: $error');
+    }
+    if (!mounted) return;
+    AppToast.warning(
+      context,
+      'Could not open your email app. Contact PESO Montalban at peso.rod@gmail.com.',
+    );
+  }
+
+  Future<void> _openAiProfileDetails() => Navigator.of(context).push<void>(
+    MaterialPageRoute<void>(
+      builder: (_) => Scaffold(
+        appBar: AppBar(title: const Text('AI Profile & saved sources')),
+        body: _buildAiProfileDetailsTab(),
+      ),
+    ),
+  );
+
   Widget _buildCurrentView() {
     switch (_selectedIndex) {
       case 0:
         return UserJobFeedTab(
           userName: _userName,
+          profilePhotoBytes: _profilePhotoBytes,
+          avatarStyle: _accountProfile['avatarStyle']?.toString() ?? 'person',
+          events: _pesoEvents,
+          eventsLoading: _eventsLoading,
+          eventsLoadError: _eventsLoadError,
+          onRetryEvents: () => unawaited(_loadPublicEvents()),
           availableJobs: _filteredAvailableJobs(),
           jobsLoading: _jobsLoading,
           jobLoadError: _jobLoadError,
@@ -2158,26 +2437,12 @@ class _UserProfileState extends State<UserProfile> {
             });
           },
           selectedJob: _selectedJob,
-          detailsAnchor: _jobDetailsAnchor,
           onSelectJob: (job) {
             setState(() {
               _selectedJob = job;
               _hasManuallySelectedJob = true;
             });
             unawaited(_translateSelectedJob());
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (!mounted) return;
-              final target = _jobDetailsAnchor.currentContext;
-              if (target == null) return;
-              Scrollable.ensureVisible(
-                target,
-                alignment: 0.05,
-                duration: MediaQuery.disableAnimationsOf(context)
-                    ? Duration.zero
-                    : const Duration(milliseconds: 380),
-                curve: Curves.easeOutCubic,
-              );
-            });
           },
           onEvaluateJob: _evaluateJobQualification,
           translate: _translate,
@@ -2186,29 +2451,7 @@ class _UserProfileState extends State<UserProfile> {
           textLight: _textLight,
         );
       case 1:
-        return UserAiProfileTab(
-          nameController: _nameController,
-          titleController: _titleController,
-          bioController: _bioController,
-          userSkills: _userSkills,
-          aiProfileData: _aiProfileData,
-          aiExtractionUnavailable: _aiUnavailable,
-          sourcesSaved: widget.onboardingSourcesSaved,
-          retryingAi: _retryingAi,
-          onRetryAi: _retryAiExtraction,
-          onSavePersonalDetails: _savePersonalEdits,
-          onEditQualifications: () => _editQualifications(<String, dynamic>{}),
-          resumeData: _resumeData,
-          pesoFormData: _pesoFormData,
-          artifacts: _profileArtifacts,
-          onReplacePdf: _replacePdf,
-          onSaveNsrp: _saveNsrpForm,
-          onRebuildNsrp: _editOfficialNsrp,
-          translate: _translate,
-          primary: _primary,
-          textDark: _textDark,
-          textLight: _textLight,
-        );
+        return _buildAccountDashboardTab();
       case 2:
         return UserOutcomesTab(
           assessmentOutcomes: _assessmentOutcomes,
@@ -2221,6 +2464,7 @@ class _UserProfileState extends State<UserProfile> {
           onEditQualifications: _editQualifications,
           onEditPersonalInfo: () => setState(() => _selectedIndex = 4),
           onRecheckReadiness: _recheckSavedReadiness,
+          onContactPeso: (application) => unawaited(_contactPeso(application)),
           submittingReportId: _submittingReportId,
           translate: _translate,
           primary: _primary,
@@ -2248,26 +2492,51 @@ class _UserProfileState extends State<UserProfile> {
             setState(() => _appNotifications = val);
             _persistPreferences();
           },
+          darkMode: PesoTheme.themeMode.value == ThemeMode.dark,
+          onDarkModeChanged: (darkMode) {
+            PesoTheme.setMode(darkMode ? ThemeMode.dark : ThemeMode.light);
+            _persistPreferences();
+          },
+          shareNsrpProfile: _shareNsrpProfile,
+          onShareNsrpProfileChanged: (enabled) {
+            setState(() => _shareNsrpProfile = enabled);
+            _persistPreferences();
+          },
+          onChangePassword: (currentPassword, newPassword) =>
+              AuthService.changePassword(
+                currentPassword: currentPassword,
+                newPassword: newPassword,
+              ),
+          onRestartResumeFlow: () => unawaited(_restartResumeNsrpFlow()),
+          onContactSupport: () => unawaited(_contactPeso(null)),
+          onLogout: () => unawaited(_logoutAndReturnToLanding()),
           translate: _translate,
           primary: _primary,
           textDark: _textDark,
           textLight: _textLight,
         );
       case 4:
-        return UserAccountTab(
-          profile: _accountProfile,
-          documents: _accountDocuments,
-          onEditNsrp: () => unawaited(_editOfficialNsrp()),
-          onCreateResume: () => unawaited(_openResumeBuilder()),
-          onReplaceResume: () => _replacePdf('resume_upload'),
-          onReviewAi: () => setState(() => _selectedIndex = 1),
-          photoBytes: _profilePhotoBytes,
-          onUploadPhoto: _uploadProfilePhoto,
-          onChooseAvatar: _setAvatarStyle,
-          onSave: _saveAccountProfile,
-          primary: _primary,
-          textDark: _textDark,
-          textLight: _textLight,
+        return _buildAccountDashboardTab();
+      case 5:
+        return UserVacanciesTab(
+          jobs: _availableJobs
+              .where(PesoJobCategories.isVisible)
+              .toList(growable: false),
+          jobsLoading: _jobsLoading,
+          jobLoadError: _jobLoadError,
+          onRetryJobs: () => unawaited(_loadJobPostings()),
+          onOpenJob: (job) {
+            _jobSearchController.clear();
+            setState(() {
+              _jobSearchQuery = '';
+              _selectedJobCategory = PesoJobCategories.all;
+              _selectedJobCompany = '';
+              _selectedJob = job;
+              _hasManuallySelectedJob = true;
+              _selectedIndex = 0;
+            });
+            unawaited(_translateSelectedJob());
+          },
         );
       default:
         return const Center(child: Text('View not found'));

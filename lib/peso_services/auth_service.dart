@@ -92,8 +92,9 @@ class AuthService {
   }
 
   static Future<void> sendPasswordReset(String email) async {
-    if (email.trim().isEmpty)
+    if (email.trim().isEmpty) {
       throw ArgumentError('Enter your email address first.');
+    }
     await _auth.sendPasswordResetEmail(email: email.trim());
   }
 
@@ -138,7 +139,7 @@ class AuthService {
     String? barangay,
     String? address,
   }) async {
-    final requestedName = ((firstName ?? '') + ' ' + (lastName ?? '')).trim();
+    final requestedName = ('${firstName ?? ''} ${lastName ?? ''}').trim();
     final resolvedName = _nonEmpty(
       requestedName,
       user.displayName,
@@ -159,9 +160,9 @@ class AuthService {
           'lastName': resolvedLastName,
           'displayName': resolvedName,
           'phoneNumber': user.phoneNumber ?? phoneNumber ?? '',
-          if (municipality != null) 'municipality': municipality,
-          if (barangay != null) 'barangay': barangay,
-          if (address != null) 'address': address,
+          'municipality': ?municipality,
+          'barangay': ?barangay,
+          'address': ?address,
         },
       );
       final profile = response['profile'];
@@ -187,9 +188,7 @@ class AuthService {
       // Firebase has already created/authenticated the identity. An unavailable
       // profile API should not report a false sign-in/registration failure.
       debugPrint(
-        '[AUTH] MongoDB profile bootstrap unavailable (' +
-            error.runtimeType.toString() +
-            '); deferring profile synchronization.',
+        '[AUTH] MongoDB profile bootstrap unavailable (${error.runtimeType}); deferring profile synchronization.',
       );
       return <String, dynamic>{
         'uid': user.uid,
@@ -260,9 +259,7 @@ class AuthService {
       // Keep the user on the sign-in screen until the trusted role lookup
       // succeeds. This grants no admin privileges without backend proof.
       debugPrint(
-        '[AUTH] Trusted profile-role lookup failed (' +
-            error.runtimeType.toString() +
-            '). Sign-in navigation was not changed.',
+        '[AUTH] Trusted profile-role lookup failed (${error.runtimeType}). Sign-in navigation was not changed.',
       );
       rethrow;
     }
@@ -279,7 +276,7 @@ class AuthService {
     if (firstName.isEmpty || lastName.isEmpty) {
       throw ArgumentError('First name and last name are required.');
     }
-    final displayName = (firstName + ' ' + lastName).trim();
+    final displayName = ('$firstName $lastName').trim();
     final allowed = <String, dynamic>{
       'firstName': firstName,
       'lastName': lastName,
@@ -325,9 +322,9 @@ class AuthService {
     final uid = await PesoAuthSession.currentUid();
     if (uid == null) throw StateError('You must be signed in to save your forms.');
     await OnboardingDraftSync.live.save(uid: uid, data: <String, dynamic>{
-      if (resumeData != null) 'resumeData': resumeData,
-      if (pesoFormData != null) 'pesoFormData': pesoFormData,
-      if (onboardingText != null) 'onboardingText': onboardingText,
+      'resumeData': ?resumeData,
+      'pesoFormData': ?pesoFormData,
+      'onboardingText': ?onboardingText,
     });
   }
 

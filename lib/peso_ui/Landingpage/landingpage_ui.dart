@@ -795,7 +795,7 @@ class _LandingPageState extends State<LandingPage> {
             child: Text(
               'PESO MONTALBAN JOB BOARD',
               style: PesoTokens.labelSmall.copyWith(
-                color: PesoTokens.brandGreenDark,
+                color: context.pesoAccent,
                 letterSpacing: 1.1,
                 fontWeight: FontWeight.w800,
               ),
@@ -912,7 +912,7 @@ class _LandingPageState extends State<LandingPage> {
                 ),
                 labelStyle: PesoTokens.labelMedium.copyWith(
                   color: selected
-                      ? PesoTokens.brandGreenDark
+                      ? context.pesoAccent
                       : context.pesoTextSecondary,
                   fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                 ),
@@ -2101,7 +2101,7 @@ class _LandingPageState extends State<LandingPage> {
         Text(
           'OUR STORY',
           style: PesoTokens.labelMedium.copyWith(
-            color: PesoTokens.brandGreen,
+            color: context.pesoAccent,
             letterSpacing: 1.2,
             fontWeight: FontWeight.w800,
           ),
@@ -2234,6 +2234,18 @@ class _LandingPageState extends State<LandingPage> {
     return JobKonekTutorial(
       headingKey: _tourHowItWorks,
       onExploreJobs: _openJobSearch,
+      onCreateAccount: () => Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => const AuthPage(initialIsLogin: false),
+        ),
+      ),
+      onSignIn: () => Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => const AuthPage(initialIsLogin: true),
+        ),
+      ),
     );
   }
 
@@ -3041,7 +3053,7 @@ class _LandingPageState extends State<LandingPage> {
         Text(
           'About JobKonek',
           style: PesoTokens.labelLarge.copyWith(
-            color: PesoTokens.brandGreen,
+            color: context.pesoAccent,
             letterSpacing: 2,
           ),
         ),
@@ -3049,6 +3061,7 @@ class _LandingPageState extends State<LandingPage> {
         Text(
           'Connecting Montalban jobseekers with opportunity.',
           style: PesoTokens.displayMedium.copyWith(
+            color: context.pesoTextPrimary,
             fontSize: isMobile ? 30 : 40,
             height: 1.15,
           ),
@@ -3110,7 +3123,7 @@ class _LandingPageState extends State<LandingPage> {
   }
 
   Widget _buildWhyChooseUs() {
-    const features = [
+    final features = [
       (
         badge: '01 • SMART MATCH',
         title: 'AI Skill Matching Engine',
@@ -3118,7 +3131,7 @@ class _LandingPageState extends State<LandingPage> {
         footer: 'Instant skill-to-job scoring',
         icon: Icons.settings_rounded,
         footerIcon: Icons.bolt_rounded,
-        accentColor: PesoTokens.brandGreen,
+        accentColor: context.pesoAccent,
       ),
       (
         badge: '02 • UPSKILLING',
@@ -3159,7 +3172,7 @@ class _LandingPageState extends State<LandingPage> {
             child: Text(
               'WHY JOBKONEK',
               style: PesoTokens.labelSmall.copyWith(
-                color: PesoTokens.brandGreen,
+                color: context.pesoAccent,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 0.8,
               ),
@@ -4029,7 +4042,7 @@ class _LandingJobCard extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: PesoTokens.labelSmall.copyWith(
-                            color: PesoTokens.brandGreenDark,
+                            color: context.pesoAccent,
                           ),
                         ),
                       ),
@@ -4262,6 +4275,9 @@ class _HistoryMilestone extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.only(bottom: PesoTokens.spacingLG),
               child: _ScrollGlow(
+                frameKey: ValueKey<String>(
+                  'history-glow-frame-${milestone.year}',
+                ),
                 scrollController: scrollController,
                 borderRadius: PesoTokens.radiusCard,
                 child: Container(
@@ -4339,11 +4355,13 @@ class _ScrollGlow extends StatefulWidget {
   const _ScrollGlow({
     required this.scrollController,
     required this.child,
+    this.frameKey,
     this.borderRadius = 24,
   });
 
   final ScrollController scrollController;
   final Widget child;
+  final Key? frameKey;
   final double borderRadius;
 
   @override
@@ -4410,7 +4428,6 @@ class _ScrollGlowState extends State<_ScrollGlow>
   @override
   Widget build(BuildContext context) {
     if (MediaQuery.disableAnimationsOf(context)) return widget.child;
-    final glowColor = context.pesoAccent;
     return AnimatedBuilder(
       animation: _repaint,
       builder: (context, child) {
@@ -4419,7 +4436,18 @@ class _ScrollGlowState extends State<_ScrollGlow>
           0.0,
           1.0,
         );
+        final glowColor = Color.lerp(
+          context.pesoAccent,
+          const Color(0xFFFFCF47),
+          _centered.value,
+        )!;
+        final borderColor = Color.lerp(
+          context.pesoBorder,
+          glowColor,
+          0.18 + 0.52 * strength,
+        )!;
         return Container(
+          key: widget.frameKey,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(widget.borderRadius),
             boxShadow: strength <= 0.001
@@ -4433,6 +4461,10 @@ class _ScrollGlowState extends State<_ScrollGlow>
                       spreadRadius: 0.5 + 4 * strength,
                     ),
                   ],
+          ),
+          foregroundDecoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(widget.borderRadius),
+            border: Border.all(color: borderColor, width: 1 + 0.5 * strength),
           ),
           child: child,
         );

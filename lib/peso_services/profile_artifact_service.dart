@@ -76,10 +76,8 @@ class ProfileArtifactService {
         }
       }
       if (lastError != null) {
-        warnings.add('Could not save ' + artifact.fileName + ': ' +
-            _friendlyApiError(lastError));
-        debugPrint('[ARTIFACT] Upload pending retry (' +
-            lastError.runtimeType.toString() + ').');
+        warnings.add('Could not save ${artifact.fileName}: ${_friendlyApiError(lastError)}');
+        debugPrint('[ARTIFACT] Upload pending retry (${lastError.runtimeType}).');
       }
     }
 
@@ -116,8 +114,9 @@ class ProfileArtifactService {
       final launched = popup != null
           ? await popup.navigate(uri)
           : await DocumentPopupFallback().navigate(uri);
-      if (!launched)
+      if (!launched) {
         throw StateError('Your browser could not open the document.');
+      }
     } catch (_) {
       popup?.close();
       rethrow;
@@ -149,14 +148,18 @@ class ProfileArtifactService {
 
   static String _friendlyApiError(Object error) {
     if (error is PesoApiException) {
-      if (error.statusCode == 401)
+      if (error.statusCode == 401) {
         return 'Your sign-in session expired. Sign in again.';
-      if (error.code == 'unsupported_file_type')
+      }
+      if (error.code == 'unsupported_file_type') {
         return 'That document type is not supported.';
-      if (error.statusCode == 503)
+      }
+      if (error.statusCode == 503) {
         return 'The document service is not configured yet.';
-      if (error.statusCode == 0)
+      }
+      if (error.statusCode == 0) {
         return 'The PESO data API is unavailable. Check your connection and try again.';
+      }
       return error.message;
     }
     return 'The document could not be saved. Check your connection and try again.';

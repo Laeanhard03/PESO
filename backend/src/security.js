@@ -52,6 +52,12 @@ export function sanitizePreferences(input = {}) {
   if (typeof input.appNotifications === 'boolean') {
     out.appNotifications = input.appNotifications;
   }
+  if (typeof input.darkMode === 'boolean') {
+    out.darkMode = input.darkMode;
+  }
+  if (typeof input.shareNsrpProfile === 'boolean') {
+    out.shareNsrpProfile = input.shareNsrpProfile;
+  }
   return out;
 }
 

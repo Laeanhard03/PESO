@@ -47,7 +47,7 @@ test('rejects missing labels, malformed lists and item counts above the limit', 
 });
 
 test('empty lists intentionally restore the bundled public content', () => {
-  assert.deepEqual(sanitizeLandingSiteContent({ gallery: [], partners: [] }), { gallery: [], partners: [], galleryConfigured: false, partnersConfigured: false });
+  assert.deepEqual(sanitizeLandingSiteContent({ gallery: [], partners: [] }), { gallery: [], partners: [], events: [], galleryConfigured: false, partnersConfigured: false });
 });
 
 test('bundled gallery photo links are accepted and deleting all can remain empty', () => {
@@ -74,4 +74,42 @@ test('bundled employer logos support individual edits and deletion without resto
       gallery: [], partners: [{ name: 'Invalid', logoUrl: bad }],
     }), /HTTPS/);
   }
+});
+
+test('accepts and sanitizes PESO events with valid calendar dates', () => {
+  const result = sanitizeLandingSiteContent({
+    gallery: [],
+    partners: [],
+    events: [{
+      id: 'job-fair-2026',
+      title: 'Community Job Fair',
+      date: '2026-12-04',
+      time: '8:00 AM - 5:00 PM',
+      venue: 'Municipal Covered Court',
+      description: 'Bring an updated resume.',
+      ignored: 'drop me',
+    }],
+  });
+  assert.deepEqual(result.events[0], {
+    id: 'job-fair-2026',
+    title: 'Community Job Fair',
+    date: '2026-12-04',
+    time: '8:00 AM - 5:00 PM',
+    venue: 'Municipal Covered Court',
+    description: 'Bring an updated resume.',
+  });
+});
+
+test('rejects events without a title, valid date, or within the allowed count', () => {
+  assert.throws(() => sanitizeLandingSiteContent({
+    gallery: [], partners: [], events: [{ title: 'Job Fair', date: '2026-02-30' }],
+  }), /valid YYYY-MM-DD date/);
+  assert.throws(() => sanitizeLandingSiteContent({
+    gallery: [], partners: [], events: [{ title: '', date: '2026-02-28' }],
+  }), /needs a title/);
+  assert.throws(() => sanitizeLandingSiteContent({
+    gallery: [], partners: [], events: Array.from({ length: 201 }, (_, index) => ({
+      title: `Event ${index}`, date: '2026-02-28',
+    })),
+  }), /at most 200/);
 });

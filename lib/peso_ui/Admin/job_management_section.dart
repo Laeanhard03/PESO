@@ -91,8 +91,9 @@ class _JobManagementSectionState extends State<JobManagementSection> {
     try {
       final response = await PesoApiClient.adminListJobs(limit: 100);
       final rows = response['jobs'];
-      if (rows is! List)
+      if (rows is! List) {
         throw const FormatException('Invalid saved jobs response');
+      }
       if (!mounted) return;
       setState(() {
         _jobs = rows
@@ -123,8 +124,9 @@ class _JobManagementSectionState extends State<JobManagementSection> {
         pageToken: token,
       );
       final rows = response['jobs'];
-      if (rows is! List)
+      if (rows is! List) {
         throw const FormatException('Invalid saved jobs response');
+      }
       if (!mounted) return;
       final known = _jobs.map((item) => item['id']?.toString()).toSet();
       setState(() {
@@ -237,7 +239,7 @@ class _JobManagementSectionState extends State<JobManagementSection> {
       builder: (dialog) => AlertDialog(
         title: const Text('Remove this job from listings?'),
         content: Text(
-          'Remove "' + (job['title']?.toString() ?? 'Untitled job') + '" from all active listings? Saved applications and history remain for audit.',
+          'Remove "${job['title']?.toString() ?? 'Untitled job'}" from all active listings? Saved applications and history remain for audit.',
         ),
         actions: [
           TextButton(
@@ -260,11 +262,12 @@ class _JobManagementSectionState extends State<JobManagementSection> {
         if (mounted) _notice('Job removed from the saved database.');
       }
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         _notice(
           error is PesoApiException ? error.message : 'Could not delete the job. The backend deletion API may not be ready.',
           isError: true,
         );
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -321,11 +324,12 @@ class _JobManagementSectionState extends State<JobManagementSection> {
         if (mounted) _notice('All stored jobs removed from active listings.');
       }
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         _notice(
           error is PesoApiException ? error.message : 'Could not delete jobs. The backend deletion API may not be ready.',
           isError: true,
         );
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -729,8 +733,9 @@ class _JobManagementSectionState extends State<JobManagementSection> {
                                   );
                                   if (count == null ||
                                       count < 1 ||
-                                      count > 100000)
+                                      count > 100000) {
                                     return 'Enter a positive whole number';
+                                  }
                                   return null;
                                 },
                               ),
@@ -888,7 +893,7 @@ class _JobManagementSectionState extends State<JobManagementSection> {
                                   setState(() => _visibleJobs += 24),
                               icon: const Icon(Icons.expand_more),
                               label: Text(
-                                'Show more saved jobs (${_visibleJobs}/${_jobs.length})',
+                                'Show more saved jobs ($_visibleJobs/${_jobs.length})',
                               ),
                             ),
                           ),

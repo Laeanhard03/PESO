@@ -45,9 +45,18 @@ test('preferences are allowlisted', () => {
     sanitizePreferences({
       language: 'Tagalog',
       emailNotifications: false,
+      appNotifications: true,
+      darkMode: true,
+      shareNsrpProfile: false,
       role: 'admin',
     }),
-    { language: 'Tagalog', emailNotifications: false },
+    {
+      language: 'Tagalog',
+      emailNotifications: false,
+      appNotifications: true,
+      darkMode: true,
+      shareNsrpProfile: false,
+    },
   );
 });
 

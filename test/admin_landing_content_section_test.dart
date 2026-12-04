@@ -5,6 +5,7 @@ import 'package:peso_prototype/peso_ui/Admin/admin_landing_content_section.dart'
 Future<void> pumpEditor(
   WidgetTester tester, {
   Future<Map<String, dynamic>> Function(Map<String, dynamic>)? save,
+  List<Map<String, dynamic>> events = const [],
   Size size = const Size(900, 1000),
 }) async {
   tester.view.physicalSize = size;
@@ -18,6 +19,7 @@ Future<void> pumpEditor(
           loadContent: () async => {
             'gallery': <dynamic>[],
             'partners': <dynamic>[],
+            'events': events,
           },
           saveContent: save,
         ),
@@ -171,6 +173,89 @@ void main() {
     await showAndTap(tester, const Key('landing-partner-tab'));
     await showAndTap(tester, const Key('landing-partner-select-0'));
     expect(find.byKey(const Key('landing-partner-image-url')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Admin can create and publish a dated PESO event', (
+    tester,
+  ) async {
+    Map<String, dynamic>? saved;
+    await pumpEditor(
+      tester,
+      save: (value) async {
+        saved = Map<String, dynamic>.from(value);
+        return {...value};
+      },
+    );
+    await showAndTap(tester, const Key('landing-event-tab'));
+    await showAndTap(tester, const Key('landing-event-add'));
+    await showAndTap(tester, const Key('landing-event-date-picker-0'));
+    final datePicker = find.byType(DatePickerDialog);
+    await tester.tap(
+      find.descendant(of: datePicker, matching: find.text('15')).last,
+    );
+    await tester.tap(
+      find.descendant(of: datePicker, matching: find.text('OK')),
+    );
+    await tester.pumpAndSettle();
+
+    Future<void> enterEventField(String key, String value) async {
+      final field = find.byKey(Key(key));
+      await tester.ensureVisible(field);
+      await tester.enterText(field, value);
+      await tester.pumpAndSettle();
+    }
+
+    await enterEventField('landing-event-title-0', 'Community Job Fair');
+    await enterEventField('landing-event-time-0', '8:00 AM - 5:00 PM');
+    await enterEventField('landing-event-venue-0', 'Municipal Covered Court');
+    await enterEventField(
+      'landing-event-description-0',
+      'Bring an updated resume.',
+    );
+    await showAndTap(tester, const Key('landing-content-save'));
+
+    expect(saved, isNotNull);
+    final events = (saved!['events'] as List).cast<Map<String, dynamic>>();
+    expect(events, hasLength(1));
+    expect(events.single['title'], 'Community Job Fair');
+    expect(events.single['date'], matches(RegExp(r'^\d{4}-\d{2}-15$')));
+    expect(events.single['time'], '8:00 AM - 5:00 PM');
+    expect(events.single['venue'], 'Municipal Covered Court');
+    expect(events.single['description'], 'Bring an updated resume.');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Restoring bundled photos preserves published events', (
+    tester,
+  ) async {
+    Map<String, dynamic>? saved;
+    await pumpEditor(
+      tester,
+      events: [
+        {
+          'id': 'job-fair',
+          'title': 'Community Job Fair',
+          'date': '2026-12-04',
+          'time': '8:00 AM - 5:00 PM',
+          'venue': 'Municipal Covered Court',
+          'description': '',
+        },
+      ],
+      save: (value) async {
+        saved = Map<String, dynamic>.from(value);
+        return {...value};
+      },
+    );
+
+    await showAndTap(tester, const Key('landing-content-reset'));
+    await tester.tap(find.text('Restore defaults'));
+    await tester.pumpAndSettle();
+
+    expect(saved, isNotNull);
+    expect((saved!['events'] as List).single['title'], 'Community Job Fair');
+    expect((saved!['gallery'] as List), isEmpty);
+    expect((saved!['partners'] as List), isEmpty);
     expect(tester.takeException(), isNull);
   });
 }

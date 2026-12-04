@@ -111,7 +111,7 @@ class _ResumeBuilderWizardState extends State<ResumeBuilderWizard> {
     } else {
       final message = <String, dynamic>{'source': 'peso-flutter', ...payload};
       _controller.runJavaScript(
-        'window.postMessage(' + jsonEncode(jsonEncode(message)) + ', "*");',
+        'window.postMessage(${jsonEncode(jsonEncode(message))}, "*");',
       );
     }
   }
@@ -148,7 +148,9 @@ class _ResumeBuilderWizardState extends State<ResumeBuilderWizard> {
     if (uid.isEmpty) return;
     final local = await ApplicantDraftService.read(uid, 'resume');
     if (!mounted || _builderFinished || local == null || local.isEmpty ||
-        local['draftUpdatedAt'] == _lastSyncedDraftAt) return;
+        local['draftUpdatedAt'] == _lastSyncedDraftAt) {
+      return;
+    }
     _queueDraft(local);
   }
 

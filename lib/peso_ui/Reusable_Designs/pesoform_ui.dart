@@ -111,7 +111,7 @@ class _PesoRegistrationWizardState extends State<PesoRegistrationWizard> {
       postReactWorkspaceMessage(payload);
     } else {
       _controller.runJavaScript(
-        'window.postMessage(' + jsonEncode(jsonEncode(message)) + ', "*");',
+        'window.postMessage(${jsonEncode(jsonEncode(message))}, "*");',
       );
     }
   }
@@ -148,7 +148,9 @@ class _PesoRegistrationWizardState extends State<PesoRegistrationWizard> {
     if (uid.isEmpty) return;
     final local = await ApplicantDraftService.read(uid, 'nsrp');
     if (!mounted || _formFinished || local == null || local.isEmpty ||
-        local['draftUpdatedAt'] == _lastSyncedDraftAt) return;
+        local['draftUpdatedAt'] == _lastSyncedDraftAt) {
+      return;
+    }
     _queueDraft(local);
   }
 
