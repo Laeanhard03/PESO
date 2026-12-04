@@ -86,6 +86,8 @@ The original post and poster transcription are shown as source evidence in the r
 
 Automatic Page sync remains on-demand and requires an authorized server-side Meta Page ID/token. This implementation does not process videos/Reels, run background scraping or treat OCR as independent verification. See docs/FACEBOOK_JOB_INGESTION.md for storage, Meta access and setup details.
 
+Production deployment verified on 2026-12-05: the Facebook poster/OCR feature is live on both https://peso-jobkonek.vercel.app/ and the Render failover https://peso-jobkonek-failover-jlf-2026-tlgb.onrender.com/. Both cache-busted Flutter bundles contain the Facebook Job Intake, poster-upload and OCR-evidence UI. Both hosts return HTTP 200 for API health, public jobs and /nsrp/; Render /healthz is HTTP 200. The new Facebook Admin status endpoint returns HTTP 401 without authentication as intended.
+
 ## Application data and AI backend
 
 The primary desktop/local development path is the authenticated Node API in
