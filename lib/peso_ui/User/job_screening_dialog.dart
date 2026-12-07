@@ -21,7 +21,10 @@ class ScreeningQuestion {
 List<ScreeningQuestion> buildJobScreeningQuestions(Map<String, dynamic> job) {
   final title = (job['title'] ?? '').toString().toLowerCase();
   final reqs = job['reqs'] is List
-      ? (job['reqs'] as List).map((item) => item.toString()).join(' ').toLowerCase()
+      ? (job['reqs'] as List)
+            .map((item) => item.toString())
+            .join(' ')
+            .toLowerCase()
       : '';
   final description = (job['description'] ?? '').toString().toLowerCase();
   final hay = '$title $reqs $description';
@@ -29,76 +32,97 @@ List<ScreeningQuestion> buildJobScreeningQuestions(Map<String, dynamic> job) {
 
   final questions = <ScreeningQuestion>[];
 
-  questions.add(const ScreeningQuestion(
-    id: 'experience',
-    prompt: 'How many years of related work experience do you have?',
-    options: <String>[
-      'No experience yet',
-      'Less than 1 year',
-      '1-2 years',
-      '3-5 years',
-      'More than 5 years',
-    ],
-  ));
-  questions.add(ScreeningQuestion(
-    id: 'availability',
-    prompt: 'When can you start if hired?',
-    options: const <String>[
-      'Within a few days',
-      'Next week',
-      'Within a month',
-      'Not sure yet',
-    ],
-  ));
-  questions.add(ScreeningQuestion(
-    id: 'willingToWork',
-    prompt: 'Are you willing to report to $location for this job?',
-    options: const <String>[
-      'Yes',
-      'No, but I can relocate',
-      'No',
-    ],
-  ));
-  questions.add(const ScreeningQuestion(
-    id: 'interviewWilling',
-    prompt: 'Are you willing to attend the PESO/employer interview and submit the required documents?',
-    options: <String>['Yes', 'No'],
-  ));
+  questions.add(
+    const ScreeningQuestion(
+      id: 'experience',
+      prompt: 'How many years of related work experience do you have?',
+      options: <String>[
+        'No experience yet',
+        'Less than 1 year',
+        '1-2 years',
+        '3-5 years',
+        'More than 5 years',
+      ],
+    ),
+  );
+  questions.add(
+    ScreeningQuestion(
+      id: 'availability',
+      prompt: 'When can you start if hired?',
+      options: const <String>[
+        'Within a few days',
+        'Next week',
+        'Within a month',
+        'Not sure yet',
+      ],
+    ),
+  );
+  questions.add(
+    ScreeningQuestion(
+      id: 'willingToWork',
+      prompt: 'Are you willing to report to $location for this job?',
+      options: const <String>['Yes', 'No, but I can relocate', 'No'],
+    ),
+  );
+  questions.add(
+    const ScreeningQuestion(
+      id: 'interviewWilling',
+      prompt: 'Are you willing to attend the PESO/employer interview and submit the required documents?',
+      options: <String>['Yes', 'No'],
+    ),
+  );
 
-  if (RegExp(r'driver|driving|delivery|truck|motor|license|chauffeur').hasMatch(hay)) {
-    questions.add(const ScreeningQuestion(
-      id: 'driverLicense',
-      prompt: 'Do you have a valid driver\'s license?',
-      options: <String>['Professional', 'Non-professional', 'Student permit', 'None'],
-    ));
+  if (RegExp(r'driver|driving|delivery|truck|motor|license|chauffeur')
+      .hasMatch(hay)) {
+    questions.add(
+      const ScreeningQuestion(
+        id: 'driverLicense',
+        prompt: 'Do you have a valid driver\'s license?',
+        options: <String>[
+          'Professional',
+          'Non-professional',
+          'Student permit',
+          'None',
+        ],
+      ),
+    );
   }
   if (RegExp(r'nc ii|ncii|tesda|certificate|certified|nc iii').hasMatch(hay)) {
-    questions.add(const ScreeningQuestion(
-      id: 'certificate',
-      prompt: 'Do you hold the required TESDA / NC certificate?',
-      options: <String>['Yes', 'No', 'In progress'],
-    ));
+    questions.add(
+      const ScreeningQuestion(
+        id: 'certificate',
+        prompt: 'Do you hold the required TESDA / NC certificate?',
+        options: <String>['Yes', 'No', 'In progress'],
+      ),
+    );
   }
-  if (RegExp(r'college|graduate|bachelor|high school|senior high|vocational|degree').hasMatch(hay)) {
-    questions.add(const ScreeningQuestion(
-      id: 'education',
-      prompt: 'What is your highest educational attainment?',
-      options: <String>[
-        'Elementary',
-        'High school',
-        'Senior high',
-        'Vocational / TESDA',
-        'College graduate',
-        'Post-graduate',
-      ],
-    ));
+  if (RegExp(
+    r'college|graduate|bachelor|high school|senior high|vocational|degree',
+  ).hasMatch(hay)) {
+    questions.add(
+      const ScreeningQuestion(
+        id: 'education',
+        prompt: 'What is your highest educational attainment?',
+        options: <String>[
+          'Elementary',
+          'High school',
+          'Senior high',
+          'Vocational / TESDA',
+          'College graduate',
+          'Post-graduate',
+        ],
+      ),
+    );
   }
-  if (RegExp(r'computer|encoder|clerk|office|admin|data entry|encoding').hasMatch(hay)) {
-    questions.add(const ScreeningQuestion(
-      id: 'computerSkills',
-      prompt: 'Can you use a computer and common office tools (Word, Excel)?',
-      options: <String>['Yes, proficient', 'Basic only', 'No'],
-    ));
+  if (RegExp(r'computer|encoder|clerk|office|admin|data entry|encoding')
+      .hasMatch(hay)) {
+    questions.add(
+      const ScreeningQuestion(
+        id: 'computerSkills',
+        prompt: 'Can you use a computer and common office tools (Word, Excel)?',
+        options: <String>['Yes, proficient', 'Basic only', 'No'],
+      ),
+    );
   }
 
   return questions;
@@ -188,7 +212,10 @@ class _JobApplicationDialogState extends State<JobApplicationDialog> {
                           color: widget.primary.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(12),
                         ),
-                        child: Icon(Icons.fact_check_rounded, color: widget.primary),
+                        child: Icon(
+                          Icons.fact_check_rounded,
+                          color: widget.primary,
+                        ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -222,7 +249,11 @@ class _JobApplicationDialogState extends State<JobApplicationDialog> {
                   const SizedBox(height: 8),
                   Text(
                     'Answer a few questions. Your answers will be sent to the PESO office for referral to $company.',
-                    style: TextStyle(fontSize: 13, color: widget.textLight, height: 1.4),
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: widget.textLight,
+                      height: 1.4,
+                    ),
                   ),
                 ],
               ),
@@ -261,10 +292,16 @@ class _JobApplicationDialogState extends State<JobApplicationDialog> {
                               onSelected: (_) {
                                 setState(() => _answers[question.id] = option);
                               },
-                              selectedColor: widget.primary.withValues(alpha: 0.18),
+                              selectedColor: widget.primary.withValues(
+                                alpha: 0.18,
+                              ),
                               labelStyle: TextStyle(
-                                fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                                color: isSelected ? widget.primary : widget.textDark,
+                                fontWeight: isSelected
+                                    ? FontWeight.w800
+                                    : FontWeight.w600,
+                                color: isSelected
+                                    ? widget.primary
+                                    : widget.textDark,
                                 fontSize: 13,
                               ),
                               shape: RoundedRectangleBorder(
@@ -302,7 +339,9 @@ class _JobApplicationDialogState extends State<JobApplicationDialog> {
                   Row(
                     children: <Widget>[
                       TextButton(
-                        onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+                        onPressed: _submitting
+                            ? null
+                            : () => Navigator.of(context).pop(),
                         child: const Text('Cancel'),
                       ),
                       const Spacer(),
@@ -318,7 +357,9 @@ class _JobApplicationDialogState extends State<JobApplicationDialog> {
                                 ),
                               )
                             : const Icon(Icons.send_rounded, size: 18),
-                        label: Text(_submitting ? 'Sending...' : 'Submit to PESO'),
+                        label: Text(
+                          _submitting ? 'Saving...' : 'Apply for this job',
+                        ),
                         style: FilledButton.styleFrom(
                           backgroundColor: widget.primary,
                           padding: const EdgeInsets.symmetric(

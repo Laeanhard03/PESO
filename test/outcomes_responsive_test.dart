@@ -188,6 +188,7 @@ void main() {
         home: Scaffold(
           body: UserOutcomesTab(
             assessmentOutcomes: [outcomes[1]],
+            showPesoChat: true,
             onContactPeso: (details) => contactedAbout = details,
             translate: (value) => value,
             primary: const Color(0xFF236349),
@@ -244,7 +245,7 @@ void main() {
         'jobTitle': 'Data Encoder',
         'employer': 'PESO Montalban',
         'location': 'Rodriguez, Rizal',
-        'status': 'submitted',
+        'status': 'accepted',
         'submittedAt': '2026-12-02T03:10:00Z',
       },
     ];
@@ -258,6 +259,7 @@ void main() {
             assessmentOutcomes: const [],
             showApplicationTracker: true,
             applications: applications,
+            showPesoChat: true,
             onContactPeso: (application) {
               contactCallbackCount++;
               contactedApplication =
@@ -274,7 +276,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 900));
 
     expect(find.text('Application Tracker'), findsOneWidget);
-    for (final status in ['pending', 'processing', 'submitted']) {
+    for (final status in ['saved', 'under-review', 'completed']) {
       final countCard = find.byKey(Key('tracker-count-$status'));
       expect(countCard, findsOneWidget);
       expect(
@@ -284,6 +286,12 @@ void main() {
     }
     expect(find.text('Office Assistant'), findsOneWidget);
     expect(find.text('PESO is processing this application.'), findsOneWidget);
+    // Applying only saves the application; PESO receives it through the IT
+    // Admin's report, so the tracker must never claim "Submitted to PESO".
+    expect(find.text('Saved – waiting for PESO report'), findsOneWidget);
+    expect(find.text('Under review'), findsWidgets);
+    expect(find.text('Completed · Hired'), findsOneWidget);
+    expect(find.textContaining('Submitted to PESO'), findsNothing);
     expect(tester.takeException(), isNull);
 
     final applicationChat = find.byKey(
@@ -305,5 +313,95 @@ void main() {
     expect(tester.takeException(), isNull, reason: 'tap direct chat');
     expect(contactCallbackCount, 2);
     expect(contactedApplication['direct'], isTrue);
+  });
+
+  testWidgets('Chat PESO is hidden by default and labels stay honest', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: UserOutcomesTab(
+            assessmentOutcomes: [outcomes[1]],
+            showApplicationTracker: true,
+            applications: const [
+              {
+                'id': 'app-saved',
+                'jobTitle': 'Data Encoder',
+                'status': 'submitted',
+                'submittedAt': '2026-12-02T03:10:00Z',
+              },
+            ],
+            onContactPeso: (_) {},
+            translate: (value) => value,
+            primary: const Color(0xFF006D37),
+            textDark: const Color(0xFF0F2A1E),
+            textLight: const Color(0xFF4A5E54),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 900));
+
+    expect(find.byKey(const Key('direct-peso-chat')), findsNothing);
+    expect(find.byKey(const Key('direct-peso-concern-card')), findsNothing);
+    expect(find.byKey(const Key('application-chat-app-saved')), findsNothing);
+    expect(find.byKey(const Key('action-plan-peso-chat')), findsNothing);
+    expect(find.text('Chat PESO'), findsNothing);
+    expect(find.text('Saved – waiting for PESO report'), findsOneWidget);
+    expect(find.textContaining('Submitted to PESO'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a request for more information stays in Under review', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: UserOutcomesTab(
+            assessmentOutcomes: const [],
+            showApplicationTracker: true,
+            applications: const [
+              {
+                'id': 'app-needs-info',
+                'jobTitle': 'Office Assistant',
+                'employer': 'Local Employer',
+                'location': 'Rodriguez, Rizal',
+                'status': 'action_required',
+                'submittedAt': '2026-12-04T01:40:00Z',
+              },
+            ],
+            translate: (value) => value,
+            primary: const Color(0xFF236349),
+            textDark: const Color(0xFF17352B),
+            textLight: const Color(0xFF52675D),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 900));
+
+    final counts = {'saved': '0', 'under-review': '1', 'completed': '0'};
+    for (final entry in counts.entries) {
+      expect(
+        find.descendant(
+          of: find.byKey(Key('tracker-count-${entry.key}')),
+          matching: find.text(entry.value),
+        ),
+        findsOneWidget,
+        reason: entry.key,
+      );
+    }
+    expect(find.text('Under review · Needs more information'), findsOneWidget);
+    expect(find.text('Completed · Needs more information'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 }

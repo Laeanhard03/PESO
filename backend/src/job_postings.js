@@ -199,5 +199,16 @@ export function publicJobPosting(job) {
       parentFingerprint: job.parentFingerprint ? String(job.parentFingerprint) : null,
       parentTitle: job.parentTitle ? String(job.parentTitle) : null,
     } : {}),
+    // Jobs approved through the Facebook Job Importer link back to the post.
+    ...(job?.sourceType === 'facebook' ? {
+      sourceType: 'facebook',
+      sourceUrl: String(job.sourceUrl || ''),
+      sourcePageName: String(job.sourcePageName || ''),
+      importedAt: isoOrNull(job.importedAt),
+    } : {}),
+    // A confirmed company logo served by this API (see company-logos.js).
+    ...(/^[a-f0-9]{24}$/i.test(String(job?.companyLogoId || '')) ? {
+      companyLogoPath: '/api/public/company-logos/' + String(job.companyLogoId),
+    } : {}),
   };
 }

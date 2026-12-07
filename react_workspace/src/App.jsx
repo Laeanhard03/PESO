@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import * as htmlToImage from "html-to-image";
-import { jsPDF } from "jspdf";
-import { sendToFlutter } from './flutterBridge.js';
-import { applicantCareerEntries, educationChoices, experienceChoices, skillsChoices } from './applicantEssentials.js';
+import { loadHtmlToImage, loadJsPdf, warmUpPdfTools } from "./pdfTools.js";
+import { isSelectInputEvent, sendToFlutter } from './flutterBridge.js';
+import { applicantCareerEntries, educationChoices, experienceChoices, hasKnownEssentials, knownEssentialsFrom, skillsChoices } from './applicantEssentials.js';
 import { collectMissingNsrpFields } from './nsrpRequiredFields.js';
 import pesoformicon from './assets/pesoformicon.png';
 
@@ -21,6 +20,8 @@ export default function App() {
   const [experienceStatus, setExperienceStatus] = useState('');
   const [skillsStage, setSkillsStage] = useState('');
   const [careerSkills, setCareerSkills] = useState('');
+  // True when the career answers were carried over from the resume builder.
+  const [essentialsFromResume, setEssentialsFromResume] = useState(false);
   const [missingEssentials, setMissingEssentials] = useState([]);
   const [validationOpen, setValidationOpen] = useState(false);
   const signatureCanvasRef = useRef(null);
@@ -108,7 +109,8 @@ export default function App() {
   // Debounced encrypted draft persistence is performed in the authenticated
   // Flutter parent. Never put applicant fields in ordinary cookies/localStorage.
   useEffect(() => {
-    const schedule = () => {
+    const schedule = event => {
+      if (isSelectInputEvent(event)) return; // handled on its change event
       if (restoringRef.current || !ownerUidRef.current) return;
       setDraftStatus('Saving');
       if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
@@ -226,6 +228,7 @@ export default function App() {
   // the document level so the red highlight clears as each item is corrected.
   useEffect(() => {
     const handleFieldChange = event => {
+      if (isSelectInputEvent(event)) return; // handled on its change event
       const target = event.target;
       const key = target?.getAttribute?.('data-applicant-field');
       const requiredKey = target?.getAttribute?.('data-nsrp-required');
@@ -400,8 +403,19 @@ export default function App() {
       if (typeof data.ownerUid === 'string' && data.ownerUid.length > 0) {
         ownerUidRef.current = data.ownerUid;
       }
+      // Answers already given in the resume builder are reused, not asked again.
+      const known = knownEssentialsFrom(data.knownEssentials);
       const entries = data.formData?.entries;
-      if (!Array.isArray(entries)) return;
+      if (!Array.isArray(entries)) {
+        if (hasKnownEssentials(known)) {
+          setCareerEducation(known.education);
+          setExperienceStatus(known.experience);
+          setSkillsStage(known.skillsStage);
+          setCareerSkills(known.skills);
+          setEssentialsFromResume(true);
+        }
+        return;
+      }
       restoringRef.current = true;
       // Match the exact control set and ordering used when serializing NSRP.
       // Applicant-career selects live outside the printable zoom wrapper and
@@ -448,10 +462,13 @@ export default function App() {
       const stage = choose(skillsChoices, career.skillsStage, legacyValue('Career readiness stage'));
       const savedSkills = typeof career.skills === 'string'
         ? career.skills : legacyValue('Other skills acquired');
-      setCareerEducation(education);
-      setExperienceStatus(experience);
-      setSkillsStage(stage);
-      setCareerSkills(stage === skillsChoices[0] ? savedSkills.slice(0, 5000) : '');
+      const reuse = !education && !experience && !stage && hasKnownEssentials(known);
+      setCareerEducation(reuse ? known.education : education);
+      setExperienceStatus(reuse ? known.experience : experience);
+      setSkillsStage(reuse ? known.skillsStage : stage);
+      setCareerSkills(reuse ? known.skills
+        : stage === skillsChoices[0] ? savedSkills.slice(0, 5000) : '');
+      setEssentialsFromResume(reuse);
 
       // Preserve an applicant's drawn signature when they reopen the form.
       window.setTimeout(() => { restoringRef.current = false; }, 150);
@@ -473,6 +490,7 @@ export default function App() {
     };
     window.addEventListener('message', prefill);
     sendToFlutter({ status: 'ready', kind: 'nsrp_form' });
+    warmUpPdfTools();
     return () => window.removeEventListener('message', prefill);
   }, []);
 
@@ -589,7 +607,7 @@ export default function App() {
         }
       });
 
-      const pdf = new jsPDF('p', 'mm', 'a4');
+      const pdf = new (await loadJsPdf())('p', 'mm', 'a4');
       const pdfWidth = pdf.internal.pageSize.getWidth();
       const pdfHeight = pdf.internal.pageSize.getHeight();
       let pdfPageCount = 0;
@@ -717,7 +735,7 @@ export default function App() {
         });
         document.body.appendChild(printPage);
         try {
-          const image = await htmlToImage.toCanvas(printPage, {
+          const image = await (await loadHtmlToImage()).toCanvas(printPage, {
             backgroundColor: '#ffffff', pixelRatio: 1.25,
           });
           if (!image.width || !image.height) {
@@ -952,6 +970,11 @@ export default function App() {
       <section id="applicant-essentials" className="mt-24 w-[min(94vw,850px)] bg-white rounded-2xl shadow p-5 sm:p-7 border border-emerald-200">
         <div className="text-xs font-bold tracking-wider text-emerald-700">OPTIONAL FOR BETTER JOB SUGGESTIONS</div>
         <h2 className="font-bold text-xl text-slate-900 mt-1">Additional career details</h2>
+        {essentialsFromResume && (
+          <p data-testid="essentials-from-resume" className="text-sm font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 mt-2">
+            Filled in from your resume. You do not need to answer these again; change them only if something is wrong.
+          </p>
+        )}
         <p className="text-sm text-slate-600 mt-2">
           These optional details can improve job suggestions, but they do not block Form 1 completion.
           Complete the green-highlighted fields in the official NSRP form below. You may report no work experience or still learning; do not invent qualifications.

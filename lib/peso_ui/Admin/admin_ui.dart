@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'admin_excel_live_preview.dart';
 import 'admin_pdf_link_ingestion.dart';
+import 'facebook_job_importer_section.dart';
 
 import 'dart:math' as math;
 
@@ -13,28 +14,32 @@ import '../Reusable_Designs/spotlight_tour.dart';
 
 import 'package:url_launcher/url_launcher.dart';
 
-import '../Landingpage/landingpage_ui.dart';
 import '../../peso_services/peso_api_client.dart';
 import 'admin_user_management_section.dart';
 import 'admin_account_pages.dart';
 import 'admin_applicant_document_viewer.dart';
 import 'job_applications_section.dart';
 import 'job_management_section.dart';
+import 'peso_desk_section.dart';
 import 'admin_landing_content_section.dart';
 import 'admin_models.dart';
 import 'gemini_api_key_management_section.dart';
 import '../../peso_services/app_toast.dart';
+import '../Reusable_Designs/design_tokens.dart';
+import '../Reusable_Designs/peso_components.dart';
+import '../Reusable_Designs/peso_theme.dart';
+import '../Login_register_pages/signed_out_home.dart';
 
 export 'admin_models.dart';
 
 // =====================================================================
-// THEME (matched to the React design: slate-950 sidebar, blue-600 accent,
-// emerald/rose/amber status colors)
+// THEME — JobKonek brand palette (see design_tokens.dart). Slate names are
+// kept so existing call sites read the same; values follow the brand.
 // =====================================================================
 class _C {
-  static const sidebar = Color(0xFF102C24); // slate-950
-  static const primary = Color(0xFF236349); // blue-600
-  static const indigo = Color(0xFF4F46E5);
+  static const sidebar = Color(0xFF0F2A1E); // PesoTokens.surfaceDark
+  static const primary = Color(0xFF006D37); // PesoTokens.brandGreen
+  static const indigo = Color(0xFF00552A); // accent → brandGreenDark
   static const emerald = Color(0xFF10B981);
   static const emerald600 = Color(0xFF059669);
   static const rose = Color(0xFFF43F5E);
@@ -42,15 +47,15 @@ class _C {
   static const amber = Color(0xFFF59E0B);
   static const amber600 = Color(0xFFD97706);
   static const purple = Color(0xFF9333EA);
-  static const bg = Color(0xFFF5F7F5); // slate-100
-  static const slate100 = Color(0xFFF5F7F5);
-  static const slate200 = Color(0xFFE2E8F0);
-  static const slate300 = Color(0xFFCBD5E1);
-  static const slate400 = Color(0xFF94A3B8);
-  static const slate500 = Color(0xFF64748B);
-  static const slate600 = Color(0xFF475569);
-  static const slate700 = Color(0xFF334155);
-  static const slate900 = Color(0xFF193D31);
+  static const bg = Color(0xFFF8FAFB); // PesoTokens.surfaceNeutral
+  static const slate100 = Color(0xFFF1F8F4); // brandGreenPale
+  static const slate200 = Color(0xFFE2E8E5); // borderSubtle
+  static const slate300 = Color(0xFFC9D5CF); // borderStrong
+  static const slate400 = Color(0xFF7D8F86);
+  static const slate500 = Color(0xFF63766C); // textMuted
+  static const slate600 = Color(0xFF4A5E54); // textSecondary
+  static const slate700 = Color(0xFF34483E);
+  static const slate900 = Color(0xFF0F2A1E); // textPrimary
 }
 
 String _fmtDate(DateTime d) =>
@@ -625,7 +630,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
     if (!mounted) return;
     Navigator.pushAndRemoveUntil(
       context,
-      MaterialPageRoute(builder: (_) => const LandingPage()),
+      MaterialPageRoute(builder: (_) => signedOutHome()),
       (_) => false,
     );
   }
@@ -883,7 +888,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
     }
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const LandingPage()),
+      MaterialPageRoute(builder: (_) => signedOutHome()),
       (_) => false,
     );
   }
@@ -905,13 +910,23 @@ class _AdminDashboardState extends State<AdminDashboard> {
     }
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const LandingPage()),
+      MaterialPageRoute(builder: (_) => signedOutHome()),
       (_) => false,
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    // The admin frame is designed for the light palette only (admin dark mode
+    // is not part of this redesign), so shared components inside it always
+    // resolve to light colours even when the app itself is in dark mode.
+    return Theme(
+      data: PesoTheme.light,
+      child: Builder(builder: _buildAdminFrame),
+    );
+  }
+
+  Widget _buildAdminFrame(BuildContext context) {
     if (!_firebaseAdminVerified) {
       return PopScope<Object?>(
         canPop: false,
@@ -920,7 +935,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
         child: _buildAdminSecurityGate(),
       );
     }
-    final navItem = kNavItems.firstWhere((n) => n.tab == _activeTab);
+    final navItem = navItemFor(_activeTab);
     final unresolvedConcerns = _concerns.where((c) => !c.resolved).length;
     final badgeCounts = <AdminTab, int>{
       if (unresolvedConcerns > 0) AdminTab.concerns: unresolvedConcerns,
@@ -957,7 +972,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
               SpotlightStep(
                 target: _adminMenuTourKey,
                 title: 'Open Admin navigation',
-                description: 'This menu contains Applicant Analytics, User Management, Recruitment Pipeline and Landing Content.',
+                description: 'This menu contains the Dashboard, Jobs, Applicants and System pages.',
                 actionHint: 'Tap the highlighted menu button, then choose the section you need.',
               ),
             ],
@@ -997,7 +1012,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                     children: [
                       if (isWide)
                         SizedBox(
-                          width: 300,
+                          width: 264,
                           child: _Sidebar(
                             activeTab: _activeTab,
                             badgeCounts: badgeCounts,
@@ -1014,9 +1029,6 @@ class _AdminDashboardState extends State<AdminDashboard> {
                               subtitle: navItem.description,
                               onHelpTap: () => unawaited(
                                 _adminTourKey.currentState?.start(replay: true),
-                              ),
-                              onSettingsTap: () => setState(
-                                () => _activeTab = AdminTab.settings,
                               ),
                               onProfileTap: () =>
                                   setState(() => _activeTab = AdminTab.profile),
@@ -1051,7 +1063,9 @@ class _AdminDashboardState extends State<AdminDashboard> {
                                     ),
                                 child: Padding(
                                   key: ValueKey(_activeTab),
-                                  padding: const EdgeInsets.all(24),
+                                  padding: EdgeInsets.all(
+                                    constraints.maxWidth < 600 ? 14 : 24,
+                                  ),
                                   child: _buildActiveSection(),
                                 ),
                               ),
@@ -1129,10 +1143,17 @@ class _AdminDashboardState extends State<AdminDashboard> {
       case AdminTab.concerns:
         return ConcernsSection(initialConcerns: _concerns);
       case AdminTab.jobs:
+        // The Facebook importer has its own page in the sidebar.
         return const _WorkspaceSubTabs(
-          labels: ['Job Postings', 'Online PDF Sources'],
-          children: [JobManagementSection(), AdminPdfLinkIngestionSection()],
+          labels: ['Job Postings', 'Online PDF Sources', 'PESO Desk'],
+          children: [
+            JobManagementSection(),
+            AdminPdfLinkIngestionSection(),
+            PesoDeskSection(),
+          ],
         );
+      case AdminTab.facebookImporter:
+        return const FacebookJobImporterSection();
       case AdminTab.applications:
         return _WorkspaceSubTabs(
           labels: const ['Job Applications', 'DOLE SPRS & Excel'],
@@ -1147,7 +1168,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
         return DoleSprsExportSection(applicants: _applicants);
       case AdminTab.geminiKeys:
         return _WorkspaceSubTabs(
-          labels: const ['Gemini API Keys', 'Platform Analytics'],
+          labels: const ['Gemini API Keys', 'Matching preferences'],
           children: [
             const GeminiApiKeyManagementSection(),
             PlatformAnalyticsSection(applicants: _applicants),
@@ -1157,17 +1178,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
         return PlatformAnalyticsSection(applicants: _applicants);
       case AdminTab.siteContent:
         return const AdminLandingContentSection();
+      // Settings and Profile were one and the same: both open My Account.
       case AdminTab.settings:
-        final settingsUser = FirebaseAuth.instance.currentUser;
-        return AdminSettingsSection(
-          email: settingsUser?.email ?? '',
-          emailVerified: settingsUser?.emailVerified ?? false,
-          signInProvider: settingsUser?.providerData.isNotEmpty == true
-              ? settingsUser!.providerData.first.providerId
-              : 'unknown',
-          onOpenProfile: () => setState(() => _activeTab = AdminTab.profile),
-          onSignOut: _logout,
-        );
       case AdminTab.profile:
         final profileUser = FirebaseAuth.instance.currentUser;
         return AdminProfileSection(
@@ -1181,6 +1193,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
               ? profileUser!.providerData.first.providerId
               : 'unknown',
           onDeleteAccount: _deleteCurrentAdminAccount,
+          onSignOut: _logout,
         );
     }
   }
@@ -1252,185 +1265,194 @@ class _Sidebar extends StatelessWidget {
     this.tourTargets,
   });
 
+  static const _muted = Color(0xFFA4D3B8);
+
   @override
   Widget build(BuildContext context) {
+    final active = navItemFor(activeTab).tab;
     return Container(
       color: _C.sidebar,
-      padding: const EdgeInsets.all(20),
       child: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Container(
-                  height: 44,
-                  width: 44,
-                  decoration: BoxDecoration(
-                    color: _C.primary,
-                    borderRadius: BorderRadius.circular(16),
-                    boxShadow: [
-                      BoxShadow(
-                        color: _C.primary.withValues(alpha: 0.4),
-                        blurRadius: 16,
-                        offset: const Offset(0, 6),
-                      ),
-                    ],
-                  ),
-                  child: const Icon(
-                    Icons.shield_outlined,
-                    color: Colors.white,
-                    size: 22,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: const [
-                      Text(
-                        'System Admin',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 15,
-                        ),
-                      ),
-                      SizedBox(height: 2),
-                      Text(
-                        'IT & Data Operations',
-                        style: TextStyle(
-                          color: Color(0xFFA4D3B8),
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            const Divider(color: Colors.white12, height: 1),
-            const SizedBox(height: 16),
-            Expanded(
-              child: ListView(
-                children: List.generate(kNavItems.length, (index) {
-                  final item = kNavItems[index];
-                  final isActive = item.tab == activeTab;
-                  final badge = badgeCounts[item.tab] ?? 0;
-                  return FadeSlideEntrance(
-                    delayMs: index * 60,
-                    duration: const Duration(milliseconds: 380),
-                    child: Padding(
-                      key: tourTargets?[item.tab],
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: Material(
-                        color: isActive
-                            ? const Color(0xFF193D31)
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(12),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(12),
-                          onTap: () => onSelect(item.tab),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 12,
-                            ),
-                            child: Row(
-                              children: [
-                                AnimatedContainer(
-                                  duration: const Duration(milliseconds: 250),
-                                  width: 3,
-                                  height: isActive ? 20 : 0,
-                                  decoration: BoxDecoration(
-                                    color: _C.primary,
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                ),
-                                SizedBox(width: isActive ? 10 : 13),
-                                AnimatedScale(
-                                  scale: isActive ? 1.1 : 1.0,
-                                  duration: const Duration(milliseconds: 200),
-                                  child: Icon(
-                                    item.icon,
-                                    size: 18,
-                                    color: isActive
-                                        ? const Color(0xFFA4D3B8)
-                                        : Colors.white54,
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: AnimatedDefaultTextStyle(
-                                    duration: const Duration(milliseconds: 200),
-                                    style: TextStyle(
-                                      color: isActive
-                                          ? const Color(0xFFA4D3B8)
-                                          : Colors.white54,
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 13.5,
-                                    ),
-                                    child: Text(item.label),
-                                  ),
-                                ),
-                                if (badge > 0)
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 7,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: _C.rose,
-                                      borderRadius: BorderRadius.circular(20),
-                                    ),
-                                    child: Text(
-                                      '$badge',
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+              child: Row(
+                children: [
+                  Container(
+                    height: 40,
+                    width: 40,
+                    padding: const EdgeInsets.all(3),
+                    decoration: const BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                    ),
+                    child: ClipOval(
+                      child: Image.asset(
+                        'lib/assets/peso_app_icon.png',
+                        fit: BoxFit.contain,
                       ),
                     ),
-                  );
-                }),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'JobKonek Admin',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 15.5,
+                          ),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'PESO Montalban',
+                          style: TextStyle(
+                            color: _muted,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
             const Divider(color: Colors.white12, height: 1),
-            const SizedBox(height: 12),
-            Material(
-              color: Colors.transparent,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(12),
-                onTap: onLogout,
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                  child: Row(
-                    children: [
-                      Icon(Icons.logout, size: 18, color: Color(0xFFFB7185)),
-                      SizedBox(width: 12),
-                      Text(
-                        'Secure Logout',
-                        style: TextStyle(
-                          color: Color(0xFFFB7185),
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13.5,
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                children: [
+                  for (final group in AdminNavGroup.values) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 16, 12, 6),
+                      child: Text(
+                        kNavGroupLabels[group]!,
+                        style: const TextStyle(
+                          color: _muted,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.2,
                         ),
                       ),
-                    ],
+                    ),
+                    for (final item in kNavItems.where(
+                      (item) => item.group == group,
+                    ))
+                      _navTile(item, item.tab == active),
+                  ],
+                ],
+              ),
+            ),
+            const Divider(color: Colors.white12, height: 1),
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: onLogout,
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+                    child: Row(
+                      children: [
+                        Icon(Icons.logout, size: 18, color: Color(0xFFFCA5A5)),
+                        SizedBox(width: 12),
+                        Text(
+                          'Sign out',
+                          style: TextStyle(
+                            color: Color(0xFFFCA5A5),
+                            fontWeight: FontWeight.w600,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _navTile(NavItem item, bool isActive) {
+    final badge = badgeCounts[item.tab] ?? 0;
+    return Padding(
+      key: tourTargets?[item.tab],
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Material(
+        color: isActive
+            ? Colors.white.withValues(alpha: 0.12)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => onSelect(item.tab),
+          child: Semantics(
+            selected: isActive,
+            button: true,
+            child: ConstrainedBox(
+              // 48 px tap target.
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Row(
+                  children: [
+                    Icon(
+                      item.icon,
+                      size: 19,
+                      color: isActive
+                          ? const Color(0xFF2ECC71)
+                          : Colors.white70,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        item.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: 'Inter',
+                          color: isActive ? Colors.white : Colors.white70,
+                          fontWeight: isActive
+                              ? FontWeight.w600
+                              : FontWeight.w500,
+                          fontSize: 14,
+                        ),
+                      ),
+                    ),
+                    if (badge > 0)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _C.rose,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          '$badge',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -1445,7 +1467,6 @@ class _TopBar extends StatelessWidget {
   final String subtitle;
   final VoidCallback? onMenuTap;
   final VoidCallback? onHelpTap;
-  final VoidCallback? onSettingsTap;
   final VoidCallback? onProfileTap;
   final GlobalKey? menuKey;
   const _TopBar({
@@ -1453,16 +1474,16 @@ class _TopBar extends StatelessWidget {
     required this.subtitle,
     this.onMenuTap,
     this.onHelpTap,
-    this.onSettingsTap,
     this.onProfileTap,
     this.menuKey,
   });
 
   @override
   Widget build(BuildContext context) {
+    final compact = MediaQuery.sizeOf(context).width < 600;
     return Container(
-      height: 88,
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      height: compact ? 64 : 76,
+      padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 28),
       decoration: const BoxDecoration(
         color: Colors.white,
         border: Border(bottom: BorderSide(color: _C.slate200)),
@@ -1499,21 +1520,24 @@ class _TopBar extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w900,
+                    style: TextStyle(
+                      fontSize: compact ? 17 : 21,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.3,
                       color: _C.slate900,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  const SizedBox(height: 3),
-                  Text(
-                    subtitle,
-                    style: const TextStyle(fontSize: 12, color: _C.slate500),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  if (!compact) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(fontSize: 13, color: _C.slate500),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -1526,19 +1550,12 @@ class _TopBar extends StatelessWidget {
             icon: const Icon(Icons.tips_and_updates_outlined),
             color: _C.primary,
           ),
-          _iconBtn(
-            Icons.settings_outlined,
-            _C.slate600,
-            _C.slate100,
-            tooltip: 'Admin settings',
-            onTap: onSettingsTap,
-          ),
-          const SizedBox(width: 10),
+          SizedBox(width: compact ? 4 : 8),
           _iconBtn(
             Icons.person_outline,
             _C.primary,
-            const Color(0xFFDBEAFE),
-            tooltip: 'My administrator profile',
+            const Color(0xFFE3F3E9),
+            tooltip: 'My account',
             onTap: onProfileTap,
           ),
         ],
@@ -1627,19 +1644,20 @@ class _SectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final compact = MediaQuery.sizeOf(context).width < 600;
     return Container(
       width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 20),
-      padding: const EdgeInsets.all(24),
+      margin: const EdgeInsets.only(bottom: 18),
+      padding: EdgeInsets.all(compact ? 16 : 22),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: _C.slate200),
-        boxShadow: [
+        boxShadow: const [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
+            color: Color(0x0A0F2A1E),
+            blurRadius: 14,
+            offset: Offset(0, 4),
           ),
         ],
       ),
@@ -1658,12 +1676,16 @@ class _SectionCard extends StatelessWidget {
                     if (icon != null)
                       Icon(icon, size: 20, color: iconColor ?? _C.primary),
                     if (icon != null) const SizedBox(width: 8),
-                    Text(
-                      title!,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        color: _C.slate900,
+                    // Long titles wrap instead of overflowing on phones.
+                    Flexible(
+                      child: Text(
+                        title!,
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.2,
+                          color: _C.slate900,
+                        ),
                       ),
                     ),
                   ],
@@ -1716,7 +1738,7 @@ class _KpiCardState extends State<_KpiCard> {
         padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(
             color: _hover ? widget.color.withValues(alpha: 0.35) : _C.slate200,
           ),
@@ -1734,17 +1756,24 @@ class _KpiCardState extends State<_KpiCard> {
           children: [
             Row(
               children: [
-                Icon(widget.icon, size: 14, color: _C.slate500),
-                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: widget.color.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(widget.icon, size: 16, color: widget.color),
+                ),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     widget.label,
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: _C.slate500,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: _C.slate600,
                     ),
                   ),
                 ),
@@ -1755,9 +1784,10 @@ class _KpiCardState extends State<_KpiCard> {
               value: widget.numericValue,
               suffix: widget.suffix,
               style: TextStyle(
-                fontSize: 26,
-                fontWeight: FontWeight.w900,
-                color: widget.color,
+                fontSize: 28,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.5,
+                color: _C.slate900,
               ),
             ),
             if (widget.subtitle != null) ...[
@@ -1767,9 +1797,9 @@ class _KpiCardState extends State<_KpiCard> {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 10.5,
-                  color: widget.subtitleColor ?? _C.slate400,
-                  fontWeight: FontWeight.w600,
+                  fontSize: 12,
+                  color: widget.subtitleColor ?? _C.slate500,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
             ],
@@ -1813,8 +1843,8 @@ class _StatusBadge extends StatelessWidget {
               style.label,
               style: TextStyle(
                 color: style.text,
-                fontWeight: FontWeight.w700,
-                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                fontSize: 12,
               ),
             ),
           ],
@@ -2622,14 +2652,17 @@ class _ApplicantAnalyticsSectionState extends State<ApplicantAnalyticsSection> {
             ),
           LayoutBuilder(
             builder: (context, c) {
-              final cols = c.maxWidth > 900 ? 4 : (c.maxWidth > 560 ? 2 : 1);
-              return GridView.count(
-                crossAxisCount: cols,
+              final cols = c.maxWidth > 900 ? 4 : 2;
+              // Fixed card height: a width ratio made phone cards very tall.
+              return GridView(
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: cols,
+                  crossAxisSpacing: c.maxWidth < 600 ? 12 : 16,
+                  mainAxisSpacing: c.maxWidth < 600 ? 12 : 16,
+                  mainAxisExtent: c.maxWidth < 600 ? 180 : 164,
+                ),
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                crossAxisSpacing: 16,
-                mainAxisSpacing: 16,
-                childAspectRatio: 1.55,
                 children: List.generate(
                   kpiCards.length,
                   (i) => FadeSlideEntrance(delayMs: i * 80, child: kpiCards[i]),
@@ -2737,6 +2770,7 @@ class _ApplicantAnalyticsSectionState extends State<ApplicantAnalyticsSection> {
               },
             ),
           ),
+          const SizedBox(height: 18),
           FadeSlideEntrance(
             delayMs: 460,
             child: _SectionCard(
@@ -2835,122 +2869,211 @@ class _ApplicantAnalyticsSectionState extends State<ApplicantAnalyticsSection> {
               ),
               child: Column(
                 children: [
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: DataTable(
-                      dataRowMinHeight: 52,
-                      dataRowMaxHeight: 70,
-                      headingRowColor: WidgetStateProperty.all(_C.slate100),
-                      columns: const [
-                        DataColumn(label: Text('Job Seeker')),
-                        DataColumn(label: Text('Barangay')),
-                        DataColumn(label: Text('Target Job')),
-                        DataColumn(label: Text('Registered')),
-                        DataColumn(label: Text('Yrs. Exp.')),
-                        DataColumn(label: Text('Matched Jobs')),
-                        DataColumn(label: Text('Status')),
-                        DataColumn(label: Text('Resume / NSRP')),
-                      ],
-                      rows: recentTop
-                          .map(
-                            (a) => DataRow(
-                              cells: [
-                                DataCell(
-                                  Text(
-                                    a.name,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 12,
+                  if (recentTop.isEmpty)
+                    const PesoEmptyState(
+                      icon: Icons.person_search_outlined,
+                      title: 'No applicant records yet',
+                      message: 'Registered job seekers and their resumes will appear here once they sign up.',
+                    )
+                  else
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        List<Widget> docButtons(Applicant a) => [
+                          IconButton(
+                            tooltip: a.resumeSubmitted
+                                ? 'View saved resume'
+                                : 'Resume not submitted',
+                            icon: Icon(
+                              Icons.picture_as_pdf,
+                              size: 20,
+                              color: a.resumeSubmitted
+                                  ? _C.rose600
+                                  : _C.slate400,
+                            ),
+                            onPressed: a.uid.isEmpty
+                                ? null
+                                : () => _openDocument(a, 'resume'),
+                          ),
+                          IconButton(
+                            tooltip: a.formSubmitted
+                                ? 'View saved NSRP Form 1'
+                                : 'NSRP Form 1 not submitted',
+                            icon: Icon(
+                              Icons.assignment_outlined,
+                              size: 20,
+                              color: a.formSubmitted ? _C.primary : _C.slate400,
+                            ),
+                            onPressed: a.uid.isEmpty
+                                ? null
+                                : () => _openDocument(a, 'nsrp'),
+                          ),
+                        ];
+                        // Phones get one card per applicant instead of a
+                        // sideways-scrolling table.
+                        if (constraints.maxWidth < 640) {
+                          return Column(
+                            children: [
+                              for (final a in recentTop)
+                                Container(
+                                  width: double.infinity,
+                                  margin: const EdgeInsets.only(bottom: 12),
+                                  padding: const EdgeInsets.fromLTRB(
+                                    16,
+                                    14,
+                                    8,
+                                    8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(
+                                      PesoTokens.radiusMD,
                                     ),
+                                    border: Border.all(color: _C.slate200),
                                   ),
-                                ),
-                                DataCell(
-                                  Text(
-                                    'Brgy. ${a.barangay}',
-                                    style: const TextStyle(fontSize: 12),
-                                  ),
-                                ),
-                                DataCell(
-                                  Text(
-                                    a.targetJob,
-                                    style: const TextStyle(fontSize: 12),
-                                  ),
-                                ),
-                                DataCell(
-                                  Text(
-                                    _fmtDate(a.registeredDate),
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontFamily: 'monospace',
-                                    ),
-                                  ),
-                                ),
-                                DataCell(
-                                  Text(
-                                    '${a.yearsExperience}',
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                                DataCell(
-                                  Text(
-                                    a.matchStatus == 'matched'
-                                        ? '${a.matchedJobsCount}'
-                                        : '\u2014',
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                                DataCell(
-                                  _StatusBadge(kMatchStyles[a.matchStatus]!),
-                                ),
-                                DataCell(
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
-                                      IconButton(
-                                        tooltip: a.resumeSubmitted
-                                            ? 'View saved resume'
-                                            : 'Resume not submitted',
-                                        icon: Icon(
-                                          Icons.picture_as_pdf,
-                                          size: 19,
-                                          color: a.resumeSubmitted
-                                              ? _C.rose600
-                                              : _C.slate400,
+                                      Padding(
+                                        padding: const EdgeInsets.only(
+                                          right: 8,
                                         ),
-                                        onPressed: a.uid.isEmpty
-                                            ? null
-                                            : () => _openDocument(a, 'resume'),
-                                      ),
-                                      IconButton(
-                                        tooltip: a.formSubmitted
-                                            ? 'View saved NSRP Form 1'
-                                            : 'NSRP Form 1 not submitted',
-                                        icon: Icon(
-                                          Icons.assignment_outlined,
-                                          size: 19,
-                                          color: a.formSubmitted
-                                              ? _C.primary
-                                              : _C.slate400,
+                                        child: Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                a.name,
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.w700,
+                                                  fontSize: 15,
+                                                  color: _C.slate900,
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            _StatusBadge(
+                                              kMatchStyles[a.matchStatus]!,
+                                            ),
+                                          ],
                                         ),
-                                        onPressed: a.uid.isEmpty
-                                            ? null
-                                            : () => _openDocument(a, 'nsrp'),
                                       ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        '${a.targetJob} · Brgy. ${a.barangay}',
+                                        style: const TextStyle(
+                                          fontSize: 13.5,
+                                          color: _C.slate600,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'Registered ${_fmtDate(a.registeredDate)} · ${a.yearsExperience} yrs exp.'
+                                        '${a.matchStatus == 'matched' ? ' · ${a.matchedJobsCount} matched jobs' : ''}',
+                                        style: const TextStyle(
+                                          fontSize: 13,
+                                          color: _C.slate500,
+                                        ),
+                                      ),
+                                      Row(children: docButtons(a)),
                                     ],
                                   ),
                                 ),
-                              ],
+                            ],
+                          );
+                        }
+                        return SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: DataTable(
+                            dataRowMinHeight: 52,
+                            dataRowMaxHeight: 70,
+                            headingRowColor: WidgetStateProperty.all(
+                              _C.slate100,
                             ),
-                          )
-                          .toList(),
+                            columns: const [
+                              DataColumn(label: Text('Job Seeker')),
+                              DataColumn(label: Text('Barangay')),
+                              DataColumn(label: Text('Target Job')),
+                              DataColumn(label: Text('Registered')),
+                              DataColumn(label: Text('Yrs. Exp.')),
+                              DataColumn(label: Text('Matched Jobs')),
+                              DataColumn(label: Text('Status')),
+                              DataColumn(label: Text('Resume / NSRP')),
+                            ],
+                            rows: recentTop
+                                .map(
+                                  (a) => DataRow(
+                                    cells: [
+                                      DataCell(
+                                        Text(
+                                          a.name,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 13,
+                                          ),
+                                        ),
+                                      ),
+                                      DataCell(
+                                        Text(
+                                          'Brgy. ${a.barangay}',
+                                          style: const TextStyle(fontSize: 13),
+                                        ),
+                                      ),
+                                      DataCell(
+                                        Text(
+                                          a.targetJob,
+                                          style: const TextStyle(fontSize: 13),
+                                        ),
+                                      ),
+                                      DataCell(
+                                        Text(
+                                          _fmtDate(a.registeredDate),
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontFamily: 'monospace',
+                                          ),
+                                        ),
+                                      ),
+                                      DataCell(
+                                        Text(
+                                          '${a.yearsExperience}',
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                      DataCell(
+                                        Text(
+                                          a.matchStatus == 'matched'
+                                              ? '${a.matchedJobsCount}'
+                                              : '\u2014',
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                      DataCell(
+                                        _StatusBadge(
+                                          kMatchStyles[a.matchStatus]!,
+                                        ),
+                                      ),
+                                      DataCell(
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: docButtons(a),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                )
+                                .toList(),
+                          ),
+                        );
+                      },
                     ),
-                  ),
                   if (recent.length > recentTop.length)
                     Align(
                       alignment: Alignment.centerRight,
@@ -3061,13 +3184,16 @@ class _ConcernsSectionState extends State<ConcernsSection> {
           LayoutBuilder(
             builder: (context, c) {
               final cols = c.maxWidth > 700 ? 3 : 1;
-              return GridView.count(
-                crossAxisCount: cols,
+              // Fixed card height: a width ratio made phone cards very tall.
+              return GridView(
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: cols,
+                  crossAxisSpacing: c.maxWidth < 600 ? 12 : 16,
+                  mainAxisSpacing: c.maxWidth < 600 ? 12 : 16,
+                  mainAxisExtent: 140,
+                ),
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                crossAxisSpacing: 16,
-                mainAxisSpacing: 16,
-                childAspectRatio: 2.1,
                 children: List.generate(
                   kpiCards.length,
                   (i) => FadeSlideEntrance(delayMs: i * 80, child: kpiCards[i]),
@@ -3605,20 +3731,37 @@ class _WorkspaceSubTabs extends StatelessWidget {
       length: labels.length,
       child: Column(
         children: [
-          Material(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            clipBehavior: Clip.antiAlias,
-            child: TabBar(
-              isScrollable: true,
-              tabAlignment: TabAlignment.start,
-              indicatorColor: _C.primary,
-              labelColor: _C.primary,
-              unselectedLabelColor: _C.slate500,
-              tabs: [for (final label in labels) Tab(text: label)],
+          // Underlined tabs on the page background, like the top bar title:
+          // one level of navigation inside a page, not another card.
+          DecoratedBox(
+            decoration: const BoxDecoration(
+              border: Border(bottom: BorderSide(color: _C.slate200)),
+            ),
+            child: Material(
+              type: MaterialType.transparency,
+              child: TabBar(
+                isScrollable: true,
+                tabAlignment: TabAlignment.start,
+                dividerColor: Colors.transparent,
+                indicatorColor: _C.primary,
+                indicatorWeight: 2.5,
+                labelColor: _C.primary,
+                unselectedLabelColor: _C.slate500,
+                labelStyle: const TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+                unselectedLabelStyle: const TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                ),
+                tabs: [for (final label in labels) Tab(text: label)],
+              ),
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
           Expanded(child: TabBarView(children: children)),
         ],
       ),
@@ -3732,13 +3875,16 @@ class _PlatformAnalyticsSectionState extends State<PlatformAnalyticsSection>
           LayoutBuilder(
             builder: (context, c) {
               final cols = c.maxWidth > 700 ? 3 : 1;
-              return GridView.count(
-                crossAxisCount: cols,
+              // Fixed card height: a width ratio made phone cards very tall.
+              return GridView(
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: cols,
+                  crossAxisSpacing: c.maxWidth < 600 ? 12 : 16,
+                  mainAxisSpacing: c.maxWidth < 600 ? 12 : 16,
+                  mainAxisExtent: 140,
+                ),
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                crossAxisSpacing: 16,
-                mainAxisSpacing: 16,
-                childAspectRatio: 2.3,
                 children: List.generate(
                   kpiCards.length,
                   (i) => FadeSlideEntrance(delayMs: i * 80, child: kpiCards[i]),

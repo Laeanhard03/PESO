@@ -1,18 +1,19 @@
 import 'dart:async';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../peso_services/app_toast.dart';
 
-import '../Landingpage/landingpage_ui.dart';
 import '../../peso_services/auth_service.dart';
 import '../../peso_services/onboarding_prompt_lifecycle.dart';
 import '../../peso_logic/peso_ai_engine.dart';
 import '../../peso_logic/onboarding_ai_evidence.dart';
 import '../../peso_logic/job_interest_recommendations.dart';
+import '../../peso_logic/historical_job_openings.dart';
 import '../../peso_models/profile_artifact.dart';
 import '../../peso_services/profile_artifact_service.dart';
 import '../../peso_services/peso_api_client.dart';
@@ -22,9 +23,11 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 
 import '../../peso_models/job_posting.dart';
+import '../../peso_models/peso_desk.dart';
 import '../Reusable_Designs/peso_images.dart';
 import '../Reusable_Designs/design_tokens.dart';
 import '../Reusable_Designs/peso_theme.dart';
+import '../Reusable_Designs/theme_preferences.dart';
 import '../Reusable_Designs/pesoform_ui.dart';
 import '../Reusable_Designs/resumebuilder_ui.dart';
 
@@ -43,6 +46,7 @@ import 'job_evaluation_result_dialog.dart';
 import 'notice_role_comparison_dialog.dart';
 import 'readiness_report_card.dart';
 import 'user_qualifications_editor.dart';
+import '../Login_register_pages/signed_out_home.dart';
 
 class UserProfile extends StatefulWidget {
   final Map<String, dynamic>? aiProfileData;
@@ -181,9 +185,9 @@ class _UserProfileState extends State<UserProfile> {
   String? _applicationsError;
   String? _focusedApplicationId;
 
-  final Color _primary = const Color(0xFF236349);
-  final Color _textDark = const Color(0xFF17352B);
-  final Color _textLight = const Color(0xFF52675D);
+  final Color _primary = const Color(0xFF006D37);
+  final Color _textDark = const Color(0xFF0F2A1E);
+  final Color _textLight = const Color(0xFF4A5E54);
 
   @override
   void initState() {
@@ -214,6 +218,8 @@ class _UserProfileState extends State<UserProfile> {
     _loadJobPostings();
     _loadMyApplications();
     unawaited(_loadPublicEvents());
+    // Walk-in & LRA Desk details edited by IT Admin.
+    unawaited(PesoDeskStore.load());
     _welcomeFinished = !widget.newRegistration;
     if (widget.newRegistration) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -258,7 +264,7 @@ class _UserProfileState extends State<UserProfile> {
     }
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const LandingPage()),
+      MaterialPageRoute(builder: (_) => signedOutHome()),
       (_) => false,
     );
   }
@@ -272,7 +278,7 @@ class _UserProfileState extends State<UserProfile> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(25)),
         title: const Row(
           children: [
-            Icon(Icons.celebration_rounded, color: Color(0xFF236349)),
+            Icon(Icons.celebration_rounded, color: Color(0xFF006D37)),
             SizedBox(width: 10),
             Expanded(child: Text('Welcome to PESO JobKonek!')),
           ],
@@ -289,7 +295,7 @@ class _UserProfileState extends State<UserProfile> {
               const SizedBox(height: 8),
               const Text(
                 'English is the default. You can switch anytime in Settings > System Language. Original employer requirements remain available in English.',
-                style: TextStyle(fontSize: 12, color: Color(0xFF52675D)),
+                style: TextStyle(fontSize: 12, color: Color(0xFF4A5E54)),
               ),
               const SizedBox(height: 14),
               for (final lang in const ['English', 'Tagalog', 'Taglish'])
@@ -298,7 +304,7 @@ class _UserProfileState extends State<UserProfile> {
                   contentPadding: EdgeInsets.zero,
                   leading: Icon(
                     lang == 'English' ? Icons.language : Icons.translate,
-                    color: const Color(0xFF236349),
+                    color: const Color(0xFF006D37),
                   ),
                   title: Text(
                     lang,
@@ -471,6 +477,9 @@ class _UserProfileState extends State<UserProfile> {
         })
         .toList();
     if (query.isNotEmpty) return filtered;
+    if (filtered.any((job) => job['isHistoricalListing'] == true)) {
+      return filtered;
+    }
     final goMatching =
         _careerRecommendations ?? _accountProfile['latestAiJobMatch'];
     return rankJobOpportunities(
@@ -486,7 +495,12 @@ class _UserProfileState extends State<UserProfile> {
   Future<void> _translateSelectedJob({bool forceRetry = false}) async {
     final selected = _selectedJob;
     final language = _selectedLanguage;
-    if (!mounted || selected == null || language == 'English') return;
+    if (!mounted ||
+        selected == null ||
+        selected['isHistoricalListing'] == true ||
+        language == 'English') {
+      return;
+    }
     final jobId = selected['id']?.toString() ?? '';
     if (jobId.isEmpty) return;
     final key = '$jobId|$language';
@@ -524,6 +538,7 @@ class _UserProfileState extends State<UserProfile> {
   Map<String, dynamic> _jobPostingForFeed(Map<String, dynamic> job) {
     final requirements = job['requirements'];
     final rawMatch = job['matchScore'] ?? job['match'];
+    final isHistoricalListing = job['isHistoricalListing'] == true;
     final imageUrl =
         (job['imageUrl'] ?? job['image'] ?? job['bannerUrl'] ?? job['photoUrl'])
             ?.toString() ??
@@ -544,20 +559,25 @@ class _UserProfileState extends State<UserProfile> {
         sourcePageStart;
     return <String, dynamic>{
       ...job,
-      '_persistedPosting': true,
+      '_persistedPosting': !isHistoricalListing,
       'id': job['id']?.toString() ?? '',
       'title': job['title']?.toString() ?? 'Untitled job',
       'company': job['company']?.toString() ?? 'Employer',
       'location': job['location']?.toString() ?? 'Location not provided',
-      'salary': job['salary']?.toString() ?? 'Salary not provided',
+      'salary': isHistoricalListing
+          ? ''
+          : job['salary']?.toString() ?? 'Salary not provided',
       'type':
           job['employmentType']?.toString() ??
           job['type']?.toString() ??
           'Not specified',
       'vacancies':
           job['listingLabel']?.toString() ??
-          (isPublicPdfListing
+          (isPublicPdfListing && job['aiListingKind'] == 'notice'
               ? 'Multiple roles'
+              : isHistoricalListing
+              ? (job['vacancies'] ?? job['vacancyCount'] ?? 'Not specified')
+                    .toString()
               : (job['vacancies'] ?? 1).toString()),
       'match': rawMatch is num ? rawMatch.toInt() : 0,
       'image': imageUrl.trim(),
@@ -565,7 +585,9 @@ class _UserProfileState extends State<UserProfile> {
       'isPublicPdfListing': isPublicPdfListing,
       'listingLabel':
           job['listingLabel']?.toString() ??
-          (isPublicPdfListing ? 'Multiple roles' : ''),
+          (isPublicPdfListing && job['aiListingKind'] == 'notice'
+              ? 'Multiple roles'
+              : ''),
       'sourceTitle':
           job['sourceTitle']?.toString() ?? sourceMarker?.group(1) ?? '',
       'sourceUrl': job['sourceUrl']?.toString() ?? sourceMarker?.group(2) ?? '',
@@ -660,9 +682,18 @@ class _UserProfileState extends State<UserProfile> {
       if (rows is! List) {
         throw const FormatException('Invalid PESO job response');
       }
-      final postings = rows
+      final publishedPostings = rows
           .whereType<Map>()
           .map((item) => Map<String, dynamic>.from(item))
+          .toList();
+      final displayPostings = await jobListingsForDisplay(
+        publishedJobs: publishedPostings,
+        allowHistoricalFallback:
+            kDebugMode &&
+            (_selectedJobCategory == PesoJobCategories.all ||
+                _selectedJobCategory == PesoJobCategories.walkInApplication),
+      );
+      final postings = displayPostings
           .where(PesoJobCategories.isVisible)
           .map(_jobPostingForFeed)
           .toList();
@@ -897,6 +928,7 @@ class _UserProfileState extends State<UserProfile> {
     if (_refreshingCareerRecommendations ||
         !mounted ||
         _availableJobs.isEmpty ||
+        _availableJobs.any((job) => job['isHistoricalListing'] == true) ||
         (_pesoFormData.isEmpty &&
             _resumeData.isEmpty &&
             _accountProfile['aiMatchingExtraction'] is! Map)) {
@@ -1095,11 +1127,21 @@ class _UserProfileState extends State<UserProfile> {
     if (step == 'nsrp') await _editOfficialNsrp();
   }
 
+  /// Education/experience/skills answers saved by one editor, reused by the
+  /// other so the applicant is not asked the same questions twice.
+  static Map<String, dynamic> _essentialsOf(Map<String, dynamic> data) {
+    final essentials = data['applicantEssentials'];
+    return essentials is Map
+        ? Map<String, dynamic>.from(essentials)
+        : const <String, dynamic>{};
+  }
+
   Future<void> _openResumeBuilder() async {
     await Navigator.push<void>(
       context,
       MaterialPageRoute(
         builder: (_) => ResumeBuilderWizard(
+          knownEssentials: _essentialsOf(_pesoFormData),
           initialValues: <String, String>{
             'firstName': _accountProfile['firstName']?.toString() ?? '',
             'lastName': _accountProfile['lastName']?.toString() ?? '',
@@ -1267,7 +1309,7 @@ class _UserProfileState extends State<UserProfile> {
           _nameController.text = _userName;
         }
       });
-      PesoTheme.setMode(darkMode ? ThemeMode.dark : ThemeMode.light);
+      ThemePreferences.applyProfileDarkMode(darkMode);
       unawaited(_translateSelectedJob());
       unawaited(_refreshCareerRecommendations());
       if (_accountDocuments.isNotEmpty &&
@@ -1344,6 +1386,7 @@ class _UserProfileState extends State<UserProfile> {
       MaterialPageRoute(
         builder: (_) => PesoRegistrationWizard(
           savedFormData: _pesoFormData,
+          knownEssentials: _essentialsOf(_resumeData),
           initialValues: <String, String>{
             'firstName': _accountProfile['firstName']?.toString() ?? '',
             'lastName': _accountProfile['lastName']?.toString() ?? '',
@@ -1841,13 +1884,14 @@ class _UserProfileState extends State<UserProfile> {
   Widget _buildTopNavBar() {
     final screenWidth = MediaQuery.sizeOf(context).width;
     final compactDesktop = screenWidth < 1700;
-    final smallPhone = screenWidth < 380;
+    // Phones up to ~420px wide get the tighter header so "JobKonek" fits.
+    final smallPhone = screenWidth < 420;
     final theme = Theme.of(context);
     final navText = theme.colorScheme.onSurface;
     if (screenWidth < 1100) {
       return Container(
-        height: 72,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        height: 64,
+        padding: EdgeInsets.symmetric(horizontal: smallPhone ? 10 : 16),
         decoration: BoxDecoration(
           color: theme.colorScheme.surface,
           boxShadow: [
@@ -1861,9 +1905,9 @@ class _UserProfileState extends State<UserProfile> {
         child: Row(
           children: [
             Container(
-              width: smallPhone ? 40 : 52,
-              height: smallPhone ? 40 : 52,
-              padding: const EdgeInsets.all(4),
+              width: smallPhone ? 44 : 52,
+              height: smallPhone ? 44 : 52,
+              padding: EdgeInsets.all(smallPhone ? 2 : 4),
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   colors: [_primary, const Color(0xFF3C8261)],
@@ -1882,8 +1926,8 @@ class _UserProfileState extends State<UserProfile> {
                   color: Colors.white,
                   child: Image.asset(
                     'lib/assets/peso_app_icon.png',
-                    width: smallPhone ? 32 : 44,
-                    height: smallPhone ? 32 : 44,
+                    width: smallPhone ? 40 : 44,
+                    height: smallPhone ? 40 : 44,
                     fit: BoxFit.contain,
                   ),
                 ),
@@ -1897,8 +1941,9 @@ class _UserProfileState extends State<UserProfile> {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: navText,
-                  fontSize: smallPhone ? 17 : 22,
-                  fontWeight: FontWeight.w900,
+                  fontSize: smallPhone ? 18 : 22,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.3,
                 ),
               ),
             ),
@@ -1918,8 +1963,9 @@ class _UserProfileState extends State<UserProfile> {
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   visualDensity: VisualDensity.compact,
                   textStyle: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
+                    fontFamily: 'Inter',
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
                   ),
                   shape: const StadiumBorder(),
                 ),
@@ -1928,12 +1974,34 @@ class _UserProfileState extends State<UserProfile> {
             if (screenWidth >= 340)
               IconButton(
                 tooltip: 'PESO application notifications',
+                visualDensity: VisualDensity.compact,
                 icon: const Icon(Icons.notifications_outlined),
                 onPressed: () => unawaited(_openNotifications()),
               ),
+            // Tabs live in the bottom navigation bar; this menu only holds
+            // account actions so nothing is listed twice.
             PopupMenuButton<int>(
-              tooltip: 'Open dashboard navigation',
-              icon: Icon(Icons.menu, color: _primary),
+              key: const Key('jobseeker-account-menu'),
+              tooltip: 'Open account menu',
+              position: PopupMenuPosition.under,
+              padding: const EdgeInsets.all(4),
+              icon: Container(
+                padding: const EdgeInsets.all(2),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: _selectedIndex == 4
+                        ? context.pesoAccent
+                        : context.pesoBorder,
+                    width: 2,
+                  ),
+                ),
+                child: PesoProfileAvatar(
+                  radius: 15,
+                  style: _accountProfile['avatarStyle']?.toString() ?? 'person',
+                  photoBytes: _profilePhotoBytes,
+                ),
+              ),
               onSelected: (value) async {
                 if (value == 6) {
                   await _logoutAndReturnToLanding();
@@ -1945,14 +2013,39 @@ class _UserProfileState extends State<UserProfile> {
               },
               itemBuilder: (context) => [
                 if (screenWidth < 340)
-                  const PopupMenuItem(value: 7, child: Text('Notifications')),
-                PopupMenuItem(value: 0, child: Text('Job Feed')),
-                PopupMenuItem(value: 1, child: Text('AI Profile')),
-                PopupMenuItem(value: 5, child: Text('Vacancies')),
-                PopupMenuItem(value: 2, child: Text('Outcomes')),
-                PopupMenuItem(value: 3, child: Text('Settings')),
-                PopupMenuItem(value: 4, child: Text('My Account')),
-                PopupMenuItem(value: 6, child: Text('Logout')),
+                  const PopupMenuItem(
+                    value: 7,
+                    child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.notifications_outlined),
+                      title: Text('Notifications'),
+                    ),
+                  ),
+                const PopupMenuItem(
+                  value: 4,
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.manage_accounts_outlined),
+                    title: Text('My Account'),
+                  ),
+                ),
+                const PopupMenuDivider(),
+                PopupMenuItem(
+                  value: 6,
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      Icons.logout_rounded,
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                    title: Text(
+                      'Logout',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+                ),
               ],
             ),
           ],
@@ -2126,74 +2219,102 @@ class _UserProfileState extends State<UserProfile> {
   }
 
   Widget _buildCompactNavigation() {
-    const destinations = <({int index, String label, IconData icon})>[
-      (index: 0, label: 'Job Feed', icon: Icons.work_outline_rounded),
-      (index: 1, label: 'AI Profile', icon: Icons.auto_awesome_outlined),
-      (index: 5, label: 'Vacancies', icon: Icons.business_center_outlined),
-      (index: 2, label: 'Outcomes', icon: Icons.task_alt_rounded),
-      (index: 3, label: 'Settings', icon: Icons.settings_outlined),
-    ];
+    const destinations =
+        <({int index, String label, IconData icon, IconData activeIcon})>[
+          (
+            index: 0,
+            label: 'Job Feed',
+            icon: Icons.work_outline_rounded,
+            activeIcon: Icons.work_rounded,
+          ),
+          (
+            index: 1,
+            label: 'AI Profile',
+            icon: Icons.auto_awesome_outlined,
+            activeIcon: Icons.auto_awesome,
+          ),
+          (
+            index: 5,
+            label: 'Vacancies',
+            icon: Icons.business_center_outlined,
+            activeIcon: Icons.business_center_rounded,
+          ),
+          (
+            index: 2,
+            label: 'Outcomes',
+            icon: Icons.task_alt_rounded,
+            activeIcon: Icons.task_alt_rounded,
+          ),
+          (
+            index: 3,
+            label: 'Settings',
+            icon: Icons.settings_outlined,
+            activeIcon: Icons.settings_rounded,
+          ),
+        ];
     final animationDuration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : const Duration(milliseconds: 220);
 
     Widget buildDestination(
-      ({int index, String label, IconData icon}) destination,
+      ({int index, String label, IconData icon, IconData activeIcon})
+      destination,
     ) {
       final active = destination.index == _selectedIndex;
+      final foreground = active ? context.pesoAccent : context.pesoTextMuted;
       return Expanded(
         child: Semantics(
           button: true,
           selected: active,
           label: destination.label,
+          excludeSemantics: true,
           child: Material(
             color: Colors.transparent,
             child: InkWell(
               key:
                   _tourTabKey(destination.index) ??
                   ValueKey<String>('jobseeker-mobile-tab-${destination.index}'),
-              borderRadius: BorderRadius.circular(14),
-              onTap: () => setState(() => _selectedIndex = destination.index),
+              borderRadius: BorderRadius.circular(16),
+              onTap: () {
+                if (_selectedIndex == destination.index) return;
+                HapticFeedback.selectionClick();
+                setState(() => _selectedIndex = destination.index);
+              },
               child: Padding(
-                padding: const EdgeInsets.only(top: 6, bottom: 4),
+                padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    AnimatedScale(
+                    // Material 3 style pill behind the active icon.
+                    AnimatedContainer(
                       duration: animationDuration,
                       curve: Curves.easeOutCubic,
-                      scale: active ? 1 : 0.96,
-                      child: AnimatedContainer(
-                        duration: animationDuration,
-                        curve: Curves.easeOutCubic,
-                        width: 42,
-                        height: 42,
-                        decoration: BoxDecoration(
-                          color: active
-                              ? const Color(0xFF138B4B)
-                              : Colors.transparent,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          destination.icon,
-                          size: 20,
-                          color: active
-                              ? Colors.white
-                              : const Color(0xFFBDCCC3),
+                      width: active ? 56 : 40,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: active
+                            ? context.pesoSoftGreen
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(
+                          PesoTokens.radiusFull,
                         ),
                       ),
+                      child: Icon(
+                        active ? destination.activeIcon : destination.icon,
+                        size: 22,
+                        color: foreground,
+                      ),
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 4),
                     AnimatedDefaultTextStyle(
                       duration: animationDuration,
                       curve: Curves.easeOutCubic,
                       style: TextStyle(
-                        color: active
-                            ? const Color(0xFF59D88A)
-                            : const Color(0xFFBDCCC3),
-                        fontSize: 9,
+                        fontFamily: PesoTokens.fontFamily,
+                        color: foreground,
+                        fontSize: 11.5,
                         height: 1.1,
-                        fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                        fontWeight: active ? FontWeight.w700 : FontWeight.w500,
                       ),
                       child: Text(
                         destination.label,
@@ -2210,22 +2331,31 @@ class _UserProfileState extends State<UserProfile> {
       );
     }
 
-    return SafeArea(
-      top: false,
-      child: Container(
-        key: const Key('jobseeker-mobile-navigation'),
-        height: 78,
-        decoration: BoxDecoration(
-          color: const Color(0xFF071A13),
-          border: Border(
-            top: BorderSide(color: Colors.white.withValues(alpha: 0.09)),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: context.pesoSurface,
+        border: Border(top: BorderSide(color: context.pesoBorder)),
+        boxShadow: context.isPesoDark
+            ? null
+            : const [
+                BoxShadow(
+                  color: Color(0x0F0F2A1E),
+                  blurRadius: 12,
+                  offset: Offset(0, -2),
+                ),
+              ],
+      ),
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          key: const Key('jobseeker-mobile-navigation'),
+          height: 68,
+          child: Row(
+            children: [
+              for (final destination in destinations)
+                buildDestination(destination),
+            ],
           ),
-        ),
-        child: Row(
-          children: [
-            for (final destination in destinations)
-              buildDestination(destination),
-          ],
         ),
       ),
     );
@@ -2362,94 +2492,102 @@ class _UserProfileState extends State<UserProfile> {
     ),
   );
 
+  /// The job feed, also used to show a job's full details from Vacancies.
+  UserJobFeedTab _buildJobFeedTab() {
+    return UserJobFeedTab(
+      userName: _userName,
+      profilePhotoBytes: _profilePhotoBytes,
+      avatarStyle: _accountProfile['avatarStyle']?.toString() ?? 'person',
+      events: _pesoEvents,
+      eventsLoading: _eventsLoading,
+      eventsLoadError: _eventsLoadError,
+      onRetryEvents: () => unawaited(_loadPublicEvents()),
+      availableJobs: _filteredAvailableJobs(),
+      jobsLoading: _jobsLoading,
+      jobLoadError: _jobLoadError,
+      onRetryJobs: () => unawaited(_loadJobPostings()),
+      onSeeAllVacancies: () {
+        setState(() => _selectedIndex = 5);
+      },
+      hasMoreJobs: _nextJobPageToken != null,
+      loadingMoreJobs: _loadingMoreJobs,
+      onLoadMoreJobs: () => unawaited(_loadMoreJobPostings()),
+      interestLabels: recognizedJobInterests(_preferredOccupation),
+      preferredOccupation: _preferredOccupation,
+      translatedJob:
+          _jobTranslationCache['${_selectedJob?['id']}|$_selectedLanguage'],
+      translationLoading: _translationPending.contains(
+        '${_selectedJob?['id']}|$_selectedLanguage',
+      ),
+      translationFailed: _translationErrors.contains(
+        '${_selectedJob?['id']}|$_selectedLanguage',
+      ),
+      onRetryTranslation: () =>
+          unawaited(_translateSelectedJob(forceRetry: true)),
+      linkedRoles: _linkedRolesForSelectedNotice(),
+      onCompareRoles: _compareNoticeRoles,
+      searchController: _jobSearchController,
+      searchQuery: _jobSearchQuery,
+      onSearchChanged: (query) {
+        setState(() {
+          _jobSearchQuery = query;
+          _selectedJobCompany = '';
+          final visible = _filteredAvailableJobs();
+          _selectedJob = visible.isEmpty ? null : visible.first;
+          _hasManuallySelectedJob = false;
+        });
+        _scheduleJobSearch();
+      },
+      selectedLanguage: _selectedLanguage,
+      newRegistration: widget.newRegistration,
+      selectedCategory: _selectedJobCategory,
+      onCategoryChanged: (category) {
+        final visible = _filteredAvailableJobs(category, '');
+        setState(() {
+          _selectedJobCategory = category;
+          _selectedJobCompany = '';
+          _selectedJob = visible.isEmpty ? null : visible.first;
+          _hasManuallySelectedJob = false;
+        });
+        unawaited(_loadJobPostings());
+      },
+      companyOptions:
+          _availableJobs
+              .where(PesoJobCategories.isVisible)
+              .map((job) => job['company']?.toString().trim() ?? '')
+              .where((name) => name.isNotEmpty)
+              .toSet()
+              .toList()
+            ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase())),
+      selectedCompany: _selectedJobCompany,
+      onCompanyChanged: (company) {
+        final visible = _filteredAvailableJobs(null, company);
+        setState(() {
+          _selectedJobCompany = company;
+          _selectedJob = visible.isEmpty ? null : visible.first;
+          _hasManuallySelectedJob = false;
+        });
+      },
+      selectedJob: _selectedJob,
+      onSelectJob: (job) {
+        setState(() {
+          _selectedJob = job;
+          _hasManuallySelectedJob = true;
+        });
+        unawaited(_translateSelectedJob());
+      },
+      onEvaluateJob: _evaluateJobQualification,
+      translate: _translate,
+      primary: _primary,
+      textDark: _textDark,
+      textLight: _textLight,
+    );
+  }
+
   Widget _buildCurrentView() {
     switch (_selectedIndex) {
       case 0:
-        return UserJobFeedTab(
-          userName: _userName,
-          profilePhotoBytes: _profilePhotoBytes,
-          avatarStyle: _accountProfile['avatarStyle']?.toString() ?? 'person',
-          events: _pesoEvents,
-          eventsLoading: _eventsLoading,
-          eventsLoadError: _eventsLoadError,
-          onRetryEvents: () => unawaited(_loadPublicEvents()),
-          availableJobs: _filteredAvailableJobs(),
-          jobsLoading: _jobsLoading,
-          jobLoadError: _jobLoadError,
-          onRetryJobs: () => unawaited(_loadJobPostings()),
-          hasMoreJobs: _nextJobPageToken != null,
-          loadingMoreJobs: _loadingMoreJobs,
-          onLoadMoreJobs: () => unawaited(_loadMoreJobPostings()),
-          interestLabels: recognizedJobInterests(_preferredOccupation),
-          preferredOccupation: _preferredOccupation,
-          translatedJob:
-              _jobTranslationCache['${_selectedJob?['id']}|$_selectedLanguage'],
-          translationLoading: _translationPending.contains(
-            '${_selectedJob?['id']}|$_selectedLanguage',
-          ),
-          translationFailed: _translationErrors.contains(
-            '${_selectedJob?['id']}|$_selectedLanguage',
-          ),
-          onRetryTranslation: () =>
-              unawaited(_translateSelectedJob(forceRetry: true)),
-          linkedRoles: _linkedRolesForSelectedNotice(),
-          onCompareRoles: _compareNoticeRoles,
-          searchController: _jobSearchController,
-          searchQuery: _jobSearchQuery,
-          onSearchChanged: (query) {
-            setState(() {
-              _jobSearchQuery = query;
-              _selectedJobCompany = '';
-              final visible = _filteredAvailableJobs();
-              _selectedJob = visible.isEmpty ? null : visible.first;
-              _hasManuallySelectedJob = false;
-            });
-            _scheduleJobSearch();
-          },
-          selectedLanguage: _selectedLanguage,
-          newRegistration: widget.newRegistration,
-          selectedCategory: _selectedJobCategory,
-          onCategoryChanged: (category) {
-            final visible = _filteredAvailableJobs(category, '');
-            setState(() {
-              _selectedJobCategory = category;
-              _selectedJobCompany = '';
-              _selectedJob = visible.isEmpty ? null : visible.first;
-              _hasManuallySelectedJob = false;
-            });
-            unawaited(_loadJobPostings());
-          },
-          companyOptions:
-              _availableJobs
-                  .where(PesoJobCategories.isVisible)
-                  .map((job) => job['company']?.toString().trim() ?? '')
-                  .where((name) => name.isNotEmpty)
-                  .toSet()
-                  .toList()
-                ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase())),
-          selectedCompany: _selectedJobCompany,
-          onCompanyChanged: (company) {
-            final visible = _filteredAvailableJobs(null, company);
-            setState(() {
-              _selectedJobCompany = company;
-              _selectedJob = visible.isEmpty ? null : visible.first;
-              _hasManuallySelectedJob = false;
-            });
-          },
-          selectedJob: _selectedJob,
-          onSelectJob: (job) {
-            setState(() {
-              _selectedJob = job;
-              _hasManuallySelectedJob = true;
-            });
-            unawaited(_translateSelectedJob());
-          },
-          onEvaluateJob: _evaluateJobQualification,
-          translate: _translate,
-          primary: _primary,
-          textDark: _textDark,
-          textLight: _textLight,
-        );
+        return _buildJobFeedTab();
       case 1:
         return _buildAccountDashboardTab();
       case 2:
@@ -2493,8 +2631,10 @@ class _UserProfileState extends State<UserProfile> {
             _persistPreferences();
           },
           darkMode: PesoTheme.themeMode.value == ThemeMode.dark,
-          onDarkModeChanged: (darkMode) {
-            PesoTheme.setMode(darkMode ? ThemeMode.dark : ThemeMode.light);
+          themeMode: PesoTheme.themeMode.value,
+          onThemeModeChanged: (mode) {
+            unawaited(ThemePreferences.save(mode));
+            setState(() {});
             _persistPreferences();
           },
           shareNsrpProfile: _shareNsrpProfile,
@@ -2518,6 +2658,8 @@ class _UserProfileState extends State<UserProfile> {
       case 4:
         return _buildAccountDashboardTab();
       case 5:
+        // Keeps a details pop-up opened from Vacancies in sync with translations.
+        publishJobFeedForDialogs(_buildJobFeedTab());
         return UserVacanciesTab(
           jobs: _availableJobs
               .where(PesoJobCategories.isVisible)
@@ -2525,17 +2667,15 @@ class _UserProfileState extends State<UserProfile> {
           jobsLoading: _jobsLoading,
           jobLoadError: _jobLoadError,
           onRetryJobs: () => unawaited(_loadJobPostings()),
+          // Full details open in a pop-up; the user stays on Vacancies
+          // instead of being moved to the matched job feed.
           onOpenJob: (job) {
-            _jobSearchController.clear();
             setState(() {
-              _jobSearchQuery = '';
-              _selectedJobCategory = PesoJobCategories.all;
-              _selectedJobCompany = '';
               _selectedJob = job;
               _hasManuallySelectedJob = true;
-              _selectedIndex = 0;
             });
             unawaited(_translateSelectedJob());
+            unawaited(_buildJobFeedTab().showJobDetails(context, job));
           },
         );
       default:
@@ -2564,6 +2704,13 @@ class _UserProfileState extends State<UserProfile> {
       AppToast.info(
         context,
         'This job is no longer in the active feed. Check the latest openings before applying.',
+      );
+      return;
+    }
+    if (candidates.first['isHistoricalListing'] == true) {
+      AppToast.info(
+        context,
+        'This historical PESO listing is for reference only. Confirm current availability with PESO Montalban before applying.',
       );
       return;
     }
@@ -2604,11 +2751,12 @@ class _UserProfileState extends State<UserProfile> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('Send application to PESO?'),
+        title: const Text('Apply for this job?'),
         content: const Text(
-          'Your screening answers and the selected job will be submitted to the PESO office for review. '
+          'Your screening answers and the selected job will be saved to your JobKonek account. '
+          'The IT Admin includes saved applications in the report sent to PESO Montalban for review. '
           'This is optional; the readiness report itself is not an application. '
-          'Submitting does not guarantee an interview or an offer.',
+          'Applying does not guarantee an interview or an offer.',
         ),
         actions: [
           TextButton(
@@ -2617,7 +2765,7 @@ class _UserProfileState extends State<UserProfile> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Submit my application'),
+            child: const Text('Save my application'),
           ),
         ],
       ),
@@ -2653,11 +2801,11 @@ class _UserProfileState extends State<UserProfile> {
             children: [
               Icon(Icons.check_circle_rounded, color: Color(0xFF218352)),
               SizedBox(width: 10),
-              Expanded(child: Text('Application submitted')),
+              Expanded(child: Text('Application saved')),
             ],
           ),
           content: const Text(
-            'PESO received your application for review. This is not an employer hiring decision or guarantee of an interview. View its progress in Outcomes.',
+            'Your application is saved and waiting for the next PESO report. This is not an employer hiring decision or guarantee of an interview. Track it in Outcomes.',
           ),
           actions: [
             FilledButton(
@@ -2981,6 +3129,13 @@ class _UserProfileState extends State<UserProfile> {
       return;
     }
     final job = matches.first;
+    if (job['isHistoricalListing'] == true) {
+      AppToast.info(
+        context,
+        'This historical PESO listing is for reference only. Current availability is not confirmed.',
+      );
+      return;
+    }
     await _runJobMatch(report, job);
     if (!mounted) return;
     setState(() => _selectedIndex = 2);

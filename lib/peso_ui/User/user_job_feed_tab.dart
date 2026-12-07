@@ -11,11 +11,87 @@ import 'notice_role_selector.dart';
 import '../Reusable_Designs/responsive_layout.dart';
 import '../Reusable_Designs/animated_entrance.dart';
 import '../Reusable_Designs/peso_premium_ui.dart';
+import '../Reusable_Designs/design_tokens.dart';
+import '../Reusable_Designs/facebook_source_badge.dart';
+import '../Reusable_Designs/peso_components.dart';
 import '../Reusable_Designs/peso_theme.dart';
 import '../Reusable_Designs/peso_events_calendar.dart';
 import 'user_profile_avatar.dart';
+import 'user_vacancies_tab.dart';
+import '../../peso_models/peso_desk.dart';
 
 void _ignoreCategoryChange(String category) {}
+
+/// The most recently built job feed. An open job-details dialog listens to
+/// this so that a translation (or selection) that arrives after the dialog
+/// was opened is shown immediately instead of a stale snapshot.
+final ValueNotifier<UserJobFeedTab?> _latestJobFeed =
+    ValueNotifier<UserJobFeedTab?>(null);
+
+/// Lets another tab (Vacancies) keep an open job-details pop-up up to date,
+/// for example when a translation arrives after it was opened.
+void publishJobFeedForDialogs(UserJobFeedTab feed) {
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    _latestJobFeed.value = feed;
+  });
+}
+
+/// Jobs may be re-created on reload, so compare by id, not object identity.
+bool _isSameJob(Map<String, dynamic>? a, Map<String, dynamic> b) {
+  if (a == null) return false;
+  if (identical(a, b)) return true;
+  final idA = a['id']?.toString() ?? '';
+  return idA.isNotEmpty && idA == (b['id']?.toString() ?? '');
+}
+
+class _DeferredJobDetailsDialog extends StatefulWidget {
+  const _DeferredJobDetailsDialog({
+    required this.contentBuilder,
+    required this.compact,
+  });
+
+  final WidgetBuilder contentBuilder;
+  final bool compact;
+
+  @override
+  State<_DeferredJobDetailsDialog> createState() =>
+      _DeferredJobDetailsDialogState();
+}
+
+class _DeferredJobDetailsDialogState extends State<_DeferredJobDetailsDialog> {
+  bool _ready = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _ready = true);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_ready) return widget.contentBuilder(context);
+
+    final size = MediaQuery.sizeOf(context);
+    return Dialog(
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: 16,
+        vertical: widget.compact ? 8 : 24,
+      ),
+      child: SizedBox(
+        width: (size.width - 32).clamp(0, 960).toDouble(),
+        height: size.height * (widget.compact ? 0.9 : 0.74),
+        child: const Center(
+          child: CircularProgressIndicator(
+            key: ValueKey('job-details-opening'),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 Future<void> _openPublicPdfSource(String? value) async {
   final uri = Uri.tryParse(value ?? '');
   if (uri == null ||
@@ -42,6 +118,7 @@ class UserJobFeedTab extends StatelessWidget {
   final bool jobsLoading;
   final String? jobLoadError;
   final VoidCallback? onRetryJobs;
+  final VoidCallback? onSeeAllVacancies;
   final bool hasMoreJobs;
   final bool loadingMoreJobs;
   final VoidCallback? onLoadMoreJobs;
@@ -84,6 +161,7 @@ class UserJobFeedTab extends StatelessWidget {
     this.jobsLoading = false,
     this.jobLoadError,
     this.onRetryJobs,
+    this.onSeeAllVacancies,
     this.hasMoreJobs = false,
     this.loadingMoreJobs = false,
     this.onLoadMoreJobs,
@@ -116,11 +194,19 @@ class UserJobFeedTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Publish this build to any open details dialog after the frame, so the
+    // dialog never rebuilds during this widget's own build phase.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _latestJobFeed.value = this;
+    });
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final screenWidth = MediaQuery.sizeOf(context).width;
     final compact = screenWidth < pesoCompactBreakpoint;
     final medium = screenWidth < pesoExpandedBreakpoint;
+    final hasHistoricalListings = availableJobs.any(
+      (job) => job['isHistoricalListing'] == true,
+    );
     final normalizedCompanies =
         companyOptions
             .map((name) => name.trim())
@@ -147,7 +233,9 @@ class UserJobFeedTab extends StatelessWidget {
     final gridJobs = availableJobs
         .where((job) => !featuredIds.contains(job['id'] ?? job['title']))
         .toList(growable: false);
-    final vacancyJobs = gridJobs.isNotEmpty ? gridJobs : availableJobs;
+    final vacancyJobs = (gridJobs.isNotEmpty ? gridJobs : availableJobs)
+        .take(9)
+        .toList(growable: false);
     return SingleChildScrollView(
       padding: EdgeInsets.all(compact ? 16 : (medium ? 24 : 50)),
       child: ColoredBox(
@@ -160,7 +248,11 @@ class UserJobFeedTab extends StatelessWidget {
               children: [
                 FadeSlideEntrance(
                   delay: 0,
-                  child: _buildHeroBanner(context, compact),
+                  child: _buildHeroBanner(
+                    context,
+                    compact,
+                    hasHistoricalListings,
+                  ),
                 ),
                 const SizedBox(height: 12),
                 if (jobsLoading || jobLoadError != null) ...[
@@ -217,6 +309,41 @@ class UserJobFeedTab extends StatelessWidget {
                             ),
                         ],
                       ),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                ],
+                if (hasHistoricalListings) ...[
+                  Container(
+                    key: const ValueKey('historical-job-feed-notice'),
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: colors.tertiaryContainer,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: colors.outlineVariant),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.history_rounded,
+                          color: colors.onTertiaryContainer,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            selectedLanguage == 'English'
+                                ? 'These are historical PESO source listings, not confirmed current openings. Contact PESO Montalban before travelling or applying. Applications are disabled; profile evaluation is available for reference only.'
+                                : 'Mga lumang PESO source listing ito at hindi kumpirmadong bukas pa ngayon. Makipag-ugnayan muna sa PESO Montalban bago bumiyahe o mag-apply. Naka-disable ang aplikasyon; maaari pa ring i-evaluate ang profile bilang gabay lamang.',
+                            style: TextStyle(
+                              color: colors.onTertiaryContainer,
+                              height: 1.45,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(height: 18),
@@ -334,7 +461,9 @@ class UserJobFeedTab extends StatelessWidget {
                 if (searchQuery.trim().isNotEmpty) ...[
                   const SizedBox(height: 10),
                   Text(
-                    '${availableJobs.length} active job ${availableJobs.length == 1 ? 'result' : 'results'} across all categories (AI match not required)',
+                    hasHistoricalListings
+                        ? '${availableJobs.length} historical PESO source ${availableJobs.length == 1 ? 'listing' : 'listings'}'
+                        : '${availableJobs.length} active job ${availableJobs.length == 1 ? 'result' : 'results'} across all categories (AI match not required)',
                     style: TextStyle(
                       color: colors.primary,
                       fontWeight: FontWeight.w700,
@@ -351,7 +480,9 @@ class UserJobFeedTab extends StatelessWidget {
                       Expanded(
                         child: Text(
                           localizedJobHeading(
-                            searchQuery.isNotEmpty
+                            hasHistoricalListings && searchQuery.isEmpty
+                                ? 'HISTORICAL SOURCE LISTINGS'
+                                : searchQuery.isNotEmpty
                                 ? 'SEARCH RESULTS'
                                 : suggestedCount > 0
                                 ? 'CAREER PATHS TO EXPLORE'
@@ -386,7 +517,13 @@ class UserJobFeedTab extends StatelessWidget {
                 if (searchQuery.isEmpty &&
                     preferredOccupation.trim().isNotEmpty) ...[
                   Text(
-                    suggestedCount > 0
+                    hasHistoricalListings
+                        ? selectedLanguage == 'Tagalog'
+                              ? 'Mga dating PESO source listing ang ipinapakita. Hindi kumpirmado kung bukas pa ang mga posisyon; makipag-ugnayan muna sa PESO Montalban.'
+                              : selectedLanguage == 'Taglish'
+                              ? 'Historical PESO source listings ang ipinapakita. Hindi pa confirmed kung open pa; contact PESO Montalban muna.'
+                              : 'Historical PESO source listings are shown below; current availability is unconfirmed. Contact PESO Montalban before applying.'
+                        : suggestedCount > 0
                         ? selectedLanguage == 'Tagalog'
                               ? 'May $suggestedCount na nakapaskil na posisyong kaugnay ng iyong interes: $preferredOccupation. Hindi ito garantiya na kuwalipikado ka; suriin ang mga kailangan ng employer.'
                               : selectedLanguage == 'Taglish'
@@ -561,18 +698,19 @@ class UserJobFeedTab extends StatelessWidget {
                 if (featuredJobs.isNotEmpty) ...[
                   FadeSlideEntrance(
                     delay: 200,
-                    child: SizedBox(
-                      height: compact
-                          ? ((featuredJobs.length + 2) ~/ 3) * 180.0
-                          : (medium ? 198 : 226),
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          final cardWidth = compact
-                              ? constraints.maxWidth / 3 - 8
-                              : (medium ? 164.0 : 242.0);
-                          return FeaturedOpportunitiesCarousel(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        const cardSpacing = 8.0;
+                        final cardWidth = compact
+                            ? (constraints.maxWidth - cardSpacing * 3) / 3
+                            : (medium ? 214.0 : 264.0);
+                        final mobileRowHeight = cardWidth / 0.72 + 18;
+                        return SizedBox(
+                          height: compact
+                              ? mobileRowHeight
+                              : (medium ? 250 : 262),
+                          child: FeaturedOpportunitiesCarousel(
                             itemCount: featuredJobs.length,
-                            gridColumns: compact ? 3 : null,
                             itemBuilder: (context, index) {
                               final job = featuredJobs[index];
                               final categoryLabel = switch (job['category']) {
@@ -584,8 +722,7 @@ class UserJobFeedTab extends StatelessWidget {
                                 PesoJobCategories.gip => 'GIP',
                                 _ => 'New posting',
                               };
-                              final logoUrl = (job['logoUrl']?.toString() ?? '')
-                                  .trim();
+                              final logoUrl = pesoJobLogoUrl(job);
                               final logoAsset =
                                   PesoEmployerBranding.logoAssetForJob(job);
                               final isSelected = selectedJob == job;
@@ -597,7 +734,11 @@ class UserJobFeedTab extends StatelessWidget {
                                   ? rawMatch.round()
                                   : 0;
                               final bool isTopMatch = matchScore >= 90;
-                              final featuredStatus = matchScore > 0
+                              final isHistorical =
+                                  job['isHistoricalListing'] == true;
+                              final featuredStatus = isHistorical
+                                  ? 'Historical listing'
+                                  : matchScore > 0
                                   ? isTopMatch
                                         ? 'Top match'
                                         : 'Recommended'
@@ -632,8 +773,8 @@ class UserJobFeedTab extends StatelessWidget {
                                           : const Duration(milliseconds: 180),
                                       width: cardWidth,
                                       margin: EdgeInsets.only(
-                                        right: compact ? 8 : 12,
-                                        bottom: 14,
+                                        right: compact ? cardSpacing : 12,
+                                        bottom: compact ? 14 : 14,
                                         top: compact ? 4 : 8,
                                       ),
                                       decoration: BoxDecoration(
@@ -668,7 +809,7 @@ class UserJobFeedTab extends StatelessWidget {
                                               CrossAxisAlignment.start,
                                           children: [
                                             Expanded(
-                                              flex: compact ? 3 : 5,
+                                              flex: 4,
                                               child: Stack(
                                                 fit: StackFit.expand,
                                                 children: [
@@ -681,6 +822,12 @@ class UserJobFeedTab extends StatelessWidget {
                                                         PesoImageAssets.jobFallbackFor(
                                                           job,
                                                         ),
+                                                    cacheWidth:
+                                                        (cardWidth *
+                                                                MediaQuery.devicePixelRatioOf(
+                                                                  context,
+                                                                ))
+                                                            .ceil(),
                                                     fit: BoxFit.cover,
                                                   ),
                                                   Container(
@@ -703,25 +850,29 @@ class UserJobFeedTab extends StatelessWidget {
                                                   if (logoUrl.isNotEmpty ||
                                                       logoAsset != null)
                                                     Positioned(
-                                                      bottom: 12,
-                                                      right: 12,
+                                                      bottom: compact ? 6 : 12,
+                                                      right: compact ? 6 : 12,
                                                       child: Container(
-                                                        width:
-                                                            logoAsset ==
-                                                                PesoEmployerBranding
-                                                                    .puregoldLogoAsset
+                                                        width: compact
+                                                            ? 30
+                                                            : logoAsset ==
+                                                                  PesoEmployerBranding
+                                                                      .puregoldLogoAsset
                                                             ? 88
                                                             : 50,
-                                                        height: 50,
-                                                        padding:
-                                                            const EdgeInsets.all(
-                                                              5,
-                                                            ),
+                                                        height: compact
+                                                            ? 30
+                                                            : 50,
+                                                        padding: EdgeInsets.all(
+                                                          compact ? 3 : 5,
+                                                        ),
                                                         decoration: BoxDecoration(
                                                           color: Colors.white,
                                                           borderRadius:
                                                               BorderRadius.circular(
-                                                                12,
+                                                                compact
+                                                                    ? 8
+                                                                    : 12,
                                                               ),
                                                         ),
                                                         child: PesoEmployerLogo(
@@ -731,19 +882,22 @@ class UserJobFeedTab extends StatelessWidget {
                                                               job['title']
                                                                   ?.toString(),
                                                           logoUrl: logoUrl,
-                                                          size: 24,
+                                                          size: compact
+                                                              ? 18
+                                                              : 24,
                                                         ),
                                                       ),
                                                     ),
-                                                  if (job['category'] != null)
+                                                  if (!compact &&
+                                                      job['category'] != null)
                                                     Positioned(
-                                                      top: medium ? 8 : 15,
+                                                      bottom: medium ? 8 : 12,
                                                       left: medium ? 8 : 15,
                                                       child: Container(
                                                         constraints:
                                                             BoxConstraints(
                                                               maxWidth: medium
-                                                                  ? 88
+                                                                  ? 130
                                                                   : 190,
                                                             ),
                                                         padding:
@@ -768,13 +922,13 @@ class UserJobFeedTab extends StatelessWidget {
                                                               .ellipsis,
                                                           style: TextStyle(
                                                             color: Color(
-                                                              0xFF236349,
+                                                              0xFF006D37,
                                                             ),
                                                             fontSize: medium
-                                                                ? 8
-                                                                : 11,
+                                                                ? 10.5
+                                                                : 11.5,
                                                             fontWeight:
-                                                                FontWeight.w800,
+                                                                FontWeight.w700,
                                                           ),
                                                         ),
                                                       ),
@@ -791,12 +945,12 @@ class UserJobFeedTab extends StatelessWidget {
                                                         child: Container(
                                                           padding:
                                                               const EdgeInsets.symmetric(
-                                                                horizontal: 6,
-                                                                vertical: 4,
+                                                                horizontal: 5,
+                                                                vertical: 3,
                                                               ),
                                                           decoration: BoxDecoration(
                                                             color: const Color(
-                                                              0xFF17352B,
+                                                              0xFF0F2A1E,
                                                             ),
                                                             borderRadius:
                                                                 BorderRadius.circular(
@@ -832,7 +986,18 @@ class UserJobFeedTab extends StatelessWidget {
                                                                 ),
                                                               ],
                                                               Text(
-                                                                featuredStatus,
+                                                                compact
+                                                                    ? isHistorical
+                                                                          ? 'Historical'
+                                                                          : matchScore >
+                                                                                0
+                                                                          ? '$matchScore%'
+                                                                          : 'New'
+                                                                    : featuredStatus,
+                                                                maxLines: 1,
+                                                                overflow:
+                                                                    TextOverflow
+                                                                        .ellipsis,
                                                                 style: TextStyle(
                                                                   color:
                                                                       isTopMatch
@@ -844,8 +1009,10 @@ class UserJobFeedTab extends StatelessWidget {
                                                                       FontWeight
                                                                           .bold,
                                                                   fontSize:
-                                                                      medium
-                                                                      ? 8
+                                                                      compact
+                                                                      ? 8.5
+                                                                      : medium
+                                                                      ? 10.5
                                                                       : 12,
                                                                 ),
                                                               ),
@@ -859,149 +1026,12 @@ class UserJobFeedTab extends StatelessWidget {
                                               ),
                                             ),
                                             Expanded(
-                                              flex: compact ? 5 : 4,
-                                              child: Padding(
-                                                padding: EdgeInsets.symmetric(
-                                                  horizontal: compact
-                                                      ? 7
-                                                      : (medium ? 8 : 12),
-                                                  vertical: compact
-                                                      ? 5
-                                                      : (medium ? 5 : 12),
-                                                ),
-                                                child: Column(
-                                                  crossAxisAlignment:
-                                                      CrossAxisAlignment.start,
-                                                  mainAxisAlignment:
-                                                      MainAxisAlignment
-                                                          .spaceBetween,
-                                                  children: [
-                                                    Text(
-                                                      localizedNoticeTitle(
-                                                        job['title']
-                                                                ?.toString() ??
-                                                            '',
-                                                        selectedLanguage,
-                                                      ),
-                                                      style: TextStyle(
-                                                        fontSize: compact
-                                                            ? 10
-                                                            : (medium
-                                                                  ? 13
-                                                                  : 15),
-                                                        fontWeight:
-                                                            FontWeight.w900,
-                                                        color: colors.onSurface,
-                                                        height: 1.2,
-                                                      ),
-                                                      maxLines: medium ? 1 : 2,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                    ),
-                                                    Row(
-                                                      children: [
-                                                        Icon(
-                                                          Icons.business,
-                                                          size: 14,
-                                                          color: colors
-                                                              .onSurfaceVariant,
-                                                        ),
-                                                        const SizedBox(
-                                                          width: 5,
-                                                        ),
-                                                        Expanded(
-                                                          child: Text(
-                                                            job['company'],
-                                                            style: TextStyle(
-                                                              fontSize: compact
-                                                                  ? 9
-                                                                  : (medium
-                                                                        ? 11
-                                                                        : 14),
-                                                              color: colors
-                                                                  .onSurfaceVariant,
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w600,
-                                                            ),
-                                                            maxLines: 1,
-                                                            overflow:
-                                                                TextOverflow
-                                                                    .ellipsis,
-                                                          ),
-                                                        ),
-                                                      ],
-                                                    ),
-                                                    Row(
-                                                      children: [
-                                                        Flexible(
-                                                          child: Container(
-                                                            padding:
-                                                                const EdgeInsets.symmetric(
-                                                                  horizontal: 6,
-                                                                  vertical: 3,
-                                                                ),
-                                                            decoration: BoxDecoration(
-                                                              color: context
-                                                                  .pesoSoftGreen,
-                                                              borderRadius:
-                                                                  BorderRadius.circular(
-                                                                    12,
-                                                                  ),
-                                                            ),
-                                                            child: Text(
-                                                              matchScore > 0
-                                                                  ? compact
-                                                                        ? '+$matchScore%'
-                                                                        : '$matchScore% Match'
-                                                                  : 'PESO Verified',
-                                                              maxLines: 1,
-                                                              overflow:
-                                                                  TextOverflow
-                                                                      .ellipsis,
-                                                              style: TextStyle(
-                                                                color: context
-                                                                    .pesoAccent,
-                                                                fontSize:
-                                                                    compact
-                                                                    ? 8
-                                                                    : (medium
-                                                                          ? 8
-                                                                          : 10),
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .w800,
-                                                              ),
-                                                            ),
-                                                          ),
-                                                        ),
-                                                        const SizedBox(
-                                                          width: 4,
-                                                        ),
-                                                        Text(
-                                                          'Details',
-                                                          style: TextStyle(
-                                                            color:
-                                                                colors.primary,
-                                                            fontSize: medium
-                                                                ? 8
-                                                                : 10,
-                                                            fontWeight:
-                                                                FontWeight.w800,
-                                                          ),
-                                                        ),
-                                                        Icon(
-                                                          Icons
-                                                              .arrow_forward_rounded,
-                                                          size: medium
-                                                              ? 11
-                                                              : 14,
-                                                          color: colors.primary,
-                                                        ),
-                                                      ],
-                                                    ),
-                                                  ],
-                                                ),
+                                              flex: 5,
+                                              child: _matchCardBody(
+                                                context,
+                                                job,
+                                                matchScore,
+                                                compact: compact,
                                               ),
                                             ),
                                           ],
@@ -1012,9 +1042,9 @@ class UserJobFeedTab extends StatelessWidget {
                                 ),
                               );
                             },
-                          );
-                        },
-                      ),
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ],
@@ -1060,7 +1090,100 @@ class UserJobFeedTab extends StatelessWidget {
     );
   }
 
-  Widget _buildHeroBanner(BuildContext context, bool compact) {
+  /// Title, employer and match score for a featured card. Sizes stay
+  /// readable on phones (no text below 11.5px).
+  Widget _matchCardBody(
+    BuildContext context,
+    Map<String, dynamic> job,
+    int matchScore, {
+    required bool compact,
+  }) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        compact ? 8 : 14,
+        compact ? 7 : 12,
+        compact ? 8 : 14,
+        compact ? 7 : 12,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            localizedNoticeTitle(
+              job['title']?.toString() ?? '',
+              selectedLanguage,
+            ),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: compact ? 11.5 : 15,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.2,
+              color: context.pesoTextPrimary,
+              height: compact ? 1.15 : 1.25,
+            ),
+          ),
+          SizedBox(height: compact ? 3 : 4),
+          Row(
+            children: [
+              Icon(
+                Icons.business_rounded,
+                size: compact ? 10 : 14,
+                color: context.pesoTextMuted,
+              ),
+              SizedBox(width: compact ? 3 : 5),
+              Expanded(
+                child: Text(
+                  job['company']?.toString() ?? '',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: compact ? 9.5 : 13,
+                    color: context.pesoTextSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const Spacer(),
+          Row(
+            children: [
+              Flexible(
+                child: PesoStatusChip(
+                  label: '$matchScore% match',
+                  tone: matchScore >= 90 ? PesoTone.gold : PesoTone.success,
+                  icon: Icons.auto_awesome_rounded,
+                  dense: true,
+                ),
+              ),
+              if (!compact) ...[
+                const SizedBox(width: 6),
+                Text(
+                  'Details',
+                  style: TextStyle(
+                    color: context.pesoAccent,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Icon(
+                  Icons.arrow_forward_rounded,
+                  size: 15,
+                  color: context.pesoAccent,
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHeroBanner(
+    BuildContext context,
+    bool compact,
+    bool hasHistoricalListings,
+  ) {
     final greeting = newRegistration
         ? selectedLanguage == 'Tagalog'
               ? 'Maligayang pagdating sa JobKonek, ${userName.split(" ")[0]}!'
@@ -1068,7 +1191,11 @@ class UserJobFeedTab extends StatelessWidget {
               ? 'Welcome sa JobKonek, ${userName.split(" ")[0]}!'
               : 'Welcome to JobKonek, ${userName.split(" ")[0]}!'
         : translate('Welcome back, ${userName.split(" ")[0]}!');
-    final description = selectedLanguage == 'English'
+    final description = hasHistoricalListings
+        ? selectedLanguage == 'English'
+              ? 'Historical PESO source listings; current availability is not confirmed.'
+              : 'Mga dating PESO source listing; hindi kumpirmado kung bukas pa ngayon.'
+        : selectedLanguage == 'English'
         ? 'Recommended PESO Montalban openings matched to your profile.'
         : 'Mga inirerekomendang trabaho sa PESO Montalban na tugma sa iyong profile.';
     return HoverGlow(
@@ -1077,23 +1204,25 @@ class UserJobFeedTab extends StatelessWidget {
       child: Container(
         width: double.infinity,
         padding: EdgeInsets.symmetric(
-          horizontal: compact ? 14 : 18,
-          vertical: compact ? 12 : 15,
+          horizontal: compact ? 16 : 22,
+          vertical: compact ? 14 : 18,
         ),
         decoration: BoxDecoration(
           gradient: const LinearGradient(
-            colors: [Color(0xFF78A88E), Color(0xFF176B49)],
+            colors: [PesoTokens.brandGreenDark, PesoTokens.brandGreen],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
-          borderRadius: BorderRadius.circular(13),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x22115E3A),
-              blurRadius: 14,
-              offset: Offset(0, 5),
-            ),
-          ],
+          borderRadius: BorderRadius.circular(PesoTokens.radiusLG),
+          boxShadow: context.isPesoDark
+              ? null
+              : const [
+                  BoxShadow(
+                    color: Color(0x1A00552A),
+                    blurRadius: 16,
+                    offset: Offset(0, 6),
+                  ),
+                ],
         ),
         child: Row(
           children: [
@@ -1148,20 +1277,21 @@ class UserJobFeedTab extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: Colors.white,
-                      fontSize: compact ? 16 : 18,
-                      fontWeight: FontWeight.w900,
-                      height: 1.15,
+                      fontSize: compact ? 17 : 20,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.3,
+                      height: 1.2,
                     ),
                   ),
-                  const SizedBox(height: 3),
+                  const SizedBox(height: 4),
                   Text(
                     description,
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: Color(0xFFD7ECDD),
-                      fontSize: compact ? 11 : 12,
-                      height: 1.3,
+                      color: Colors.white.withValues(alpha: 0.85),
+                      fontSize: compact ? 13 : 14,
+                      height: 1.4,
                     ),
                   ),
                 ],
@@ -1231,13 +1361,23 @@ class UserJobFeedTab extends StatelessWidget {
   }
 
   Widget _buildWalkInDeskCard(BuildContext context) {
+    // Details come from Admin → Job Postings → PESO Desk.
+    return ValueListenableBuilder<PesoDeskInfo>(
+      valueListenable: PesoDeskStore.current,
+      builder: (context, desk, _) => _deskCard(context, desk),
+    );
+  }
+
+  Widget _deskCard(BuildContext context, PesoDeskInfo desk) {
     final colors = Theme.of(context).colorScheme;
+    final open = desk.isOpenAt(DateTime.now());
     return Container(
+      key: const ValueKey('peso-desk-card'),
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
         color: context.pesoSurface,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(PesoTokens.radiusLG),
         border: Border.all(color: context.pesoBorder),
       ),
       child: Row(
@@ -1260,25 +1400,40 @@ class UserJobFeedTab extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'PESO Walk-in & LRA Desk',
+                  desk.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: colors.onSurface,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w900,
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-                SizedBox(height: 3),
+                const SizedBox(height: 3),
                 Text(
-                  '2nd Flr, Montalban Municipal Hall · Mon–Fri, 8:00 AM–5:00 PM',
-                  maxLines: 1,
+                  '${desk.location} · ${desk.hoursLabel}',
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: colors.onSurfaceVariant,
-                    fontSize: 10.5,
+                    fontSize: 12.5,
+                    height: 1.4,
                   ),
                 ),
+                if (desk.notice.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    desk.notice,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.onSurface,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      height: 1.4,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -1286,20 +1441,28 @@ class UserJobFeedTab extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
             decoration: BoxDecoration(
-              color: colors.secondaryContainer,
+              color: open
+                  ? colors.secondaryContainer
+                  : colors.surfaceContainerHighest,
               borderRadius: BorderRadius.circular(20),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.circle, size: 7, color: colors.primary),
-                SizedBox(width: 5),
+                Icon(
+                  Icons.circle,
+                  size: 7,
+                  color: open ? colors.primary : colors.outline,
+                ),
+                const SizedBox(width: 5),
                 Text(
-                  'Open',
+                  open ? 'Open' : 'Closed',
                   style: TextStyle(
-                    color: colors.onSecondaryContainer,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w900,
+                    color: open
+                        ? colors.onSecondaryContainer
+                        : colors.onSurfaceVariant,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ],
@@ -1315,6 +1478,9 @@ class UserJobFeedTab extends StatelessWidget {
     List<Map<String, dynamic>> jobs,
     bool compact,
   ) {
+    final hasHistoricalListings = jobs.any(
+      (job) => job['isHistoricalListing'] == true,
+    );
     return Container(
       key: const ValueKey('job-feed-vacancy-section'),
       width: double.infinity,
@@ -1344,22 +1510,19 @@ class UserJobFeedTab extends StatelessWidget {
           _sectionHeading(
             context,
             'Job Vacancies',
-            trailing: onLoadMoreJobs != null
-                ? TextButton(
-                    onPressed: loadingMoreJobs ? null : onLoadMoreJobs,
-                    child: const Text('See all'),
-                  )
-                : Text(
-                    selectedLanguage == 'English' ? 'See all' : 'Tingnan lahat',
-                    style: TextStyle(
-                      color: context.pesoAccent,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 12,
-                    ),
-                  ),
+            trailing: TextButton(
+              onPressed:
+                  onSeeAllVacancies ??
+                  (loadingMoreJobs ? null : onLoadMoreJobs),
+              child: Text(
+                selectedLanguage == 'English' ? 'See all' : 'Tingnan lahat',
+              ),
+            ),
           ),
           Text(
-            selectedLanguage == 'English'
+            hasHistoricalListings
+                ? 'Previously listed local roles; current availability is unconfirmed.'
+                : selectedLanguage == 'English'
                 ? 'Open local roles in Montalban'
                 : 'Mga bukas na lokal na trabaho sa Montalban',
             style: TextStyle(color: context.pesoTextSecondary, fontSize: 12.5),
@@ -1367,12 +1530,35 @@ class UserJobFeedTab extends StatelessWidget {
           const SizedBox(height: 14),
           LayoutBuilder(
             builder: (context, constraints) {
-              const spacing = 10.0;
-              final columns = compact
+              if (MediaQuery.sizeOf(context).width < 520) {
+                const spacing = 8.0;
+                final cardWidth = (constraints.maxWidth - spacing * 3) / 3;
+                return SizedBox(
+                  height: 220,
+                  child: FeaturedOpportunitiesCarousel(
+                    itemCount: jobs.length,
+                    previousTooltip: 'Previous job vacancies',
+                    nextTooltip: 'Next job vacancies',
+                    itemBuilder: (context, index) => SizedBox(
+                      width: cardWidth + spacing,
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: spacing),
+                        child: _vacancyCard(
+                          context,
+                          jobs[index],
+                          index: index,
+                          row: false,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }
+
+              const spacing = 14.0;
+              final columns = constraints.maxWidth < 520
                   ? 3
-                  : constraints.maxWidth < 520
-                  ? 1
-                  : constraints.maxWidth < 600
+                  : constraints.maxWidth < 820
                   ? 2
                   : 3;
               final cardWidth =
@@ -1381,10 +1567,15 @@ class UserJobFeedTab extends StatelessWidget {
                 spacing: spacing,
                 runSpacing: spacing,
                 children: [
-                  for (final job in jobs)
+                  for (var index = 0; index < jobs.length; index++)
                     SizedBox(
                       width: cardWidth,
-                      child: _vacancyCard(context, job),
+                      child: _vacancyCard(
+                        context,
+                        jobs[index],
+                        index: index,
+                        row: columns == 1,
+                      ),
                     ),
                 ],
               );
@@ -1395,235 +1586,19 @@ class UserJobFeedTab extends StatelessWidget {
     );
   }
 
-  Widget _vacancyCard(BuildContext context, Map<String, dynamic> job) {
-    final compact = MediaQuery.sizeOf(context).width < pesoCompactBreakpoint;
-    final category = job['category']?.toString() ?? '';
-    final badge = category == PesoJobCategories.walkInApplication
-        ? 'Walk-in'
-        : category == PesoJobCategories.localRecruitmentActivity
-        ? 'Local Recruitment'
-        : 'PESO Verified';
-    final title = localizedNoticeTitle(
-      job['title']?.toString() ?? '',
-      selectedLanguage,
-    ).toUpperCase();
-    final company = job['company']?.toString() ?? '';
-    final logoUrl = (job['logoUrl']?.toString() ?? '').trim();
-    return HoverGlow(
-      borderRadius: BorderRadius.circular(13),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          key: ValueKey<String>(
-            'job-feed-vacancy-card-${job['id']?.toString() ?? job['title']?.toString() ?? ''}',
-          ),
-          borderRadius: BorderRadius.circular(13),
-          onTap: () => _showJobDetails(context, job),
-          child: Container(
-            decoration: BoxDecoration(
-              color: context.pesoRaisedSurface,
-              borderRadius: BorderRadius.circular(13),
-              border: Border.all(color: context.pesoBorder),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  height: 58,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      PesoNetworkImage(
-                        imageUrl: job['image']?.toString(),
-                        fallbackAsset:
-                            job['imageFallback']?.toString() ??
-                            PesoImageAssets.jobFallbackFor(job),
-                        fit: BoxFit.cover,
-                      ),
-                      const DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [Color(0x22000000), Color(0x66000000)],
-                          ),
-                        ),
-                      ),
-                      Positioned(
-                        top: 6,
-                        left: 7,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF176B49),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Text(
-                            'Open',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 9,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                      ),
-                      Positioned(
-                        right: 7,
-                        bottom: 5,
-                        child: Container(
-                          width: 26,
-                          height: 26,
-                          padding: const EdgeInsets.all(4),
-                          decoration: const BoxDecoration(
-                            color: Colors.white,
-                            shape: BoxShape.circle,
-                          ),
-                          child: PesoEmployerLogo(
-                            company: company,
-                            logoUrl: logoUrl,
-                            size: 17,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(9, 7, 9, 7),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: context.pesoTextPrimary,
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w900,
-                          height: 1.2,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.business_rounded,
-                            size: 11,
-                            color: context.pesoAccent,
-                          ),
-                          const SizedBox(width: 4),
-                          Expanded(
-                            child: Text(
-                              company,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: context.pesoTextSecondary,
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 5),
-                      if (compact)
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 4,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: context.pesoSoftGreen,
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Text(
-                                  category ==
-                                          PesoJobCategories
-                                              .localRecruitmentActivity
-                                      ? 'Local'
-                                      : category ==
-                                            PesoJobCategories.walkInApplication
-                                      ? 'Walk-in'
-                                      : 'Verified',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: context.pesoAccent,
-                                    fontSize: 7.5,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const Spacer(),
-                            Tooltip(
-                              message: 'View details',
-                              child: Icon(
-                                Icons.arrow_forward_rounded,
-                                size: 12,
-                                color: context.pesoAccent,
-                              ),
-                            ),
-                          ],
-                        )
-                      else
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: context.pesoSoftGreen,
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Text(
-                                  badge,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: context.pesoAccent,
-                                    fontSize: 8.5,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const Spacer(),
-                            Text(
-                              'Details',
-                              style: TextStyle(
-                                color: context.pesoAccent,
-                                fontSize: 9,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            Icon(
-                              Icons.chevron_right_rounded,
-                              size: 13,
-                              color: context.pesoAccent,
-                            ),
-                          ],
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+  Widget _vacancyCard(
+    BuildContext context,
+    Map<String, dynamic> job, {
+    required int index,
+    required bool row,
+  }) {
+    return UserVacancyCard(
+      job: job,
+      index: index,
+      row: row,
+      onTap: () => _showJobDetails(context, job),
+      cardKey: ValueKey<String>(
+        'job-feed-vacancy-card-${job['id']?.toString() ?? job['title']?.toString() ?? index.toString()}',
       ),
     );
   }
@@ -1640,15 +1615,39 @@ class UserJobFeedTab extends StatelessWidget {
     );
   }
 
+  /// Opens the full job details pop-up (used by the Vacancies tab too).
+  Future<void> showJobDetails(BuildContext context, Map<String, dynamic> job) {
+    _latestJobFeed.value = this;
+    return _showJobDetails(context, job);
+  }
+
   Future<void> _showJobDetails(
     BuildContext context,
     Map<String, dynamic> job,
   ) async {
-    onSelectJob(job);
-    await showDialog<void>(
+    final dialog = showDialog<void>(
       context: context,
-      builder: (dialogContext) => _buildJobDetailsDialog(dialogContext, job),
+      builder: (dialogContext) {
+        final compact =
+            MediaQuery.sizeOf(dialogContext).width < pesoCompactBreakpoint;
+        return ValueListenableBuilder<UserJobFeedTab?>(
+          valueListenable: _latestJobFeed,
+          builder: (context, latest, _) => _DeferredJobDetailsDialog(
+            compact: compact,
+            contentBuilder: (context) =>
+                (latest ?? this)._buildJobDetailsDialog(context, job),
+          ),
+        );
+      },
     );
+    final needsSelectionForTranslation =
+        selectedLanguage != 'English' && job['isHistoricalListing'] != true;
+    if (needsSelectionForTranslation) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) onSelectJob(job);
+      });
+    }
+    await dialog;
   }
 
   Widget _buildJobDetailsDialog(
@@ -1658,7 +1657,8 @@ class UserJobFeedTab extends StatelessWidget {
     final size = MediaQuery.sizeOf(context);
     final colors = Theme.of(context).colorScheme;
     final compact = size.width < pesoCompactBreakpoint;
-    final isCurrentJob = selectedJob == job;
+    final isHistoricalListing = job['isHistoricalListing'] == true;
+    final isCurrentJob = _isSameJob(selectedJob, job);
     final currentTranslation = isCurrentJob ? translatedJob : null;
     final currentTranslationLoading = isCurrentJob && translationLoading;
     final currentTranslationFailed = isCurrentJob && translationFailed;
@@ -1758,6 +1758,9 @@ class UserJobFeedTab extends StatelessWidget {
                     fallbackAsset:
                         job['imageFallback']?.toString() ??
                         PesoImageAssets.jobFallbackFor(job),
+                    cacheWidth:
+                        (dialogWidth * MediaQuery.devicePixelRatioOf(context))
+                            .ceil(),
                     fit: BoxFit.cover,
                   ),
                   const DecoratedBox(
@@ -1788,7 +1791,7 @@ class UserJobFeedTab extends StatelessWidget {
                               ),
                               child: PesoEmployerLogo(
                                 company: company,
-                                logoUrl: job['logoUrl']?.toString(),
+                                logoUrl: pesoJobLogoUrl(job),
                                 size: 24,
                               ),
                             ),
@@ -1840,7 +1843,7 @@ class UserJobFeedTab extends StatelessWidget {
             ),
             Expanded(
               child: SingleChildScrollView(
-                padding: EdgeInsets.all(compact ? 10 : 26),
+                padding: EdgeInsets.all(compact ? 16 : 26),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1867,7 +1870,7 @@ class UserJobFeedTab extends StatelessWidget {
                     Text(
                       localizedJobHeading('Role Description', selectedLanguage),
                       style: TextStyle(
-                        fontSize: compact ? 16 : 20,
+                        fontSize: compact ? 17 : 20,
                         fontWeight: FontWeight.w900,
                         color: colors.onSurface,
                       ),
@@ -1876,9 +1879,9 @@ class UserJobFeedTab extends StatelessWidget {
                     Text(
                       displayedDescription,
                       style: TextStyle(
-                        fontSize: compact ? 12 : 16,
+                        fontSize: compact ? 14 : 16,
                         color: colors.onSurfaceVariant,
-                        height: compact ? 1.35 : 1.65,
+                        height: compact ? 1.55 : 1.65,
                       ),
                     ),
                     if (selectedLanguage != 'English') ...[
@@ -1888,7 +1891,7 @@ class UserJobFeedTab extends StatelessWidget {
                           const Icon(
                             Icons.translate_rounded,
                             size: 18,
-                            color: Color(0xFF236349),
+                            color: Color(0xFF006D37),
                           ),
                           const SizedBox(width: 8),
                           Expanded(
@@ -1913,6 +1916,13 @@ class UserJobFeedTab extends StatelessWidget {
                             ),
                         ],
                       ),
+                      if (currentTranslation != null)
+                        _buildOriginalEnglishPanel(
+                          context,
+                          title: title,
+                          description: description,
+                          requirements: requirements,
+                        ),
                     ],
                     if (job['isPublicPdfListing'] == true) ...[
                       SizedBox(height: compact ? 10 : 18),
@@ -1927,9 +1937,13 @@ class UserJobFeedTab extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
-                              'Public source listing — current availability not confirmed',
-                              style: TextStyle(fontWeight: FontWeight.w800),
+                            Text(
+                              isHistoricalListing
+                                  ? 'Historical PESO source listing — current availability not confirmed'
+                                  : 'Public source listing — current availability not confirmed',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
                             SizedBox(height: compact ? 5 : 8),
                             Text(
@@ -1952,6 +1966,13 @@ class UserJobFeedTab extends StatelessWidget {
                             ),
                           ],
                         ),
+                      ),
+                    ],
+                    if (isFacebookSourcedJob(job)) ...[
+                      SizedBox(height: compact ? 10 : 16),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: FacebookSourceBadge(job: job),
                       ),
                     ],
                     if (job['aiListingKind'] == 'notice') ...[
@@ -1979,7 +2000,7 @@ class UserJobFeedTab extends StatelessWidget {
                               selectedLanguage,
                             ),
                       style: TextStyle(
-                        fontSize: compact ? 16 : 20,
+                        fontSize: compact ? 17 : 20,
                         fontWeight: FontWeight.w900,
                         color: colors.onSurface,
                       ),
@@ -2020,6 +2041,94 @@ class UserJobFeedTab extends StatelessWidget {
     );
   }
 
+  /// The employer's original English text stays available next to any
+  /// translation, because the English listing is the authoritative version.
+  Widget _buildOriginalEnglishPanel(
+    BuildContext context, {
+    required String title,
+    required String description,
+    required List<dynamic> requirements,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Material(
+        color: context.pesoInputSurface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(PesoTokens.radiusMD),
+          side: BorderSide(color: context.pesoBorder),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Theme(
+          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
+            key: const ValueKey('job-details-original-english'),
+            tilePadding: const EdgeInsets.symmetric(horizontal: 14),
+            childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+            expandedCrossAxisAlignment: CrossAxisAlignment.start,
+            leading: Icon(Icons.article_outlined, color: context.pesoAccent),
+            title: Text(
+              'Original English description & requirements',
+              style: TextStyle(
+                color: context.pesoTextPrimary,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            children: [
+              Text(
+                title,
+                style: TextStyle(
+                  color: context.pesoTextPrimary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                description,
+                style: TextStyle(
+                  color: context.pesoTextSecondary,
+                  fontSize: 14,
+                  height: 1.55,
+                ),
+              ),
+              if (requirements.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                for (final requirement in requirements)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Icon(
+                            Icons.check_rounded,
+                            size: 16,
+                            color: context.pesoAccent,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            '$requirement',
+                            style: TextStyle(
+                              color: context.pesoTextSecondary,
+                              fontSize: 13.5,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildInfoBadge(
     BuildContext context,
     IconData icon,
@@ -2049,7 +2158,7 @@ class UserJobFeedTab extends StatelessWidget {
               style: TextStyle(
                 color: colors.onSurface,
                 fontWeight: FontWeight.w700,
-                fontSize: compact ? 11 : 14,
+                fontSize: compact ? 12.5 : 14,
               ),
             ),
           ),
@@ -2093,7 +2202,7 @@ class UserJobFeedTab extends StatelessWidget {
               style: TextStyle(
                 color: colors.onTertiaryContainer,
                 fontWeight: FontWeight.w700,
-                fontSize: compact ? 11 : 14,
+                fontSize: compact ? 12.5 : 14,
               ),
             ),
           ),
@@ -2133,11 +2242,15 @@ class FeaturedOpportunitiesCarousel extends StatefulWidget {
     required this.itemCount,
     required this.itemBuilder,
     this.gridColumns,
+    this.previousTooltip = 'Previous featured opportunities',
+    this.nextTooltip = 'Next featured opportunities',
   });
 
   final int itemCount;
   final IndexedWidgetBuilder itemBuilder;
   final int? gridColumns;
+  final String previousTooltip;
+  final String nextTooltip;
 
   @override
   State<FeaturedOpportunitiesCarousel> createState() =>
@@ -2151,7 +2264,7 @@ class _FeaturedOpportunitiesCarouselState
   @override
   void initState() {
     super.initState();
-    _controller.addListener(_updateArrowState);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _updateArrowState());
   }
 
   void _updateArrowState() {
@@ -2160,7 +2273,6 @@ class _FeaturedOpportunitiesCarouselState
 
   @override
   void dispose() {
-    _controller.removeListener(_updateArrowState);
     _controller.dispose();
     super.dispose();
   }
@@ -2190,44 +2302,68 @@ class _FeaturedOpportunitiesCarouselState
         itemCount: widget.itemCount,
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: widget.gridColumns!,
+          crossAxisSpacing: 8,
+          mainAxisSpacing: 8,
           childAspectRatio: 0.62,
         ),
         itemBuilder: widget.itemBuilder,
       );
     }
 
-    final canPrevious =
-        _controller.hasClients &&
-        _controller.offset > _controller.position.minScrollExtent + 1;
-    final canNext =
-        _controller.hasClients &&
-        _controller.offset < _controller.position.maxScrollExtent - 1;
     return Stack(
       children: [
-        ListView.builder(
-          controller: _controller,
-          scrollDirection: Axis.horizontal,
-          itemCount: widget.itemCount,
-          itemBuilder: widget.itemBuilder,
+        NotificationListener<ScrollMetricsNotification>(
+          onNotification: (_) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) setState(() {});
+            });
+            return false;
+          },
+          child: ListView.builder(
+            controller: _controller,
+            scrollDirection: Axis.horizontal,
+            itemCount: widget.itemCount,
+            itemBuilder: widget.itemBuilder,
+          ),
         ),
-        if (canPrevious)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: IconButton.filledTonal(
-              tooltip: 'Previous featured opportunities',
-              onPressed: () => _scroll(-1),
-              icon: const Icon(Icons.chevron_left_rounded),
-            ),
+        Positioned.fill(
+          child: AnimatedBuilder(
+            animation: _controller,
+            builder: (context, _) {
+              final hasScrollMetrics =
+                  _controller.hasClients &&
+                  _controller.position.hasContentDimensions;
+              final canPrevious =
+                  hasScrollMetrics &&
+                  _controller.offset > _controller.position.minScrollExtent + 1;
+              final canNext =
+                  hasScrollMetrics &&
+                  _controller.offset < _controller.position.maxScrollExtent - 1;
+              return Stack(
+                children: [
+                  if (canPrevious)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: IconButton.filledTonal(
+                        tooltip: widget.previousTooltip,
+                        onPressed: () => _scroll(-1),
+                        icon: const Icon(Icons.chevron_left_rounded),
+                      ),
+                    ),
+                  if (canNext)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: IconButton.filledTonal(
+                        tooltip: widget.nextTooltip,
+                        onPressed: () => _scroll(1),
+                        icon: const Icon(Icons.chevron_right_rounded),
+                      ),
+                    ),
+                ],
+              );
+            },
           ),
-        if (canNext)
-          Align(
-            alignment: Alignment.centerRight,
-            child: IconButton.filledTonal(
-              tooltip: 'Next featured opportunities',
-              onPressed: () => _scroll(1),
-              icon: const Icon(Icons.chevron_right_rounded),
-            ),
-          ),
+        ),
       ],
     );
   }

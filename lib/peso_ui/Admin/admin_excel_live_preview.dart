@@ -26,7 +26,7 @@ class _AdminExcelLivePreviewState extends State<AdminExcelLivePreview> {
   Uri? _workbookUrl;
   DateTime? _updated;
   Timer? _refreshTimer;
-  static const _green = Color(0xFF236349);
+  static const _green = Color(0xFF006D37);
   static const _labels = [
     'Name',
     'Email',
@@ -302,7 +302,7 @@ class _AdminExcelLivePreviewState extends State<AdminExcelLivePreview> {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 12,
-                    color: const Color(0xFF17352B),
+                    color: const Color(0xFF0F2A1E),
                     fontWeight: heading || i == 0
                         ? FontWeight.w800
                         : FontWeight.w500,
@@ -325,10 +325,15 @@ class _AdminExcelLivePreviewState extends State<AdminExcelLivePreview> {
         : _rows.where((row) => row[6] == _selected).toList();
     final displayed = _selectedBarangay == 'All'
         ? statusRows
-        : statusRows.where((row) => row.length > 7 && row[7] == _selectedBarangay).toList();
+        : statusRows
+              .where((row) => row.length > 7 && row[7] == _selectedBarangay)
+              .toList();
     final barangays = _registrantsByBarangay.keys.toList()
       ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-    final registrantTotal = _registrantsByBarangay.values.fold<int>(0, (sum, count) => sum + count);
+    final registrantTotal = _registrantsByBarangay.values.fold<int>(
+      0,
+      (sum, count) => sum + count,
+    );
     String barangayOptionLabel(String barangay) {
       final count = _registrantsByBarangay[barangay] ?? 0;
       return barangay == 'Unspecified'
@@ -365,7 +370,7 @@ class _AdminExcelLivePreviewState extends State<AdminExcelLivePreview> {
                           'Auto-refreshes from PESO every 30 seconds (admin only)',
                           style: TextStyle(
                             fontSize: 12,
-                            color: Color(0xFF52675D),
+                            color: Color(0xFF4A5E54),
                           ),
                         ),
                       ],
@@ -416,7 +421,7 @@ class _AdminExcelLivePreviewState extends State<AdminExcelLivePreview> {
                     style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
-                      color: Color(0xFF236349),
+                      color: Color(0xFF006D37),
                     ),
                   ),
                   ConstrainedBox(
@@ -424,7 +429,10 @@ class _AdminExcelLivePreviewState extends State<AdminExcelLivePreview> {
                       maxWidth: (screen.width - 52).clamp(220.0, 360.0),
                     ),
                     child: DropdownButton<String>(
-                      value: _registrantsByBarangay.containsKey(_selectedBarangay) ||
+                      value:
+                          _registrantsByBarangay.containsKey(
+                                _selectedBarangay,
+                              ) ||
                               _selectedBarangay == 'All'
                           ? _selectedBarangay
                           : 'All',
@@ -445,9 +453,8 @@ class _AdminExcelLivePreviewState extends State<AdminExcelLivePreview> {
                             ),
                           ),
                       ],
-                      onChanged: (value) => setState(
-                        () => _selectedBarangay = value ?? 'All',
-                      ),
+                      onChanged: (value) =>
+                          setState(() => _selectedBarangay = value ?? 'All'),
                     ),
                   ),
                 ],
@@ -540,7 +547,7 @@ class _AdminExcelLivePreviewState extends State<AdminExcelLivePreview> {
                       '${displayed.length} visible • ${_updated == null ? 'Loading...' : 'Live snapshot'}',
                       style: const TextStyle(
                         fontSize: 11,
-                        color: Color(0xFF52675D),
+                        color: Color(0xFF4A5E54),
                       ),
                     ),
                     OutlinedButton.icon(

@@ -16,6 +16,7 @@ void main() {
     VoidCallback? onRestartResumeFlow,
     VoidCallback? onContactSupport,
     VoidCallback? onLogout,
+    bool showHiddenControls = false,
   }) => MaterialApp(
     home: Scaffold(
       body: UserSettingsTab(
@@ -37,6 +38,8 @@ void main() {
         primary: const Color(0xFF16774E),
         textDark: Colors.black,
         textLight: Colors.grey,
+        showShareNsrpToggle: showHiddenControls,
+        showPesoChat: showHiddenControls,
       ),
     ),
   );
@@ -98,6 +101,9 @@ void main() {
         onRestartResumeFlow: () => restarted++,
         onContactSupport: () => contacted++,
         onLogout: () => loggedOut++,
+        // Hidden in the app by default; switched on here so their behaviour
+        // stays covered.
+        showHiddenControls: true,
       ),
     );
     await tester.pumpAndSettle();
@@ -183,6 +189,28 @@ void main() {
     final logoutButton = find.byKey(const Key('settings-log-out'));
     await tapVisible(logoutButton);
     expect(loggedOut, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('employer-share toggle and Contact PESO are hidden by default', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(settingsPage(onContactSupport: () {}));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('settings-share-nsrp-profile')), findsNothing);
+    expect(find.textContaining('verified Rodriguez employers'), findsNothing);
+
+    final helpTile = find.byKey(const Key('settings-help-support'));
+    await tester.ensureVisible(helpTile);
+    await tester.tap(helpTile);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('settings-contact-support')), findsNothing);
+    expect(find.textContaining('Montalban Municipal Hall'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

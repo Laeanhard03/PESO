@@ -36,7 +36,7 @@ class _ReadinessTag extends StatelessWidget {
             label,
             style: TextStyle(
               color: dark ? context.pesoTextPrimary : const Color(0xFF3B5E4E),
-              fontSize: 8,
+              fontSize: 11,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -281,7 +281,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                           '$number',
                           style: TextStyle(
                             color: active ? Colors.white : accent,
-                            fontSize: 10,
+                            fontSize: 12,
                             fontWeight: FontWeight.w900,
                           ),
                         ),
@@ -296,8 +296,8 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: _textPrimary(const Color(0xFF17352B)),
-                          fontSize: 10,
+                          color: _textPrimary(const Color(0xFF0F2A1E)),
+                          fontSize: 12,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
@@ -308,7 +308,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: _textSecondary(const Color(0xFF607369)),
-                          fontSize: 9,
+                          fontSize: 11.5,
                         ),
                       ),
                     ],
@@ -331,7 +331,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
         key: const Key('readiness-journey-profile'),
         number: 1,
         title: 'NSRP Profile',
-        subtitle: 'Verified',
+        subtitle: 'Saved',
         complete: true,
         active: false,
         onTap: onEditQualifications,
@@ -348,8 +348,8 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
       _journeyStep(
         key: const Key('readiness-journey-submit'),
         number: 3,
-        title: 'Submit to PESO',
-        subtitle: submitted ? 'Application sent' : 'Final step',
+        title: 'Apply',
+        subtitle: submitted ? 'Saved – waiting for PESO report' : 'Final step',
         complete: submitted,
         active: false,
         onTap: submitted || onSubmitApplication == null
@@ -369,23 +369,32 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 6,
             children: [
-              Icon(
-                Icons.directions_walk_rounded,
-                size: 15,
-                color: _accent(const Color(0xFF236349)),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  'Your Application Journey',
-                  style: TextStyle(
-                    color: _textPrimary(const Color(0xFF254238)),
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.directions_walk_rounded,
+                    size: 16,
+                    color: _accent(const Color(0xFF006D37)),
                   ),
-                ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      'Your Application Journey',
+                      style: TextStyle(
+                        color: _textPrimary(const Color(0xFF254238)),
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
               ),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -394,10 +403,10 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                   borderRadius: BorderRadius.circular(18),
                 ),
                 child: Text(
-                  'Step $currentStep of 3 • ${submitted ? 'Submitted' : 'Almost ready!'}',
+                  'Step $currentStep of 3 • ${submitted ? 'Application saved' : 'Almost ready!'}',
                   style: TextStyle(
-                    color: _accent(const Color(0xFF236349)),
-                    fontSize: 8,
+                    color: _accent(const Color(0xFF006D37)),
+                    fontSize: 11,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
@@ -482,7 +491,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
           : Icons.lightbulb_outline_rounded;
       background = isMatch ? const Color(0xFFE8F4EB) : const Color(0xFFFFF4DF);
       border = isMatch ? const Color(0xFFC9E4D2) : const Color(0xFFE9CE91);
-      foreground = isMatch ? const Color(0xFF236349) : const Color(0xFF79500E);
+      foreground = isMatch ? const Color(0xFF006D37) : const Color(0xFF79500E);
     } else if (model != null) {
       final missing = model['missingMandatory'];
       final hasGaps = missing is List && missing.isNotEmpty;
@@ -531,7 +540,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
         icon = Icons.check_circle_outline_rounded;
         background = const Color(0xFFE8F4EB);
         border = const Color(0xFFC9E4D2);
-        foreground = const Color(0xFF236349);
+        foreground = const Color(0xFF006D37);
       } else {
         heading = 'Some qualifications align';
         explanation = 'You have relevant experience or skills worth discussing. Additional training or evidence may help, and you can still apply through PESO.';
@@ -597,7 +606,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                 eyebrow,
                 style: TextStyle(
                   color: foreground,
-                  fontSize: compact ? 8 : 9,
+                  fontSize: compact ? 11 : 11.5,
                   letterSpacing: 0.7,
                   fontWeight: FontWeight.w900,
                 ),
@@ -617,7 +626,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                 style: TextStyle(
                   color: foreground,
                   height: 1.45,
-                  fontSize: compact ? 10 : 11,
+                  fontSize: compact ? 12 : 12.5,
                 ),
               ),
             ],
@@ -639,7 +648,8 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
               foregroundColor: foreground,
               side: BorderSide(color: border),
               textStyle: const TextStyle(
-                fontSize: 9,
+                fontFamily: 'Inter',
+                fontSize: 11.5,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -718,7 +728,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                       : 'We could not check this job',
                   style: TextStyle(
                     color: _textPrimary(const Color(0xFF40564B)),
-                    fontSize: compact ? 10 : 11,
+                    fontSize: compact ? 12 : 12.5,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
@@ -729,7 +739,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                       : 'Please try again. You can still apply or ask PESO for help.',
                   style: TextStyle(
                     color: _textSecondary(const Color(0xFF607369)),
-                    fontSize: compact ? 9 : 10,
+                    fontSize: compact ? 11.5 : 12,
                     height: 1.35,
                   ),
                 ),
@@ -748,7 +758,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
               'Preview mode',
               style: TextStyle(
                 color: _tone(const Color(0xFF79500E)),
-                fontSize: 8,
+                fontSize: 11,
                 fontWeight: FontWeight.w800,
               ),
             ),
@@ -789,7 +799,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                     children: [
                       Icon(
                         Icons.tune_rounded,
-                        color: _accent(const Color(0xFF236349)),
+                        color: _accent(const Color(0xFF006D37)),
                         size: 15,
                       ),
                       const SizedBox(width: 8),
@@ -801,7 +811,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                               'View readiness details, checklist & $answerCount answers',
                               style: TextStyle(
                                 color: _textPrimary(const Color(0xFF254238)),
-                                fontSize: compact ? 10 : 11,
+                                fontSize: compact ? 12 : 12.5,
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
@@ -812,7 +822,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 color: _textSecondary(const Color(0xFF607369)),
-                                fontSize: compact ? 8 : 9,
+                                fontSize: compact ? 11 : 11.5,
                               ),
                             ),
                           ],
@@ -824,7 +834,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                           _detailsExpanded ? 'Tap to close' : 'Tap to open',
                           style: TextStyle(
                             color: _textSecondary(const Color(0xFF607369)),
-                            fontSize: 8,
+                            fontSize: 11,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -885,7 +895,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
           'How your application journey works',
           style: TextStyle(
             color: _textPrimary(const Color(0xFF254238)),
-            fontSize: compact ? 10 : 11,
+            fontSize: compact ? 12 : 12.5,
             fontWeight: FontWeight.w800,
           ),
         ),
@@ -899,7 +909,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
             2,
             'Readiness Preview — guidance only; it is not a pass/fail or hiring decision.',
           ),
-          (3, 'Submit to PESO — send your application for staff review.'),
+          (3, 'Apply — save your application for the next PESO report.'),
         ])
           Padding(
             padding: const EdgeInsets.only(bottom: 5),
@@ -917,8 +927,8 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                   child: Text(
                     '$index',
                     style: TextStyle(
-                      color: _accent(const Color(0xFF236349)),
-                      fontSize: 8,
+                      color: _accent(const Color(0xFF006D37)),
+                      fontSize: 11,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
@@ -928,8 +938,8 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                   child: Text(
                     text,
                     style: TextStyle(
-                      color: _textSecondary(const Color(0xFF52675D)),
-                      fontSize: compact ? 9 : 10,
+                      color: _textSecondary(const Color(0xFF4A5E54)),
+                      fontSize: compact ? 11.5 : 12,
                       height: 1.35,
                     ),
                   ),
@@ -975,9 +985,9 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                 child: Text(
                   heading,
                   style: TextStyle(
-                    fontSize: compact ? 10 : 11,
+                    fontSize: compact ? 12 : 12.5,
                     fontWeight: FontWeight.w800,
-                    color: _textPrimary(const Color(0xFF17352B)),
+                    color: _textPrimary(const Color(0xFF0F2A1E)),
                   ),
                 ),
               ),
@@ -1002,7 +1012,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                       style: TextStyle(
                         color: _textPrimary(const Color(0xFF40564B)),
                         height: 1.35,
-                        fontSize: compact ? 10 : 11,
+                        fontSize: compact ? 12 : 12.5,
                       ),
                     ),
                   ),
@@ -1179,7 +1189,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: _tone(const Color(0xFF245374)),
-                        fontSize: 9,
+                        fontSize: 11.5,
                         fontWeight: FontWeight.w900,
                       ),
                     ),
@@ -1197,7 +1207,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                             fontSize: compact ? 15 : 17,
                             height: 1.15,
                             fontWeight: FontWeight.w900,
-                            color: _textPrimary(const Color(0xFF17352B)),
+                            color: _textPrimary(const Color(0xFF0F2A1E)),
                           ),
                         ),
                         const SizedBox(height: 3),
@@ -1207,7 +1217,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: _textPrimary(const Color(0xFF40564B)),
-                            fontSize: 10,
+                            fontSize: 12,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -1220,7 +1230,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: _textSecondary(const Color(0xFF607369)),
-                              fontSize: 9,
+                              fontSize: 11.5,
                             ),
                           ),
                         ],
@@ -1256,8 +1266,8 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                           Text(
                             '$savedAnswerCount/10',
                             style: TextStyle(
-                              color: _accent(const Color(0xFF236349)),
-                              fontSize: 7,
+                              color: _accent(const Color(0xFF006D37)),
+                              fontSize: 10.5,
                               fontWeight: FontWeight.w900,
                             ),
                           ),
@@ -1272,7 +1282,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                           'ANSWERS SAVED',
                           style: TextStyle(
                             color: _textSecondary(const Color(0xFF607369)),
-                            fontSize: 7,
+                            fontSize: 10.5,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
@@ -1281,8 +1291,8 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                               ? 'Ready to Apply'
                               : 'Application preview',
                           style: TextStyle(
-                            color: _textPrimary(const Color(0xFF17352B)),
-                            fontSize: 9,
+                            color: _textPrimary(const Color(0xFF0F2A1E)),
+                            fontSize: 11.5,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
@@ -1290,7 +1300,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                           'NSRP profile checked',
                           style: TextStyle(
                             color: _textSecondary(const Color(0xFF607369)),
-                            fontSize: 7,
+                            fontSize: 10.5,
                           ),
                         ),
                       ],
@@ -1378,7 +1388,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                                   color: _textSecondary(
                                     const Color(0xFF607369),
                                   ),
-                                  fontSize: 11,
+                                  fontSize: 12.5,
                                 ),
                               ),
                             ],
@@ -1407,7 +1417,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                               Text(
                                 'These are related career fields, not guaranteed eligibility.',
                                 style: TextStyle(
-                                  fontSize: 11,
+                                  fontSize: 12.5,
                                   color: _textSecondary(
                                     const Color(0xFF617269),
                                   ),
@@ -1446,7 +1456,8 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                           ),
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           textStyle: const TextStyle(
-                            fontSize: 9,
+                            fontFamily: 'Inter',
+                            fontSize: 11.5,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -1464,7 +1475,8 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                             ),
                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             textStyle: const TextStyle(
-                              fontSize: 9,
+                              fontFamily: 'Inter',
+                              fontSize: 11.5,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
@@ -1491,8 +1503,8 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                       Text(
                         'YOUR PATH FORWARD',
                         style: TextStyle(
-                          color: _accent(const Color(0xFF236349)),
-                          fontSize: 9,
+                          color: _accent(const Color(0xFF006D37)),
+                          fontSize: 11.5,
                           fontWeight: FontWeight.w900,
                           letterSpacing: 0.7,
                         ),
@@ -1504,7 +1516,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                         style: TextStyle(
                           color: _textPrimary(const Color(0xFF354C42)),
                           height: 1.4,
-                          fontSize: compact ? 10 : 11,
+                          fontSize: compact ? 12 : 12.5,
                         ),
                       ),
                     ],
@@ -1546,7 +1558,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                             Text(
                               'OCCUPATION & ROLE COMPARISON',
                               style: TextStyle(
-                                color: _accent(const Color(0xFF236349)),
+                                color: _accent(const Color(0xFF006D37)),
                                 fontWeight: FontWeight.w900,
                               ),
                             ),
@@ -1568,7 +1580,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                                   fontSize: 13,
                                   height: 1.5,
                                   color: _textSecondary(
-                                    const Color(0xFF52675D),
+                                    const Color(0xFF4A5E54),
                                   ),
                                 ),
                               ),
@@ -1586,7 +1598,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                                     fontSize: 12,
                                     height: 1.45,
                                     color: _textSecondary(
-                                      const Color(0xFF52675D),
+                                      const Color(0xFF4A5E54),
                                     ),
                                   ),
                                 ),
@@ -1620,7 +1632,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: _textSecondary(
-                                    const Color(0xFF52675D),
+                                    const Color(0xFF4A5E54),
                                   ),
                                 ),
                               ),
@@ -1663,7 +1675,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                 _sectionPair(
                   firstTitle: 'Your practical next steps',
                   firstIcon: Icons.route_outlined,
-                  firstColor: const Color(0xFF236349),
+                  firstColor: const Color(0xFF006D37),
                   firstLines: _lines(data['nextSteps']),
                   secondTitle: 'Requirements to confirm with the employer',
                   secondIcon: Icons.fact_check_outlined,
@@ -1675,7 +1687,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                   _section(
                     'What you already bring',
                     Icons.stars_rounded,
-                    const Color(0xFF236349),
+                    const Color(0xFF006D37),
                     strengths,
                     compact: compact,
                   ),
@@ -1704,7 +1716,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                       children: [
                         Icon(
                           Icons.fact_check_outlined,
-                          color: _accent(const Color(0xFF236349)),
+                          color: _accent(const Color(0xFF006D37)),
                           size: 15,
                         ),
                         const SizedBox(width: 7),
@@ -1713,7 +1725,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                             'Review my questionnaire answers',
                             style: TextStyle(
                               color: _textPrimary(const Color(0xFF254238)),
-                              fontSize: compact ? 10 : 11,
+                              fontSize: compact ? 12 : 12.5,
                               fontWeight: FontWeight.w800,
                             ),
                           ),
@@ -1722,7 +1734,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                           '${answers.length} answers recorded',
                           style: TextStyle(
                             color: _textSecondary(const Color(0xFF607369)),
-                            fontSize: 8,
+                            fontSize: 11,
                           ),
                         ),
                       ],
@@ -1734,11 +1746,11 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                       visualDensity: VisualDensity.compact,
                       title: Text(
                         _label(entry.key),
-                        style: const TextStyle(fontSize: 10),
+                        style: const TextStyle(fontSize: 12),
                       ),
                       subtitle: Text(
                         entry.value?.toString() ?? '',
-                        style: const TextStyle(fontSize: 9),
+                        style: const TextStyle(fontSize: 11.5),
                       ),
                     ),
                 ],
@@ -1759,18 +1771,18 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                 children: [
                   Icon(
                     Icons.mark_email_read_outlined,
-                    color: _accent(const Color(0xFF236349)),
+                    color: _accent(const Color(0xFF006D37)),
                     size: 18,
                   ),
                   SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Application received by PESO. Await staff or employer review; this does not guarantee selection.',
+                      'Application saved – waiting for PESO report. The IT Admin sends saved applications to PESO Montalban for review; this does not guarantee selection.',
                       style: TextStyle(
-                        color: _textPrimary(const Color(0xFF17352B)),
+                        color: _textPrimary(const Color(0xFF0F2A1E)),
                         fontWeight: FontWeight.w700,
                         height: 1.35,
-                        fontSize: 10,
+                        fontSize: 12,
                       ),
                     ),
                   ),
@@ -1813,9 +1825,9 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                         ? 'Submitting to PESO...'
                         : answers.length < 10
                         ? 'Continue application: 10 PESO questions'
-                        : 'Submit application to PESO',
+                        : 'Apply for this job',
                     style: const TextStyle(
-                      fontSize: 11,
+                      fontSize: 12.5,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
@@ -1840,7 +1852,7 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
                 : 'The trained matching result was unavailable or incomplete. This informational readiness preview is not a hiring decision.',
             style: TextStyle(
               color: _textSecondary(const Color(0xFF667B70)),
-              fontSize: compact ? 9 : 10,
+              fontSize: compact ? 11.5 : 12,
               height: 1.4,
             ),
           ),

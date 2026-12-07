@@ -230,7 +230,7 @@ class _HeroSectionState extends State<HeroSection> with WidgetsBindingObserver {
                     bottom: -90,
                     right: 24,
                     child: _HeroGlow(
-                      color: const Color(0xFFF2C94C).withValues(alpha: 0.1),
+                      color: const Color(0xFF2ECC71).withValues(alpha: 0.1),
                       size: 300,
                     ),
                   ),
@@ -348,7 +348,7 @@ class _HeroCopy extends StatelessWidget {
               SizedBox(width: 7),
               Icon(
                 Icons.location_on_outlined,
-                color: Color(0xFFF2C94C),
+                color: Color(0xFF2ECC71),
                 size: 15,
               ),
               SizedBox(width: 4),
@@ -375,7 +375,7 @@ class _HeroCopy extends StatelessWidget {
               const TextSpan(text: 'Your next opportunity\n'),
               TextSpan(
                 text: 'starts here.',
-                style: const TextStyle(color: Color(0xFFF2C94C)),
+                style: const TextStyle(color: Color(0xFF2ECC71)),
               ),
             ],
           ),
@@ -408,7 +408,7 @@ class _HeroCopy extends StatelessWidget {
                 key: exploreJobsKey,
                 onPressed: onPrimaryTap,
                 style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFFF2C94C),
+                  backgroundColor: const Color(0xFF2ECC71),
                   foregroundColor: const Color(0xFF0F291E),
                   minimumSize: const Size(48, 48),
                   padding: const EdgeInsets.symmetric(
@@ -419,6 +419,7 @@ class _HeroCopy extends StatelessWidget {
                     borderRadius: BorderRadius.circular(8),
                   ),
                   textStyle: const TextStyle(
+                    fontFamily: 'Inter',
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
                   ),
@@ -445,6 +446,7 @@ class _HeroCopy extends StatelessWidget {
                   borderRadius: BorderRadius.circular(8),
                 ),
                 textStyle: const TextStyle(
+                  fontFamily: 'Inter',
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
                 ),
@@ -503,7 +505,7 @@ class _ServiceLabel extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, color: const Color(0xFFF2C94C), size: 17),
+        Icon(icon, color: const Color(0xFF2ECC71), size: 17),
         const SizedBox(width: 7),
         Flexible(
           child: Text(
@@ -578,7 +580,7 @@ class _OpportunityPanel extends StatelessWidget {
                         Text(
                           'YOUR CAREER STARTS HERE',
                           style: TextStyle(
-                            color: Color(0xFFF2C94C),
+                            color: Color(0xFF2ECC71),
                             fontSize: 10,
                             letterSpacing: 1.1,
                             fontWeight: FontWeight.w700,
@@ -624,7 +626,7 @@ class _OpportunityPanel extends StatelessWidget {
                     child: _QuickTile(
                       icon: Icons.person_add_alt_1_outlined,
                       label: 'Get Started',
-                      color: const Color(0xE6A16207),
+                      color: const Color(0xE6006D37),
                       onTap: onSecondaryTap,
                     ),
                   ),

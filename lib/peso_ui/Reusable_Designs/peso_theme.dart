@@ -11,12 +11,17 @@ abstract final class PesoTheme {
   static const Color darkBorder = Color(0xFF1E4933);
   static const Color darkAccent = Color(0xFF148542);
   static const Color darkAccentSoft = Color(0xFF153A28);
+
+  /// Readable green for links and labels on dark surfaces (darkAccent is
+  /// too dark for small text there).
+  static const Color darkLink = Color(0xFF7BE0A6);
   static const Color darkText = Color(0xFFE7F3EC);
   static const Color darkTextSecondary = Color(0xFFA8C0B1);
   static const Color darkTextMuted = Color(0xFF81998B);
 
+  /// Follows the device (prefers-color-scheme) until the user chooses.
   static final ValueNotifier<ThemeMode> themeMode = ValueNotifier(
-    ThemeMode.light,
+    ThemeMode.system,
   );
   static final ThemeData light = _build();
   static final ThemeData dark = _buildDark();
@@ -39,52 +44,58 @@ abstract final class PesoTheme {
         ).copyWith(
           primary: PesoTokens.brandGreen,
           onPrimary: Colors.white,
-          secondary: const Color(0xFF946B24),
+          secondary: PesoTokens.accentGoldText,
           tertiary: PesoTokens.infoBlue,
           surface: Colors.white,
           onSurface: PesoTokens.textPrimary,
           onSurfaceVariant: PesoTokens.textSecondary,
-          outline: const Color(0xFF7B8D86),
-          outlineVariant: const Color(0xFFDCE5E0),
+          outline: const Color(0xFF7A8B83),
+          outlineVariant: PesoTokens.borderSubtle,
         );
-    final base = ThemeData(useMaterial3: true, colorScheme: scheme);
+    final base = ThemeData(
+      useMaterial3: true,
+      colorScheme: scheme,
+      fontFamily: PesoTokens.fontFamily,
+    );
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(PesoTokens.radiusInput),
     );
     const border = OutlineInputBorder(
       borderRadius: BorderRadius.all(Radius.circular(12)),
-      borderSide: BorderSide(color: Color(0xFFDCE5E0)),
+      borderSide: BorderSide(color: PesoTokens.borderSubtle),
     );
     return base.copyWith(
       scaffoldBackgroundColor: PesoTokens.surfaceNeutral,
-      dividerColor: const Color(0xFFDCE5E0),
-      textTheme: base.textTheme.copyWith(
-        headlineLarge: PesoTokens.headlineLarge,
-        headlineMedium: PesoTokens.headlineMedium,
-        headlineSmall: PesoTokens.headlineSmall,
-        titleLarge: const TextStyle(
-          fontSize: 20,
-          fontWeight: FontWeight.w700,
-          color: PesoTokens.textPrimary,
-        ),
-        bodyLarge: PesoTokens.bodyMedium,
-        bodyMedium: PesoTokens.bodySmall.copyWith(
-          color: PesoTokens.textPrimary,
-        ),
-        bodySmall: PesoTokens.bodySmall.copyWith(fontSize: 12),
-        labelLarge: PesoTokens.labelLarge,
-      ),
+      dividerColor: PesoTokens.borderSubtle,
+      textTheme: base.textTheme
+          .copyWith(
+            headlineLarge: PesoTokens.headlineLarge,
+            headlineMedium: PesoTokens.headlineMedium,
+            headlineSmall: PesoTokens.headlineSmall,
+            titleLarge: const TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: PesoTokens.textPrimary,
+            ),
+            bodyLarge: PesoTokens.bodyMedium,
+            bodyMedium: PesoTokens.bodySmall.copyWith(
+              color: PesoTokens.textPrimary,
+            ),
+            bodySmall: PesoTokens.bodySmall.copyWith(fontSize: 12),
+            labelLarge: PesoTokens.labelLarge,
+          )
+          .apply(fontFamily: PesoTokens.fontFamily),
       chipTheme: base.chipTheme.copyWith(
         backgroundColor: Colors.white,
         selectedColor: PesoTokens.brandGreenLight,
-        side: const BorderSide(color: Color(0xFFD6E5DB)),
+        side: const BorderSide(color: PesoTokens.borderSubtle),
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         labelStyle: PesoTokens.labelLarge,
       ),
       navigationBarTheme: const NavigationBarThemeData(
         backgroundColor: Colors.white,
-        indicatorColor: Color(0xFFE1F0E6),
+        indicatorColor: PesoTokens.brandGreenLight,
         elevation: 0,
       ),
       appBarTheme: const AppBarTheme(
@@ -102,12 +113,12 @@ abstract final class PesoTheme {
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: Color(0xFFDCE5E0)),
+          side: const BorderSide(color: PesoTokens.borderSubtle),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: const Color(0xFFF8FAF9),
+        fillColor: PesoTokens.surfaceNeutral,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
           vertical: 16,
@@ -154,7 +165,7 @@ abstract final class PesoTheme {
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(48, 48),
           shape: shape,
-          side: const BorderSide(color: Color(0xFFC8D6CE)),
+          side: const BorderSide(color: PesoTokens.borderStrong),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
           textStyle: PesoTokens.labelLarge,
         ),
@@ -167,7 +178,7 @@ abstract final class PesoTheme {
         ),
       ),
       dividerTheme: const DividerThemeData(
-        color: Color(0xFFDCE5E0),
+        color: PesoTokens.borderSubtle,
         thickness: 1,
         space: 1,
       ),
@@ -192,7 +203,7 @@ abstract final class PesoTheme {
         ),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: Color(0xFFE0E9E4)),
+          side: const BorderSide(color: PesoTokens.borderSubtle),
         ),
         showCloseIcon: true,
         closeIconColor: PesoTokens.textSecondary,
@@ -202,7 +213,9 @@ abstract final class PesoTheme {
         color: PesoTokens.brandGreen,
       ),
       dataTableTheme: DataTableThemeData(
-        headingRowColor: const WidgetStatePropertyAll(Color(0xFFF0F5F2)),
+        headingRowColor: const WidgetStatePropertyAll(
+          PesoTokens.brandGreenPale,
+        ),
         headingTextStyle: PesoTokens.labelLarge,
         dataTextStyle: PesoTokens.bodySmall.copyWith(
           color: PesoTokens.textPrimary,
@@ -233,7 +246,11 @@ abstract final class PesoTheme {
           surfaceContainerHigh: darkRaisedSurface,
           surfaceContainerHighest: darkRaisedSurface,
         );
-    final base = ThemeData(useMaterial3: true, colorScheme: scheme);
+    final base = ThemeData(
+      useMaterial3: true,
+      colorScheme: scheme,
+      fontFamily: PesoTokens.fontFamily,
+    );
     const shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.all(Radius.circular(PesoTokens.radiusInput)),
     );
@@ -246,20 +263,22 @@ abstract final class PesoTheme {
       scaffoldBackgroundColor: darkPageBackground,
       canvasColor: darkPageBackground,
       dividerColor: darkBorder,
-      textTheme: base.textTheme.copyWith(
-        headlineLarge: PesoTokens.headlineLarge.copyWith(color: darkText),
-        headlineMedium: PesoTokens.headlineMedium.copyWith(color: darkText),
-        headlineSmall: PesoTokens.headlineSmall.copyWith(color: darkText),
-        titleLarge: const TextStyle(
-          fontSize: 20,
-          fontWeight: FontWeight.w700,
-          color: darkText,
-        ),
-        bodyLarge: PesoTokens.bodyMedium.copyWith(color: darkText),
-        bodyMedium: PesoTokens.bodySmall.copyWith(color: darkText),
-        bodySmall: PesoTokens.bodySmall.copyWith(color: darkTextSecondary),
-        labelLarge: PesoTokens.labelLarge.copyWith(color: darkText),
-      ),
+      textTheme: base.textTheme
+          .copyWith(
+            headlineLarge: PesoTokens.headlineLarge.copyWith(color: darkText),
+            headlineMedium: PesoTokens.headlineMedium.copyWith(color: darkText),
+            headlineSmall: PesoTokens.headlineSmall.copyWith(color: darkText),
+            titleLarge: const TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: darkText,
+            ),
+            bodyLarge: PesoTokens.bodyMedium.copyWith(color: darkText),
+            bodyMedium: PesoTokens.bodySmall.copyWith(color: darkText),
+            bodySmall: PesoTokens.bodySmall.copyWith(color: darkTextSecondary),
+            labelLarge: PesoTokens.labelLarge.copyWith(color: darkText),
+          )
+          .apply(fontFamily: PesoTokens.fontFamily),
       chipTheme: base.chipTheme.copyWith(
         backgroundColor: darkSurface,
         selectedColor: darkAccentSoft,
@@ -335,9 +354,7 @@ abstract final class PesoTheme {
           minimumSize: const Size(48, 48),
           shape: shape,
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-          textStyle: PesoTokens.labelLarge.copyWith(
-            color: Colors.white,
-          ),
+          textStyle: PesoTokens.labelLarge.copyWith(color: Colors.white),
           elevation: 0,
           shadowColor: Colors.transparent,
         ),
@@ -357,9 +374,7 @@ abstract final class PesoTheme {
           foregroundColor: darkAccent,
           minimumSize: const Size(48, 48),
           shape: shape,
-          textStyle: PesoTokens.labelLarge.copyWith(
-            color: darkAccent,
-          ),
+          textStyle: PesoTokens.labelLarge.copyWith(color: darkAccent),
         ),
       ),
       dividerTheme: const DividerThemeData(
@@ -413,17 +428,16 @@ extension PesoThemeContext on BuildContext {
   Color get pesoPageSurface =>
       isPesoDark ? PesoTheme.darkPageBackground : PesoTokens.surfaceNeutral;
 
-  Color get pesoSurface =>
-      isPesoDark ? PesoTheme.darkSurface : Colors.white;
+  Color get pesoSurface => isPesoDark ? PesoTheme.darkSurface : Colors.white;
 
   Color get pesoRaisedSurface =>
       isPesoDark ? PesoTheme.darkRaisedSurface : Colors.white;
 
   Color get pesoInputSurface =>
-      isPesoDark ? PesoTheme.darkInputSurface : const Color(0xFFF8FAF9);
+      isPesoDark ? PesoTheme.darkInputSurface : PesoTokens.surfaceNeutral;
 
   Color get pesoBorder =>
-      isPesoDark ? PesoTheme.darkBorder : const Color(0xFFDCE5E0);
+      isPesoDark ? PesoTheme.darkBorder : PesoTokens.borderSubtle;
 
   Color get pesoTextPrimary =>
       isPesoDark ? PesoTheme.darkText : PesoTokens.textPrimary;
@@ -437,5 +451,9 @@ extension PesoThemeContext on BuildContext {
   Color get pesoSoftGreen =>
       isPesoDark ? PesoTheme.darkAccentSoft : PesoTokens.brandGreenLight;
 
-  Color get pesoAccent => isPesoDark ? PesoTheme.darkAccent : PesoTokens.brandGreen;
+  Color get pesoAccent =>
+      isPesoDark ? PesoTheme.darkAccent : PesoTokens.brandGreen;
+
+  /// Green for text-only actions and floating labels, readable in both modes.
+  Color get pesoLink => isPesoDark ? PesoTheme.darkLink : PesoTokens.brandGreen;
 }

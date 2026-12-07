@@ -1,9 +1,8 @@
 import { useEffect, useState, useRef } from "react";
-import * as htmlToImage from "html-to-image";
-import { jsPDF } from "jspdf";
-import { sendToFlutter } from './flutterBridge.js';
+import { loadHtmlToImage, loadJsPdf, warmUpPdfTools } from "./pdfTools.js";
+import { isSelectInputEvent, sendToFlutter } from './flutterBridge.js';
 import { validateResumePhoto } from './resumePhotoValidation.js';
-import { applicantCareerEntries, educationChoices, experienceChoices, skillsChoices, validateApplicantEssentials } from './applicantEssentials.js';
+import { applicantCareerEntries, educationChoices, experienceChoices, hasKnownEssentials, knownEssentialsFrom, skillsChoices, validateApplicantEssentials } from './applicantEssentials.js';
 
 // Registration values inherited from the Flutter shell (URL query string).
 // They replace the per-template sample name/contact text so applicants start
@@ -100,6 +99,8 @@ export default function ResumeApp() {
   const [experienceStatus, setExperienceStatus] = useState('');
   const [skillsStage, setSkillsStage] = useState('');
   const [careerSkills, setCareerSkills] = useState('');
+  // True when the career answers were carried over from the NSRP form.
+  const [essentialsFromNsrp, setEssentialsFromNsrp] = useState(false);
   const [missingEssentials, setMissingEssentials] = useState([]);
   const fileInputRef = useRef(null);
   const [draftStatus, setDraftStatus] = useState('Offline Draft');
@@ -131,7 +132,8 @@ export default function ResumeApp() {
   };
 
   useEffect(() => {
-    const schedule = () => {
+    const schedule = event => {
+      if (isSelectInputEvent(event)) return; // handled on its change event
       if (restoringRef.current || !ownerUidRef.current) return;
       setDraftStatus('Saving');
       if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
@@ -157,8 +159,19 @@ export default function ResumeApp() {
       }
       if (data.event !== 'resume-prefill') return;
       if (typeof data.ownerUid === 'string' && data.ownerUid) ownerUidRef.current = data.ownerUid;
+      // Answers already given in the NSRP form are reused, not asked again.
+      const known = knownEssentialsFrom(data.knownEssentials);
       const draft = data.formData;
-      if (!draft?.draftUpdatedAt || !Array.isArray(draft.editedText)) return;
+      if (!draft?.draftUpdatedAt || !Array.isArray(draft.editedText)) {
+        if (hasKnownEssentials(known)) {
+          setCareerEducation(known.education);
+          setExperienceStatus(known.experience);
+          setSkillsStage(known.skillsStage);
+          setCareerSkills(known.skills);
+          setEssentialsFromNsrp(true);
+        }
+        return;
+      }
       restoringRef.current = true;
       pendingRestoreRef.current = draft;
       setActiveTemplate(['sally', 'emily', 'richard', 'dian'].includes(draft.template)
@@ -173,13 +186,14 @@ export default function ResumeApp() {
         pendingRestoreRef.current = null;
         restoringRef.current = false;
       }, 190);
-      setCareerEducation(educationChoices.includes(draft.applicantEssentials?.education)
-        ? draft.applicantEssentials.education : '');
-      setExperienceStatus(experienceChoices.includes(draft.applicantEssentials?.experience)
-        ? draft.applicantEssentials.experience : '');
-      setSkillsStage(skillsChoices.includes(draft.applicantEssentials?.skillsStage)
-        ? draft.applicantEssentials.skillsStage : '');
-      setCareerSkills(draft.applicantEssentials?.skills || '');
+      const own = knownEssentialsFrom(draft.applicantEssentials);
+      const reuse = !hasKnownEssentials(own) && hasKnownEssentials(known);
+      const chosen = reuse ? known : own;
+      setCareerEducation(chosen.education);
+      setExperienceStatus(chosen.experience);
+      setSkillsStage(chosen.skillsStage);
+      setCareerSkills(reuse ? known.skills : draft.applicantEssentials?.skills || '');
+      setEssentialsFromNsrp(reuse);
       if (typeof draft.photoDataUri === 'string' &&
           draft.photoDataUri.startsWith('data:image/') &&
           draft.photoDataUri.length < 3000000) {
@@ -220,6 +234,7 @@ export default function ResumeApp() {
     window.addEventListener('message', onMessage);
     window.addEventListener('online', goOnline);
     sendToFlutter({ status: 'ready', kind: 'resume_builder' });
+    warmUpPdfTools();
     return () => {
       document.removeEventListener('input', schedule);
       document.removeEventListener('change', schedule);
@@ -379,7 +394,7 @@ export default function ResumeApp() {
       // by html-to-image, inline the loaded image via canvas and retry.
       let renderedImage;
       try {
-        renderedImage = await htmlToImage.toJpeg(element, exportOptions);
+        renderedImage = await (await loadHtmlToImage()).toJpeg(element, exportOptions);
       } catch (firstRenderError) {
         const images = Array.from(element.querySelectorAll('img'));
         const originals = images.map((img) => ({
@@ -427,7 +442,7 @@ export default function ResumeApp() {
               ? img.decode().catch(() => {})
               : Promise.resolve(),
           ));
-          renderedImage = await htmlToImage.toJpeg(element, exportOptions);
+          renderedImage = await (await loadHtmlToImage()).toJpeg(element, exportOptions);
         } catch (fallbackError) {
           pdfWarning = 'the PDF image render failed (' +
             (fallbackError instanceof Error ? fallbackError.message : String(fallbackError)) + ')';
@@ -448,7 +463,7 @@ export default function ResumeApp() {
 
       if (renderedImage) {
         try {
-          const pdf = new jsPDF('p', 'mm', 'a4');
+          const pdf = new (await loadJsPdf())('p', 'mm', 'a4');
           const pdfWidth = pdf.internal.pageSize.getWidth();
           const pdfPageHeight = pdf.internal.pageSize.getHeight();
           const raster = new Image();
@@ -684,6 +699,11 @@ export default function ResumeApp() {
           template text. New entrants can truthfully select no experience. */}
       <section id="resume-applicant-essentials" className="mx-auto mt-4 mb-3 w-[min(94vw,900px)] rounded-2xl border border-emerald-200 bg-white shadow p-5">
         <h2 className="font-extrabold text-lg text-emerald-950">Complete your real resume basics</h2>
+        {essentialsFromNsrp && (
+          <p data-testid="essentials-from-nsrp" className="text-sm font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 mt-2">
+            Education, experience and skills were filled in from your NSRP form. Change them only if something is wrong.
+          </p>
+        )}
         <p className="text-sm text-slate-600 mt-2">
           Replace the sample name and contact on your resume, then add your actual education and career background.
           No prior job, certification, TIN, SSS or other government number is required.

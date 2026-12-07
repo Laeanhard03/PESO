@@ -362,7 +362,7 @@ class _PesoPublicServicesState extends State<PesoPublicServices> {
                 'PESO Services & Programs',
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: Colors.white,
+                  color: PesoTokens.textOnGreen,
                   fontSize: compact ? 29 : 37,
                   height: 1.15,
                   fontWeight: FontWeight.w800,
@@ -375,7 +375,7 @@ class _PesoPublicServicesState extends State<PesoPublicServices> {
                 'before applying.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: Colors.white,
+                  color: PesoTokens.textOnGreen,
                   fontSize: 16,
                   height: 1.5,
                 ),
@@ -423,7 +423,7 @@ class _PesoPublicServicesState extends State<PesoPublicServices> {
                       backgroundColor: context.pesoSurface,
                       labelStyle: TextStyle(
                         color: _group == group
-                            ? Colors.white
+                            ? PesoTokens.textOnGreen
                             : context.pesoTextSecondary,
                       ),
                     ),
@@ -445,7 +445,7 @@ class _PesoPublicServicesState extends State<PesoPublicServices> {
                       padding: EdgeInsets.all(28),
                       child: Text(
                         'No matching PESO services. Try a different keyword.',
-                        style: TextStyle(color: Colors.white),
+                        style: TextStyle(color: PesoTokens.textOnGreen),
                         textAlign: TextAlign.center,
                       ),
                     );
@@ -500,7 +500,7 @@ class _PesoPublicServicesState extends State<PesoPublicServices> {
                 'remain unverified.',
                 textAlign: TextAlign.center,
                 style: const TextStyle(
-                  color: Colors.white,
+                  color: PesoTokens.textOnGreen,
                   height: 1.5,
                   fontSize: 12,
                 ),

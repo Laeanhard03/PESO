@@ -93,6 +93,7 @@ class PesoNetworkImage extends StatelessWidget {
     this.fit = BoxFit.cover,
     this.width,
     this.height,
+    this.cacheWidth,
     this.alignment = Alignment.center,
   });
 
@@ -101,6 +102,7 @@ class PesoNetworkImage extends StatelessWidget {
   final BoxFit fit;
   final double? width;
   final double? height;
+  final int? cacheWidth;
   final Alignment alignment;
 
   @override
@@ -118,6 +120,7 @@ class PesoNetworkImage extends StatelessWidget {
         fit: fit,
         width: width,
         height: height,
+        cacheWidth: cacheWidth,
         alignment: alignment,
         errorBuilder: (_, _, _) => _iconFallback(),
       );
@@ -129,12 +132,14 @@ class PesoNetworkImage extends StatelessWidget {
       fit: fit,
       width: width,
       height: height,
+      memCacheWidth: cacheWidth,
       alignment: alignment,
       placeholder: (_, _) => Image.asset(
         fallbackAsset,
         fit: fit,
         width: width,
         height: height,
+        cacheWidth: cacheWidth,
         alignment: alignment,
         errorBuilder: (_, _, _) => _iconFallback(),
       ),
@@ -143,6 +148,7 @@ class PesoNetworkImage extends StatelessWidget {
         fit: fit,
         width: width,
         height: height,
+        cacheWidth: cacheWidth,
         alignment: alignment,
         errorBuilder: (_, _, _) => _iconFallback(),
       ),

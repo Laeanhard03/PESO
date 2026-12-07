@@ -8,7 +8,7 @@ class JobReadinessDialog extends StatefulWidget {
   const JobReadinessDialog({
     super.key,
     required this.job,
-    this.primary = const Color(0xFF236349),
+    this.primary = const Color(0xFF006D37),
   });
 
   final Map<String, dynamic> job;
@@ -263,7 +263,7 @@ class _JobReadinessDialogState extends State<JobReadinessDialog> {
           style: TextStyle(
             fontSize: 24,
             fontWeight: FontWeight.w900,
-            color: Color(0xFF17352B),
+            color: Color(0xFF0F2A1E),
           ),
         ),
         const SizedBox(height: 10),
@@ -271,7 +271,7 @@ class _JobReadinessDialogState extends State<JobReadinessDialog> {
           'You already saw your AI job evaluation. If you choose to continue applying, these 10 questions provide additional information to PESO and do not change that evaluation.',
           style: TextStyle(
             height: 1.55,
-            color: Color(0xFF52675D),
+            color: Color(0xFF4A5E54),
             fontSize: 15,
           ),
         ),
@@ -286,7 +286,7 @@ class _JobReadinessDialogState extends State<JobReadinessDialog> {
           const Text(
             'JOB REQUIREMENTS TO EXPLORE',
             style: TextStyle(
-              color: Color(0xFF236349),
+              color: Color(0xFF006D37),
               fontSize: 11,
               fontWeight: FontWeight.w800,
               letterSpacing: 1.0,
@@ -302,7 +302,7 @@ class _JobReadinessDialogState extends State<JobReadinessDialog> {
                   const Icon(
                     Icons.check_circle_outline,
                     size: 18,
-                    color: Color(0xFF236349),
+                    color: Color(0xFF006D37),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -320,7 +320,7 @@ class _JobReadinessDialogState extends State<JobReadinessDialog> {
         Text(
           'Complete all ${_questions.length} questions to continue your optional PESO application.',
           style: const TextStyle(
-            color: Color(0xFF52675D),
+            color: Color(0xFF4A5E54),
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -351,7 +351,7 @@ class _JobReadinessDialogState extends State<JobReadinessDialog> {
             fontSize: 22,
             fontWeight: FontWeight.w900,
             height: 1.25,
-            color: Color(0xFF17352B),
+            color: Color(0xFF0F2A1E),
           ),
         ),
         const SizedBox(height: 10),
@@ -404,7 +404,7 @@ class _JobReadinessDialogState extends State<JobReadinessDialog> {
                         child: Text(
                           option,
                           style: TextStyle(
-                            color: const Color(0xFF17352B),
+                            color: const Color(0xFF0F2A1E),
                             fontWeight: selected == option
                                 ? FontWeight.w800
                                 : FontWeight.w600,
@@ -431,7 +431,7 @@ class _JobReadinessDialogState extends State<JobReadinessDialog> {
       children: [
         const Icon(
           Icons.assistant_photo_outlined,
-          color: Color(0xFF236349),
+          color: Color(0xFF006D37),
           size: 42,
         ),
         const SizedBox(height: 12),
@@ -440,13 +440,13 @@ class _JobReadinessDialogState extends State<JobReadinessDialog> {
           style: TextStyle(
             fontSize: 23,
             fontWeight: FontWeight.w900,
-            color: Color(0xFF17352B),
+            color: Color(0xFF0F2A1E),
           ),
         ),
         const SizedBox(height: 10),
         const Text(
           'Every job seeker has room to grow. Here is a preview from your answers:',
-          style: TextStyle(color: Color(0xFF52675D), height: 1.5),
+          style: TextStyle(color: Color(0xFF4A5E54), height: 1.5),
         ),
         const SizedBox(height: 18),
         _infoPanel(
@@ -463,7 +463,7 @@ class _JobReadinessDialogState extends State<JobReadinessDialog> {
         const SizedBox(height: 16),
         const Text(
           'Your original AI evaluation remains separate. These self-reported answers will be saved to your outcomes and shared with PESO only if you confirm application submission.',
-          style: TextStyle(fontSize: 13, color: Color(0xFF52675D), height: 1.5),
+          style: TextStyle(fontSize: 13, color: Color(0xFF4A5E54), height: 1.5),
         ),
         const SizedBox(height: 10),
         const Text(
@@ -471,7 +471,7 @@ class _JobReadinessDialogState extends State<JobReadinessDialog> {
           style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w700,
-            color: Color(0xFF236349),
+            color: Color(0xFF006D37),
             height: 1.4,
           ),
         ),
@@ -501,14 +501,14 @@ class _JobReadinessDialogState extends State<JobReadinessDialog> {
                   heading,
                   style: const TextStyle(
                     fontWeight: FontWeight.w800,
-                    color: Color(0xFF17352B),
+                    color: Color(0xFF0F2A1E),
                   ),
                 ),
                 const SizedBox(height: 5),
                 Text(
                   body,
                   style: const TextStyle(
-                    color: Color(0xFF52675D),
+                    color: Color(0xFF4A5E54),
                     fontSize: 13,
                     height: 1.45,
                   ),

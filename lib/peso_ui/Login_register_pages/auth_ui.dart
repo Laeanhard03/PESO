@@ -11,6 +11,7 @@ import '../../peso_logic/registration_identity_merge.dart';
 import '../../peso_services/applicant_draft_service.dart';
 import '../../peso_services/registration_draft_scope.dart';
 
+import '../../peso_services/app_install_mode.dart';
 import '../../peso_services/app_toast.dart';
 import '../../peso_services/auth_service.dart';
 import '../../peso_services/peso_api_client.dart';
@@ -28,6 +29,8 @@ import '../Reusable_Designs/reusable_ui.dart';
 import '../Reusable_Designs/pesoform_ui.dart';
 import '../Reusable_Designs/resumebuilder_ui.dart';
 import '../Reusable_Designs/ai_processing_ui.dart';
+import '../Reusable_Designs/peso_components.dart';
+import '../Reusable_Designs/peso_theme.dart';
 
 // Sibling UI Imports
 import 'login_ui.dart';
@@ -207,6 +210,11 @@ class _AuthPageState extends State<AuthPage> {
                   builder: (context) => PesoRegistrationWizard(
                     initialValues: identity,
                     verifiedResumeSex: explicitResumeSex(resumeText),
+                    // Education/experience/skills were just answered in the
+                    // resume builder; do not ask for them again.
+                    knownEssentials: _asStringMap(
+                      resumeData['applicantEssentials'],
+                    ),
                     onComplete: (pesoPayload) {
                       final pesoFormData = _asStringMap(
                         pesoPayload['formData'],
@@ -563,20 +571,44 @@ class _AuthPageState extends State<AuthPage> {
 
   @override
   Widget build(BuildContext context) {
-    final Color pesoGreen = const Color(0xFF236349);
+    // The site navigation and footer keep the fixed brand green they use on
+    // every public page; the auth content itself follows light/dark theme.
+    // The installed app has its own sign-in screen with no website pages
+    // (no site navigation or footer).
+    if (AppInstallMode.isInstalledApp) return _buildAppAuth();
+    const Color brandGreen = PesoTokens.brandGreen;
+    final showAuthVideo =
+        _currentView == AuthView.login || _currentView == AuthView.register;
+    final videoOverlay = context.isPesoDark
+        ? const Color(0x99071810)
+        : const Color(0x8CFFFFFF);
 
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: context.pesoPageSurface,
       body: Stack(
         children: [
+          if (showAuthVideo) ...[
+            const Positioned.fill(
+              child: _AuthVideoBackground(
+                key: ValueKey<String>('auth-video-background'),
+              ),
+            ),
+            Positioned.fill(
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(color: videoOverlay),
+                ),
+              ),
+            ),
+          ],
           SingleChildScrollView(
             controller: _scrollController,
             child: Column(
               children: [
                 const SizedBox(height: 90),
-                _buildHeroAndSlidingAuthCard(pesoGreen),
+                _buildAuthLayout(),
                 GlobalFooter(
-                  pesoGreen: pesoGreen,
+                  pesoGreen: brandGreen,
                   onTabSelected: (index) => Navigator.pushReplacement(
                     context,
                     MaterialPageRoute(builder: (_) => const LandingPage()),
@@ -585,8 +617,146 @@ class _AuthPageState extends State<AuthPage> {
               ],
             ),
           ),
-          _buildStickyHeader(pesoGreen),
+          _buildStickyHeader(brandGreen),
         ],
+      ),
+    );
+  }
+
+  /// The app's sign-in and registration screen: a brand-green header with
+  /// the seal, and the form on a sheet that rises over it.
+  Widget _buildAppAuth() {
+    final media = MediaQuery.of(context);
+    final heroHeight = (media.size.height * 0.32).clamp(250.0, 320.0);
+    final reduceMotion = media.disableAnimations;
+    // The form below has its own title, so the header carries the brand
+    // line and a short note about the current step.
+    const greeting = 'Trabaho sa PESO,\nBayan ng Montalban.';
+    final detail = switch (_currentView) {
+      AuthView.login => 'Find work and follow your applications.',
+      AuthView.register => 'One account for the JobKonek app and website.',
+      AuthView.emailVerification => 'Verify your email to continue.',
+      AuthView.onboarding => 'Set up your resume and NSRP Form 1.',
+    };
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light.copyWith(
+        statusBarColor: Colors.transparent,
+      ),
+      child: Scaffold(
+        key: const ValueKey<String>('app-auth'),
+        backgroundColor: context.pesoSurface,
+        body: Stack(
+          children: [
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              height: heroHeight + 40,
+              child: _AppAuthHero(
+                greeting: greeting,
+                detail: detail,
+                bottomInset: 40,
+              ),
+            ),
+            SingleChildScrollView(
+              controller: _scrollController,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: media.size.height),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(height: heroHeight),
+                    // The sheet rises into place the first time.
+                    TweenAnimationBuilder<double>(
+                      tween: Tween(begin: reduceMotion ? 1 : 0, end: 1),
+                      duration: const Duration(milliseconds: 650),
+                      curve: Curves.easeOutQuart,
+                      builder: (context, t, child) => Opacity(
+                        opacity: t,
+                        child: Transform.translate(
+                          offset: Offset(0, 48 * (1 - t)),
+                          child: child,
+                        ),
+                      ),
+                      child: Container(
+                        key: const ValueKey<String>('auth-form-card'),
+                        constraints: BoxConstraints(
+                          minHeight: media.size.height - heroHeight,
+                        ),
+                        decoration: BoxDecoration(
+                          color: context.pesoSurface,
+                          borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(28),
+                          ),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x1A00321A),
+                              blurRadius: 24,
+                              offset: Offset(0, -6),
+                            ),
+                          ],
+                        ),
+                        padding: EdgeInsets.fromLTRB(
+                          20,
+                          12,
+                          20,
+                          24 + media.padding.bottom,
+                        ),
+                        child: Column(
+                          children: [
+                            // Sheet grabber, a quiet native cue.
+                            Container(
+                              width: 40,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color: context.pesoBorder,
+                                borderRadius: BorderRadius.circular(99),
+                              ),
+                            ),
+                            const SizedBox(height: 20),
+                            Center(
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 520,
+                                ),
+                                child: _authFormSwitcher(),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// The current form, cross-fading when the view changes.
+  Widget _authFormSwitcher() {
+    return AnimatedSwitcher(
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 280),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (child, animation) => FadeTransition(
+        opacity: animation,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0, 0.02),
+            end: Offset.zero,
+          ).animate(animation),
+          child: child,
+        ),
+      ),
+      child: KeyedSubtree(
+        key: ValueKey<AuthView>(_currentView),
+        child: _buildCurrentAuthView(context.pesoAccent, !context.isPesoDark),
       ),
     );
   }
@@ -611,191 +781,135 @@ class _AuthPageState extends State<AuthPage> {
     );
   }
 
-  Widget _buildHeroAndSlidingAuthCard(Color pesoGreen) {
+  /// Desktop (>= 900px): one card split into a photo brand panel and the
+  /// form. Phones and tablets: a small brand header above a single form card.
+  Widget _buildAuthLayout() {
     final width = MediaQuery.sizeOf(context).width;
-    final narrow = width < 980;
-    final isLogin = _currentView == AuthView.login;
-    const isLight = false;
-    final showHero = isLogin && !narrow;
+    final split = width >= 900;
     final compact = width < 600;
-    Widget introduction({bool insideCard = false}) => Column(
-      crossAxisAlignment: insideCard
-          ? CrossAxisAlignment.center
-          : CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: BoxDecoration(
-            color: const Color(0xFF2C8663).withValues(alpha: 0.23),
-            borderRadius: BorderRadius.circular(40),
-            border: Border.all(
-              color: const Color(0xFF51D6A0).withValues(alpha: 0.32),
-            ),
-          ),
-          child: const Text(
-            'PESO MONTALBAN DIGITAL',
-            style: TextStyle(
-              color: Color(0xFF72EDB6),
-              fontSize: 12,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 1.2,
-            ),
-          ),
+    final isLogin = _currentView == AuthView.login;
+    final showVideoBackground = isLogin || _currentView == AuthView.register;
+    final dark = context.isPesoDark;
+    final formMaxWidth = isLogin ? 420.0 : 520.0;
+    final form = AnimatedSwitcher(
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 220),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (child, animation) => FadeTransition(
+        opacity: animation,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0, 0.015),
+            end: Offset.zero,
+          ).animate(animation),
+          child: child,
         ),
-        SizedBox(height: insideCard ? 15 : 25),
-        Text(
-          'Your Gateway to\nLocal Opportunities.',
-          textAlign: insideCard ? TextAlign.center : TextAlign.left,
-          style: TextStyle(
-            fontSize: insideCard ? (compact ? 23 : 27) : 43,
-            fontWeight: FontWeight.w900,
-            color: Colors.white,
-            height: 1.13,
-          ),
-        ),
-        SizedBox(height: insideCard ? 9 : 22),
-        Text(
-          insideCard
-              ? 'Explore local jobs, discover your strengths, and plan your next career step.'
-              : 'Discover AI-matched local jobs, review your qualifications, and plan your next steps with PESO and TESDA.',
-          textAlign: insideCard ? TextAlign.center : TextAlign.left,
-          style: TextStyle(
-            color: Colors.white.withValues(alpha: 0.72),
-            fontSize: insideCard ? 13 : 16,
-            height: 1.6,
-          ),
-        ),
-      ],
+      ),
+      child: KeyedSubtree(
+        key: ValueKey<AuthView>(_currentView),
+        child: _buildCurrentAuthView(context.pesoAccent, !dark),
+      ),
     );
-    return Container(
-      width: double.infinity,
-      constraints: BoxConstraints(
-        minHeight: MediaQuery.sizeOf(context).height - 90,
+    final cardDecoration = BoxDecoration(
+      color: context.pesoSurface.withValues(
+        alpha: showVideoBackground ? 0.68 : 1,
       ),
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF07160F), Color(0xFF103F2C), Color(0xFF071B14)],
+      borderRadius: BorderRadius.circular(
+        split ? PesoTokens.radiusXL : PesoTokens.radiusLG,
+      ),
+      border: Border.all(color: context.pesoBorder),
+      boxShadow: dark ? null : PesoTokens.shadowMD,
+    );
+
+    if (!split) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+          compact ? 16 : 32,
+          compact ? 24 : 40,
+          compact ? 16 : 32,
+          compact ? 40 : 64,
         ),
-      ),
-      child: Stack(
-        children: [
-          if (isLogin || _currentView == AuthView.register) ...[
-            const Positioned.fill(
-              child: _AuthVideoBackground(
-                key: ValueKey<String>('auth-video-background'),
-              ),
-            ),
-            const Positioned.fill(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      Color(0xA807160F),
-                      Color(0x9E103F2C),
-                      Color(0xB0071B14),
-                    ],
+        child: Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: formMaxWidth + 80),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const _AuthCompactBrandHeader(),
+                const SizedBox(height: 20),
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 200),
+                  alignment: Alignment.topCenter,
+                  child: Container(
+                    key: const ValueKey<String>('auth-form-card'),
+                    padding: EdgeInsets.all(compact ? 20 : 32),
+                    decoration: cardDecoration,
+                    child: form,
                   ),
                 ),
-              ),
+              ],
             ),
-          ],
-          Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: compact ? 16 : (narrow ? 28 : 50),
-              vertical: compact ? 28 : 56,
-            ),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1160),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.center,
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(32, 40, 32, 72),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1180),
+          child: Container(
+            key: const ValueKey<String>('auth-form-card'),
+            clipBehavior: Clip.antiAlias,
+            decoration: cardDecoration,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final panelWidth = (constraints.maxWidth * 0.44)
+                    .clamp(380.0, 520.0)
+                    .toDouble();
+                // The panel is positioned so it always matches the form's
+                // height (login is short, registration is long).
+                return Stack(
                   children: [
-                    if (showHero) ...[
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.only(right: 56),
-                          child: introduction(),
-                        ),
+                    Positioned(
+                      left: 0,
+                      top: 0,
+                      bottom: 0,
+                      width: panelWidth,
+                      child: _AuthBrandPanel(
+                        isLogin: isLogin,
+                        showVideoBackground: showVideoBackground,
                       ),
-                      const SizedBox(width: 16),
-                    ],
-                    Flexible(
-                      flex: showHero ? 0 : 1,
-                      child: AnimatedSize(
-                        duration: const Duration(milliseconds: 200),
-                        alignment: Alignment.topCenter,
-                        child: Container(
-                          width: isLogin ? 470 : 580,
-                          padding: EdgeInsets.all(compact ? 23 : 38),
-                          decoration: BoxDecoration(
-                            color: const Color(0xCC183A2D),
-                            borderRadius: BorderRadius.circular(26),
-                            border: Border.all(color: const Color(0xFF436A58)),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: .20),
-                                blurRadius: 35,
-                                offset: const Offset(0, 16),
+                    ),
+                    Padding(
+                      padding: EdgeInsets.only(left: panelWidth),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 680),
+                        child: Center(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 56,
+                              vertical: 48,
+                            ),
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: formMaxWidth,
                               ),
-                            ],
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              if (isLogin && narrow) ...[
-                                introduction(insideCard: true),
-                                const SizedBox(height: 27),
-                                Divider(
-                                  color: Colors.white.withValues(alpha: .17),
-                                ),
-                                const SizedBox(height: 20),
-                              ],
-                              AnimatedSwitcher(
-                                duration:
-                                    MediaQuery.disableAnimationsOf(context)
-                                    ? Duration.zero
-                                    : const Duration(milliseconds: 260),
-                                switchInCurve: Curves.easeOutCubic,
-                                switchOutCurve: Curves.easeInCubic,
-                                transitionBuilder: (child, animation) {
-                                  final slide = Tween<Offset>(
-                                    begin: const Offset(0, 0.02),
-                                    end: Offset.zero,
-                                  ).animate(animation);
-                                  return FadeTransition(
-                                    opacity: animation,
-                                    child: SlideTransition(
-                                      position: slide,
-                                      child: child,
-                                    ),
-                                  );
-                                },
-                                child: KeyedSubtree(
-                                  key: ValueKey<AuthView>(_currentView),
-                                  child: _buildCurrentAuthView(
-                                    pesoGreen,
-                                    isLight,
-                                  ),
-                                ),
-                              ),
-                            ],
+                              child: form,
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ],
-                ),
-              ),
+                );
+              },
             ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -829,79 +943,64 @@ class _AuthPageState extends State<AuthPage> {
   }
 
   Widget _buildEmailVerificationView(Color pesoGreen, bool isLight) {
-    final textColor = isLight ? Colors.black87 : Colors.white;
-    final mutedColor = isLight ? Colors.black54 : Colors.white70;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Icon(Icons.mark_email_read_outlined, color: pesoGreen, size: 56),
-        const SizedBox(height: 18),
-        Text(
-          'Verify your email first',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            color: textColor,
-            fontSize: 28,
-            fontWeight: FontWeight.w800,
-          ),
+        const Align(
+          alignment: Alignment.centerLeft,
+          child: PesoIconBadge(icon: Icons.mark_email_read_outlined, size: 56),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 20),
+        Text('Verify your email first', style: PesoType.pageTitle(context)),
+        const SizedBox(height: 8),
         Text(
           _verificationEmailSent
               ? 'We sent a verification link to'
               : 'Email verification is required for',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: mutedColor, fontSize: 15),
+          style: PesoType.body(context),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 2),
         Text(
           _verificationEmail,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            color: textColor,
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-          ),
+          style: PesoType.label(context).copyWith(fontSize: 16),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
         if (_verificationEmailError != null) ...[
-          Text(
-            'We could not send the verification email. $_verificationEmailError',
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: Colors.redAccent, height: 1.4),
+          PesoNotice(
+            tone: PesoTone.danger,
+            message:
+                'We could not send the verification email. $_verificationEmailError',
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 16),
         ],
         Text(
           _verificationEmailSent
               ? 'Open the link in your inbox, then come back here. You can continue only after the address is verified.'
               : 'Open the verification link in your inbox, then come back here. If you need a new link, use the resend button below.',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: mutedColor, height: 1.5),
+          style: PesoType.body(context),
         ),
         const SizedBox(height: 24),
-        FilledButton.icon(
-          onPressed: _verificationBusy ? null : _checkEmailVerification,
-          icon: _verificationBusy
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.verified_user_outlined),
-          label: const Text('I verified my email'),
-          style: FilledButton.styleFrom(
-            backgroundColor: pesoGreen,
-            padding: const EdgeInsets.symmetric(vertical: 16),
-          ),
+        PesoButton(
+          label: 'I verified my email',
+          icon: Icons.verified_user_outlined,
+          loading: _verificationBusy,
+          onPressed: _checkEmailVerification,
+          expand: true,
+          large: true,
         ),
         const SizedBox(height: 8),
-        TextButton(
+        PesoButton(
+          label: 'Resend verification email',
+          variant: PesoButtonVariant.secondary,
           onPressed: _verificationBusy ? null : _resendVerificationEmail,
-          child: const Text('Resend verification email'),
+          expand: true,
         ),
-        TextButton(
+        const SizedBox(height: 4),
+        PesoButton(
+          label: 'Use a different account',
+          variant: PesoButtonVariant.text,
+          expand: true,
           onPressed: _verificationBusy
               ? null
               : () async {
@@ -915,107 +1014,88 @@ class _AuthPageState extends State<AuthPage> {
                         : AuthView.login;
                   });
                 },
-          child: const Text('Use a different account'),
         ),
       ],
     );
   }
 
   Widget _buildOnboardingView(Color pesoGreen, bool isLight) {
-    Color textColor = isLight ? Colors.black87 : Colors.white;
-    Color subtitleColor = isLight ? Colors.black54 : Colors.white70;
-
+    final upload = _buildResumeChoiceCard(
+      'upload',
+      Icons.upload_file_rounded,
+      'Upload my resume',
+      'We read the PDF or photo you already have.',
+      pesoGreen,
+      isLight,
+    );
+    final build = _buildResumeChoiceCard(
+      'build',
+      Icons.edit_note_rounded,
+      'Build a resume here',
+      'Fill in a simple form, step by step.',
+      pesoGreen,
+      isLight,
+    );
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              width: 30,
-              height: 4,
-              decoration: BoxDecoration(
-                color: pesoGreen,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Container(
-              width: 30,
-              height: 4,
-              decoration: BoxDecoration(
-                color: pesoGreen,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 20),
-        const Icon(Icons.description_outlined, color: Colors.green, size: 50),
-        const SizedBox(height: 15),
-        Text(
-          'Resume Data Source',
-          style: TextStyle(
-            fontSize: 32,
-            fontWeight: FontWeight.w900,
-            color: textColor,
-          ),
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 10),
-        Text(
-          'Our AI engine needs your professional data. Choose how you want to provide your resume before proceeding to the PESO form.',
-          style: TextStyle(color: subtitleColor, fontSize: 15, height: 1.5),
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 35),
-
+        Text('Step 2 of 2', style: PesoType.caption(context)),
+        const SizedBox(height: 8),
         Row(
           children: [
-            Expanded(
-              child: _buildResumeChoiceCard(
-                'upload',
-                Icons.upload_file,
-                'Read/Scan Resume',
-                'Let AI read your existing file',
-                pesoGreen,
-                isLight,
+            for (var i = 0; i < 2; i++) ...[
+              Expanded(
+                child: Container(
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: pesoGreen,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
               ),
-            ),
-            const SizedBox(width: 15),
-            Expanded(
-              child: _buildResumeChoiceCard(
-                'build',
-                Icons.auto_awesome_mosaic,
-                'Resume Builder',
-                'Create a new design in-app',
-                pesoGreen,
-                isLight,
-              ),
-            ),
+              if (i == 0) const SizedBox(width: 8),
+            ],
           ],
         ),
-        const SizedBox(height: 40),
-
-        ElevatedButton(
+        const SizedBox(height: 24),
+        Text(
+          'How would you like to add your resume?',
+          style: PesoType.pageTitle(context),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Your resume fills in your NSRP form and helps match you with local jobs.',
+          style: PesoType.body(context),
+        ),
+        const SizedBox(height: 24),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            if (constraints.maxWidth < 420) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [upload, const SizedBox(height: 12), build],
+              );
+            }
+            return IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(child: upload),
+                  const SizedBox(width: 12),
+                  Expanded(child: build),
+                ],
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 28),
+        PesoButton(
+          label: 'Continue',
+          icon: Icons.arrow_forward_rounded,
           onPressed: _completeOnboarding,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: pesoGreen,
-            padding: const EdgeInsets.symmetric(vertical: 22),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(15),
-            ),
-            elevation: 0,
-          ),
-          child: const Text(
-            'Proceed to Next Step',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
+          expand: true,
+          large: true,
         ),
       ],
     );
@@ -1029,65 +1109,514 @@ class _AuthPageState extends State<AuthPage> {
     Color pesoGreen,
     bool isLight,
   ) {
-    bool isSelected = _selectedResumeType == type;
-    Color activeBg = isLight
-        ? pesoGreen.withValues(alpha: 0.1)
-        : pesoGreen.withValues(alpha: 0.15);
-    Color inactiveBg = isLight
-        ? Colors.grey.shade100
-        : Colors.white.withValues(alpha: 0.03);
-    Color borderColor = isLight
-        ? Colors.grey.shade300
-        : Colors.white.withValues(alpha: 0.1);
-    Color textColor = isLight ? Colors.black87 : Colors.white;
-
-    return GestureDetector(
-      onTap: () => setState(() => _selectedResumeType = type),
+    final isSelected = _selectedResumeType == type;
+    final radius = BorderRadius.circular(PesoTokens.radiusLG);
+    return Semantics(
+      button: true,
+      selected: isSelected,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 300),
-        padding: const EdgeInsets.symmetric(vertical: 25, horizontal: 15),
+        duration: const Duration(milliseconds: 180),
         decoration: BoxDecoration(
-          color: isSelected ? activeBg : inactiveBg,
+          color: isSelected ? context.pesoSoftGreen : context.pesoSurface,
+          borderRadius: radius,
           border: Border.all(
-            color: isSelected ? pesoGreen : borderColor,
+            color: isSelected ? pesoGreen : context.pesoBorder,
             width: isSelected ? 2 : 1,
           ),
-          borderRadius: BorderRadius.circular(20),
         ),
-        child: Column(
-          children: [
-            Icon(
-              icon,
-              size: 36,
-              color: isSelected
-                  ? Colors.green
-                  : (isLight ? Colors.black38 : Colors.white38),
-            ),
-            const SizedBox(height: 15),
-            Text(
-              title,
-              style: TextStyle(
-                color: isSelected
-                    ? (isLight ? Colors.green.shade800 : Colors.white)
-                    : textColor,
-                fontWeight: FontWeight.bold,
-                fontSize: 16,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: radius,
+            onTap: () => setState(() => _selectedResumeType = type),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      PesoIconBadge(icon: icon, size: 40),
+                      const Spacer(),
+                      Icon(
+                        isSelected
+                            ? Icons.radio_button_checked_rounded
+                            : Icons.radio_button_unchecked_rounded,
+                        color: isSelected ? pesoGreen : context.pesoTextMuted,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    title,
+                    style: PesoType.label(context).copyWith(fontSize: 15.5),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(subtitle, style: PesoType.caption(context)),
+                ],
               ),
             ),
-            const SizedBox(height: 5),
-            Text(
-              subtitle,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: isSelected
-                    ? Colors.green.withValues(alpha: 0.8)
-                    : (isLight ? Colors.black54 : Colors.white38),
-                fontSize: 12,
-              ),
-            ),
-          ],
+          ),
         ),
       ),
+    );
+  }
+}
+
+/// Photo panel on the left of the desktop sign-in card. A real PESO
+/// Montalban job fair photo under a deep green duotone, the PESO seal, and
+/// plain statements of what the account is for.
+class _AuthBrandPanel extends StatelessWidget {
+  const _AuthBrandPanel({
+    required this.isLogin,
+    required this.showVideoBackground,
+  });
+
+  final bool isLogin;
+  final bool showVideoBackground;
+
+  static const List<double> _greyscale = <double>[
+    0.2126,
+    0.7152,
+    0.0722,
+    0,
+    0,
+    0.2126,
+    0.7152,
+    0.0722,
+    0,
+    0,
+    0.2126,
+    0.7152,
+    0.0722,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    const onPhoto = PesoTokens.textOnGreen;
+    final facts = <(IconData, String)>[
+      (Icons.work_outline_rounded, 'See current PESO Montalban job openings'),
+      (Icons.description_outlined, 'Match jobs to your resume and NSRP form'),
+      (Icons.timeline_rounded, 'Follow each application you save'),
+    ];
+    return ClipRect(
+      key: const ValueKey<String>('auth-brand-panel'),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // Slight zoom crops the printed event banners at the photo edges.
+          ExcludeSemantics(
+            child: Opacity(
+              opacity: showVideoBackground ? 0.18 : 1,
+              child: Transform.scale(
+                scale: 1.22,
+                child: ColorFiltered(
+                  colorFilter: const ColorFilter.matrix(_greyscale),
+                  child: Image.asset(
+                    'lib/assets/peso_gallery/peso_mega_jobfair_m8.jpg',
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stackTrace) =>
+                        const SizedBox.expand(),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  PesoTokens.brandGreenDeep.withValues(
+                    alpha: showVideoBackground ? 0.48 : 0.80,
+                  ),
+                  PesoTokens.brandGreenDark.withValues(
+                    alpha: showVideoBackground ? 0.38 : 0.72,
+                  ),
+                  PesoTokens.brandGreenDeep.withValues(
+                    alpha: showVideoBackground ? 0.68 : 0.97,
+                  ),
+                ],
+                stops: const [0, 0.45, 1],
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(40),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const _PesoSealTitle(onPhoto: true),
+                const Spacer(),
+                Text(
+                  'Trabaho sa PESO,\nBayan ng Montalban.',
+                  style: TextStyle(
+                    color: onPhoto,
+                    fontSize: 36,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -1,
+                    height: 1.12,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  isLogin
+                      ? 'Sign in to see jobs that fit your resume and check on the applications you saved.'
+                      : 'Create an account to fill in your NSRP form once and get matched with local openings.',
+                  style: TextStyle(
+                    color: onPhoto.withValues(alpha: 0.86),
+                    fontSize: 15.5,
+                    height: 1.55,
+                  ),
+                ),
+                const SizedBox(height: 28),
+                for (final (icon, text) in facts)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 14),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: onPhoto.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(
+                              PesoTokens.radiusMD,
+                            ),
+                          ),
+                          child: Icon(icon, size: 19, color: onPhoto),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            text,
+                            style: TextStyle(
+                              color: onPhoto.withValues(alpha: 0.94),
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w500,
+                              height: 1.4,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                const SizedBox(height: 18),
+                Text(
+                  'Photo: PESO Montalban Mega Job Fair',
+                  style: TextStyle(
+                    color: onPhoto.withValues(alpha: 0.6),
+                    fontSize: 12.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Brand header shown above the form card on phones and tablets.
+/// Brand header of the app's sign-in screen: the seal and name on brand
+/// green, with a greeting that changes with the form below it.
+class _AppAuthHero extends StatelessWidget {
+  const _AppAuthHero({
+    required this.greeting,
+    required this.detail,
+    required this.bottomInset,
+  });
+
+  final String greeting;
+  final String detail;
+
+  /// Height hidden under the rising sheet.
+  final double bottomInset;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = context.isPesoDark;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: dark
+              ? const [Color(0xFF0B2C1B), Color(0xFF04140B)]
+              : const [PesoTokens.brandGreen, PesoTokens.brandGreenDeep],
+        ),
+      ),
+      child: Stack(
+        children: [
+          // Two soft rings for depth, echoing the splash.
+          Positioned(
+            right: -60,
+            top: -40,
+            child: _HeroRing(size: 220, opacity: 0.10),
+          ),
+          Positioned(
+            right: 30,
+            top: 60,
+            child: _HeroRing(size: 120, opacity: 0.07),
+          ),
+          SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(24, 16, 24, bottomInset + 28),
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(begin: reduceMotion ? 1 : 0, end: 1),
+                duration: const Duration(milliseconds: 550),
+                curve: Curves.easeOutQuart,
+                builder: (context, t, child) => Opacity(
+                  opacity: t,
+                  child: Transform.translate(
+                    offset: Offset(0, 12 * (1 - t)),
+                    child: child,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          padding: const EdgeInsets.all(2),
+                          decoration: const BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                            boxShadow: [
+                              BoxShadow(
+                                color: Color(0x33000000),
+                                blurRadius: 12,
+                                offset: Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          child: ClipOval(
+                            child: Image.asset(
+                              'lib/assets/peso_app_icon.png',
+                              fit: BoxFit.contain,
+                              semanticLabel: 'PESO Montalban seal',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        const Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'JobKonek',
+                              style: TextStyle(
+                                fontFamily: 'Inter',
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                                letterSpacing: -0.2,
+                              ),
+                            ),
+                            Text(
+                              'PESO Montalban',
+                              style: TextStyle(
+                                fontFamily: 'Inter',
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: Color(0xBFFFFFFF),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    // Shrinks to fit on short screens instead of overflowing.
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.bottomLeft,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.bottomLeft,
+                          child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 280),
+                            switchInCurve: Curves.easeOutCubic,
+                            switchOutCurve: Curves.easeInCubic,
+                            layoutBuilder: (current, previous) => Stack(
+                              alignment: Alignment.bottomLeft,
+                              children: [...previous, ?current],
+                            ),
+                            transitionBuilder: (child, animation) =>
+                                FadeTransition(
+                                  opacity: animation,
+                                  child: SlideTransition(
+                                    position: Tween<Offset>(
+                                      begin: const Offset(0, 0.15),
+                                      end: Offset.zero,
+                                    ).animate(animation),
+                                    child: child,
+                                  ),
+                                ),
+                            child: Column(
+                              key: ValueKey<String>(detail),
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  greeting,
+                                  style: const TextStyle(
+                                    fontFamily: 'Inter',
+                                    fontSize: 28,
+                                    height: 1.15,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white,
+                                    letterSpacing: -0.6,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  detail,
+                                  style: const TextStyle(
+                                    fontFamily: 'Inter',
+                                    fontSize: 14.5,
+                                    height: 1.4,
+                                    color: Color(0xD9FFFFFF),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HeroRing extends StatelessWidget {
+  const _HeroRing({required this.size, required this.opacity});
+
+  final double size;
+  final double opacity;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: Colors.white.withValues(alpha: opacity),
+            width: 18,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AuthCompactBrandHeader extends StatelessWidget {
+  const _AuthCompactBrandHeader();
+
+  @override
+  Widget build(BuildContext context) {
+    // The top bar already shows the seal and name, so phones get the brand
+    // line instead of repeating the logo.
+    return Column(
+      key: const ValueKey<String>('auth-compact-brand-header'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Trabaho sa PESO, Bayan ng Montalban.',
+          style: PesoType.sectionTitle(context).copyWith(
+            fontSize: 22,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.5,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Public Employment Service Office, Montalban, Rizal',
+          style: PesoType.caption(context).copyWith(fontSize: 13.5),
+        ),
+      ],
+    );
+  }
+}
+
+/// PESO seal with the product name and its home office.
+class _PesoSealTitle extends StatelessWidget {
+  const _PesoSealTitle({required this.onPhoto});
+
+  final bool onPhoto;
+
+  @override
+  Widget build(BuildContext context) {
+    final titleColor = onPhoto
+        ? PesoTokens.textOnGreen
+        : context.pesoTextPrimary;
+    final subtitleColor = onPhoto
+        ? PesoTokens.textOnGreen.withValues(alpha: 0.78)
+        : context.pesoTextSecondary;
+    return Row(
+      children: [
+        Container(
+          width: 52,
+          height: 52,
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            color: PesoTokens.surfaceWhite,
+            shape: BoxShape.circle,
+            border: onPhoto ? null : Border.all(color: context.pesoBorder),
+          ),
+          child: ClipOval(
+            child: Image.asset(
+              'lib/assets/peso_app_icon.png',
+              fit: BoxFit.contain,
+              semanticLabel: 'PESO Montalban seal',
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Flexible(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'PESO JobKonek',
+                style: TextStyle(
+                  color: titleColor,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.3,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                'Public Employment Service Office, Montalban, Rizal',
+                style: TextStyle(color: subtitleColor, fontSize: 13),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
@@ -1142,6 +1671,7 @@ class _AuthVideoBackgroundState extends State<_AuthVideoBackground>
     if (error == null || _videoErrorReported) return;
     _videoErrorReported = true;
     debugPrint('[AUTH_BACKGROUND_VIDEO] Playback failed: $error');
+    if (mounted && _videoReady) setState(() => _videoReady = false);
   }
 
   Future<void> _setVideoPlayback(bool play) async {
@@ -1202,13 +1732,17 @@ class _AuthVideoBackgroundState extends State<_AuthVideoBackground>
     if (!_videoReady) return const SizedBox.expand();
     final size = _controller.value.size;
     if (size.width <= 0 || size.height <= 0) return const SizedBox.expand();
-    return ExcludeSemantics(
-      child: FittedBox(
-        fit: BoxFit.cover,
-        child: SizedBox(
-          width: size.width,
-          height: size.height,
-          child: VideoPlayer(_controller),
+    return IgnorePointer(
+      child: ExcludeSemantics(
+        child: RepaintBoundary(
+          child: FittedBox(
+            fit: BoxFit.cover,
+            child: SizedBox(
+              width: size.width,
+              height: size.height,
+              child: VideoPlayer(_controller),
+            ),
+          ),
         ),
       ),
     );
@@ -1229,8 +1763,11 @@ class _ResumeAnalysisDialog extends StatelessWidget {
       canPop: false,
       child: Dialog(
         insetPadding: const EdgeInsets.symmetric(horizontal: 22),
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+        backgroundColor: context.pesoSurface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(PesoTokens.radiusXL),
+        ),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
           child: Padding(
@@ -1243,43 +1780,25 @@ class _ResumeAnalysisDialog extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE9F5EF),
-                        borderRadius: BorderRadius.circular(19),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(17),
-                        child: Icon(
-                          complete
-                              ? Icons.check_circle_rounded
-                              : Icons.document_scanner_rounded,
-                          size: 36,
-                          color: const Color(0xFF236349),
-                        ),
-                      ),
+                    PesoIconBadge(
+                      icon: complete
+                          ? Icons.check_circle_rounded
+                          : Icons.document_scanner_rounded,
+                      size: 64,
                     ),
                     const SizedBox(height: 20),
                     Text(
                       complete
                           ? 'Resume scan completed'
                           : 'Reading your resume',
-                      style: const TextStyle(
-                        color: Color(0xFF17352B),
-                        fontSize: 22,
-                        fontWeight: FontWeight.w900,
-                      ),
+                      style: PesoType.pageTitle(context, compact: true),
                     ),
                     const SizedBox(height: 8),
                     Text(
                       complete
                           ? 'Your extracted information is ready for review in the NSRP form.'
                           : 'Securely extracting information for your applicant profile.',
-                      style: const TextStyle(
-                        color: Color(0xFF52675D),
-                        fontSize: 13,
-                        height: 1.55,
-                      ),
+                      style: PesoType.body(context),
                     ),
                     const SizedBox(height: 23),
                     TweenAnimationBuilder<double>(
@@ -1291,8 +1810,8 @@ class _ResumeAnalysisDialog extends StatelessWidget {
                         child: LinearProgressIndicator(
                           value: animated,
                           minHeight: 11,
-                          backgroundColor: const Color(0xFFE3EDE7),
-                          color: const Color(0xFF20835F),
+                          backgroundColor: context.pesoSoftGreen,
+                          color: context.pesoAccent,
                           semanticsLabel: complete
                               ? 'Resume scan complete'
                               : 'Resume scan in progress',
@@ -1304,30 +1823,22 @@ class _ResumeAnalysisDialog extends StatelessWidget {
                       children: [
                         Text(
                           complete ? 'Complete' : 'Analyzing document',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xFF236349),
-                          ),
+                          style: PesoType.label(context)
+                              .copyWith(color: context.pesoAccent),
                         ),
                         const Spacer(),
                         Text(
                           complete ? '100%' : 'Working…',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            color: Color(0xFF52675D),
-                          ),
+                          style: PesoType.label(context)
+                              .copyWith(color: context.pesoTextSecondary),
                         ),
                       ],
                     ),
                     if (!complete) ...[
                       const SizedBox(height: 12),
-                      const Text(
+                      Text(
                         'Progress is estimated until the AI service responds. Please keep this page open.',
-                        style: TextStyle(
-                          color: Color(0xFF778C81),
-                          fontSize: 11,
-                          height: 1.4,
-                        ),
+                        style: PesoType.caption(context),
                       ),
                     ],
                   ],

@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 import '../../peso_services/app_toast.dart';
 
 import '../../peso_services/peso_api_client.dart';
+import '../Reusable_Designs/design_tokens.dart';
+import '../Reusable_Designs/peso_components.dart';
+import '../Reusable_Designs/peso_theme.dart';
 import 'admin_applicant_document_viewer.dart';
 
 /// Admin manages Firebase Authentication accounts joined with MongoDB PESO profiles.
@@ -16,20 +19,6 @@ class AdminUserManagementSection extends StatefulWidget {
 
 class _AdminUserManagementSectionState
     extends State<AdminUserManagementSection> {
-  // Color constants
-  static const _blue = Color(0xFF2563EB);
-  static const _muted = Color(0xFF64748B);
-  static const _line = Color(0xFFE2E8F0);
-  static const _red = Color(0xFFE11D48);
-  static const _green = Color(0xFF059669);
-
-  // Status badge colors
-  static const Color _matchedBg = Color(0xFF10B981); // emerald-600
-  static const Color _underReviewBg = Color(0xFF06B6D4); // sky-600
-  static const Color _pendingBg = Color(0xFFF59E0B); // amber-600
-  static const Color _rejectedBg = Color(0xFFEF4444); // red-600
-  static const Color _badgeText = Color(0xFFFFFFFF); // white
-
   static const int _pageSize = 100;
   final TextEditingController _searchController = TextEditingController();
   final List<Map<String, dynamic>> _users = [];
@@ -144,7 +133,9 @@ class _AdminUserManagementSectionState
       // User Management must still load when a separate applications query fails.
       _applications.clear();
       _buildApplicationMap();
-      debugPrint('[ADMIN_APPLICATIONS] API load failed: ${error is PesoApiException ? error.code : 'unavailable'}');
+      debugPrint(
+        '[ADMIN_APPLICATIONS] API load failed: ${error is PesoApiException ? error.code : 'unavailable'}',
+      );
     } finally {
       // _loading is managed by _loadUsers; just ensure state is consistent
       if (mounted) {
@@ -162,26 +153,34 @@ class _AdminUserManagementSectionState
       // Owner UID takes precedence. Legacy email-only records are usable
       // only when that normalized email maps to exactly one registered UID.
       final email = _text(user['email']).trim().toLowerCase();
-      final uniquelyIdentifiedByEmail = email.isNotEmpty &&
-          _users.where((entry) =>
-            _text(entry['email']).trim().toLowerCase() == email).length == 1;
+      final uniquelyIdentifiedByEmail =
+          email.isNotEmpty &&
+          _users
+                  .where(
+                    (entry) =>
+                        _text(entry['email']).trim().toLowerCase() == email,
+                  )
+                  .length ==
+              1;
       final owned = _applications.where((candidate) {
-        final knownUid = [
-          candidate['applicantUid'], candidate['userUid'], candidate['uid'],
-        ].map((value) => _text(value).trim())
-          .firstWhere((value) => value.isNotEmpty, orElse: () => '');
+        final knownUid =
+            [candidate['applicantUid'], candidate['userUid'], candidate['uid']]
+                .map((value) => _text(value).trim())
+                .firstWhere((value) => value.isNotEmpty, orElse: () => '');
         if (knownUid.isNotEmpty) return knownUid == uid;
         return uniquelyIdentifiedByEmail &&
             _text(candidate['applicantEmail']).trim().toLowerCase() == email;
       }).toList();
-      owned.sort((a, b) =>
-          _text(b['createdAt']).compareTo(_text(a['createdAt'])));
+      owned.sort(
+        (a, b) => _text(b['createdAt']).compareTo(_text(a['createdAt'])),
+      );
       final Map<String, dynamic>? app = owned.isEmpty ? null : owned.first;
 
       if (app != null) {
         _userApplicationMap[uid] = {
           'barangay': _text(user['barangay']).isNotEmpty
-              ? _text(user['barangay']) : _text(user['location']),
+              ? _text(user['barangay'])
+              : _text(user['location']),
           'targetJob': _text(app['professionalTitle']).isNotEmpty
               ? _text(app['professionalTitle'])
               : _text(app['jobTitle']),
@@ -195,7 +194,8 @@ class _AdminUserManagementSectionState
         // No application found for this user
         _userApplicationMap[uid] = {
           'barangay': _text(user['barangay']).isNotEmpty
-              ? _text(user['barangay']) : _text(user['location']),
+              ? _text(user['barangay'])
+              : _text(user['location']),
           'targetJob': _text(user['professionalTitle']),
           'registeredDate': _text(user['createdAt']),
           'yearsExperience': _text(user['yearsExperience']),
@@ -344,7 +344,8 @@ class _AdminUserManagementSectionState
       'Barangay': _text(user['barangay'])
           .ifEmpty(_text(user['location']).ifEmpty('Not supplied')),
       'Address': _text(user['address']).ifEmpty('Not supplied'),
-      'Residency verification': _text(user['residencyStatus']).ifEmpty('Pending review'),
+      'Residency verification': _text(user['residencyStatus'])
+          .ifEmpty('Pending review'),
       'Preferred job': _text(user['professionalTitle']).ifEmpty('Not supplied'),
       'Role': _text(user['role']),
       'Account access': user['disabled'] == true ? 'Disabled' : 'Active',
@@ -360,24 +361,34 @@ class _AdminUserManagementSectionState
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: values.entries.map((entry) => Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: SelectableText(
-                  '${entry.key}: ${entry.value}',
-                  style: const TextStyle(fontSize: 13),
-                ),
-              )).toList(),
+              children: values.entries
+                  .map(
+                    (entry) => Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: SelectableText(
+                        '${entry.key}: ${entry.value}',
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ),
+                  )
+                  .toList(),
             ),
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Close')),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Close'),
+          ),
           OutlinedButton.icon(
             onPressed: () {
               Navigator.pop(dialogContext);
-              AdminApplicantDocumentViewer.open(context,
-                  uid: uid, applicantName: _displayName(user), kind: 'resume');
+              AdminApplicantDocumentViewer.open(
+                context,
+                uid: uid,
+                applicantName: _displayName(user),
+                kind: 'resume',
+              );
             },
             icon: const Icon(Icons.description_outlined),
             label: const Text('Resume'),
@@ -385,8 +396,12 @@ class _AdminUserManagementSectionState
           OutlinedButton.icon(
             onPressed: () {
               Navigator.pop(dialogContext);
-              AdminApplicantDocumentViewer.open(context,
-                  uid: uid, applicantName: _displayName(user), kind: 'nsrp');
+              AdminApplicantDocumentViewer.open(
+                context,
+                uid: uid,
+                applicantName: _displayName(user),
+                kind: 'nsrp',
+              );
             },
             icon: const Icon(Icons.assignment_outlined),
             label: const Text('NSRP Form 1'),
@@ -460,11 +475,11 @@ class _AdminUserManagementSectionState
                         },
                       ),
                     ),
-                  const Align(
+                  Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
                       'Role and account ID are protected and cannot be edited here.',
-                      style: TextStyle(fontSize: 12, color: _muted),
+                      style: PesoType.caption(context),
                     ),
                   ),
                 ],
@@ -513,11 +528,20 @@ class _AdminUserManagementSectionState
   }
 
   Future<void> _showAdminAdder() async {
-    final candidates = _users.where((user) => !_protected(user) &&
-        user['disabled'] != true && user['deletionPending'] != true &&
-        user['profileMissing'] != true).toList();
+    final candidates = _users
+        .where(
+          (user) =>
+              !_protected(user) &&
+              user['disabled'] != true &&
+              user['deletionPending'] != true &&
+              user['profileMissing'] != true,
+        )
+        .toList();
     if (_profileStoreReady != true || candidates.isEmpty) {
-      _toast('No eligible registered users are available to promote.', error: true);
+      _toast(
+        'No eligible registered users are available to promote.',
+        error: true,
+      );
       return;
     }
     final uid = await showDialog<String>(
@@ -535,14 +559,17 @@ class _AdminUserManagementSectionState
                 leading: const Icon(Icons.person_outline),
                 title: Text(_displayName(candidate)),
                 subtitle: Text(_text(candidate['email'])),
-                onTap: () => Navigator.pop(dialogContext, _text(candidate['uid'])),
+                onTap: () =>
+                    Navigator.pop(dialogContext, _text(candidate['uid'])),
               );
             },
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
         ],
       ),
     );
@@ -553,8 +580,11 @@ class _AdminUserManagementSectionState
 
   Future<void> _promoteUser(Map<String, dynamic> user) async {
     final uid = _text(user['uid']);
-    if (uid.isEmpty || _protected(user) || _busyUsers.contains(uid) ||
-        user['disabled'] == true || user['deletionPending'] == true ||
+    if (uid.isEmpty ||
+        _protected(user) ||
+        _busyUsers.contains(uid) ||
+        user['disabled'] == true ||
+        user['deletionPending'] == true ||
         user['profileMissing'] == true) {
       return;
     }
@@ -568,10 +598,14 @@ class _AdminUserManagementSectionState
           'Only promote a trusted person with an existing verified account.',
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Grant admin access')),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Grant admin access'),
+          ),
         ],
       ),
     );
@@ -581,16 +615,28 @@ class _AdminUserManagementSectionState
       final response = await PesoApiClient.adminPromoteUser(uid);
       final updated = response['user'];
       if (!mounted) return;
-      final index = _users.indexWhere((account) => _text(account['uid']) == uid);
+      final index = _users.indexWhere(
+        (account) => _text(account['uid']) == uid,
+      );
       if (index >= 0 && updated is Map) {
-        setState(() => _users[index] = Map<String, dynamic>.from(_users[index])
-          ..addAll(Map<String, dynamic>.from(updated)));
+        setState(
+          () =>
+              _users[index] = Map<String, dynamic>.from(_users[index])
+                ..addAll(Map<String, dynamic>.from(updated)),
+        );
       }
-      _toast('Administrator access granted. The user can select Admin on next login.');
+      _toast(
+        'Administrator access granted. The user can select Admin on next login.',
+      );
     } on PesoApiException catch (error) {
       if (mounted) _toast(_friendlyError(error), error: true);
     } catch (_) {
-      if (mounted) _toast('Could not grant administrator access. Please retry.', error: true);
+      if (mounted) {
+        _toast(
+          'Could not grant administrator access. Please retry.',
+          error: true,
+        );
+      }
     } finally {
       if (mounted) setState(() => _busyUsers.remove(uid));
     }
@@ -663,8 +709,16 @@ class _AdminUserManagementSectionState
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        icon: const Icon(Icons.warning_amber_rounded, color: _red, size: 32),
-        title: Text(isAdministrator ? 'Delete this administrator account?' : 'Remove this PESO account?'),
+        icon: Icon(
+          Icons.warning_amber_rounded,
+          color: PesoToneColors.of(dialogContext, PesoTone.danger).foreground,
+          size: 32,
+        ),
+        title: Text(
+          isAdministrator
+              ? 'Delete this administrator account?'
+              : 'Remove this PESO account?',
+        ),
         content: Text(confirmationMessage),
         actions: [
           TextButton(
@@ -672,10 +726,19 @@ class _AdminUserManagementSectionState
             child: const Text('Cancel'),
           ),
           FilledButton.icon(
-            style: FilledButton.styleFrom(backgroundColor: _red),
+            style: FilledButton.styleFrom(
+              backgroundColor: PesoToneColors.of(
+                dialogContext,
+                PesoTone.danger,
+              ).foreground,
+            ),
             onPressed: () => Navigator.pop(dialogContext, true),
             icon: const Icon(Icons.delete_outline),
-            label: Text(isAdministrator ? 'Delete admin and Firebase account' : 'Delete Firebase account'),
+            label: Text(
+              isAdministrator
+                  ? 'Delete admin and Firebase account'
+                  : 'Delete Firebase account',
+            ),
           ),
         ],
       ),
@@ -738,7 +801,8 @@ class _AdminUserManagementSectionState
     return _userApplicationMap[uid] ??
         {
           'barangay': _text(user['barangay']).isNotEmpty
-              ? _text(user['barangay']) : _text(user['location']),
+              ? _text(user['barangay'])
+              : _text(user['location']),
           'targetJob': _text(user['professionalTitle']),
           'registeredDate': _text(user['createdAt']),
           'yearsExperience': _text(user['yearsExperience']),
@@ -746,48 +810,18 @@ class _AdminUserManagementSectionState
         };
   }
 
-  // Status badge widget
+  // Status badge widget (display only: colour + icon per match status).
   Widget _statusBadge(String matchStatus) {
-    final lower = matchStatus.toLowerCase();
-    Color bg;
-    Color text;
-    switch (lower) {
-      case 'matched':
-        bg = _matchedBg;
-        text = _badgeText;
-        break;
-      case 'under_review':
-      case 'under review':
-        bg = _underReviewBg;
-        text = _badgeText;
-        break;
-      case 'pending':
-        bg = _pendingBg;
-        text = _badgeText;
-        break;
-      case 'rejected':
-        bg = _rejectedBg;
-        text = _badgeText;
-        break;
-      default:
-        bg = _muted;
-        text = Colors.white;
-        break;
-    }
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Text(
-        _capitalize(matchStatus.replaceAll('_', ' ')),
-        style: TextStyle(
-          color: text,
-          fontSize: 10,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
+    final tone = switch (matchStatus.toLowerCase()) {
+      'matched' => PesoTone.success,
+      'under_review' || 'under review' => PesoTone.info,
+      'pending' => PesoTone.warning,
+      'rejected' => PesoTone.danger,
+      _ => PesoTone.neutral,
+    };
+    return PesoStatusBadge(
+      label: _capitalize(matchStatus.replaceAll('_', ' ')),
+      tone: tone,
     );
   }
 
@@ -795,40 +829,480 @@ class _AdminUserManagementSectionState
   String _capitalize(String s) =>
       s.isNotEmpty ? s[0].toUpperCase() + s.substring(1).toLowerCase() : s;
 
+  /// Values each row needs; computed exactly as before, shared by the
+  /// desktop table and the phone cards.
+  _UserRowState _rowState(Map<String, dynamic> user) {
+    final uid = _text(user['uid']);
+    final role = _text(user['role']).ifEmpty('job_seeker');
+    return _UserRowState(
+      uid: uid,
+      appData: _getApplicationData(user),
+      busy: _busyUsers.contains(uid),
+      protected: _protected(user),
+      deleteProtected:
+          uid.isEmpty || uid == FirebaseAuth.instance.currentUser?.uid,
+      profileStoreReady: _profileStoreReady == true,
+      profileMissing: user['profileMissing'] == true,
+      deletionPending:
+          user['deletionPending'] == true || user['deleted'] == true,
+      isAdministrator: role == 'admin' || user['customAdmin'] == true,
+    );
+  }
+
+  Widget _roleBadge(_UserRowState s) => PesoStatusBadge(
+    label: s.isAdministrator ? 'Administrator' : 'Job seeker',
+    tone: s.isAdministrator ? PesoTone.info : PesoTone.neutral,
+    icon: s.isAdministrator
+        ? Icons.admin_panel_settings_outlined
+        : Icons.person_outline_rounded,
+  );
+
+  Widget _accessBadge(Map<String, dynamic> user, _UserRowState s) {
+    final disabled = user['disabled'] == true;
+    return PesoStatusBadge(
+      label: s.deletionPending
+          ? 'Deletion pending'
+          : disabled
+          ? 'Disabled'
+          : 'Active',
+      tone: s.deletionPending || disabled ? PesoTone.warning : PesoTone.success,
+    );
+  }
+
+  List<Widget> _documentButtons(Map<String, dynamic> user, _UserRowState s) {
+    final info = PesoToneColors.of(context, PesoTone.info).foreground;
+    return [
+      IconButton(
+        tooltip: 'View resume',
+        icon: Icon(Icons.description_outlined, color: info, size: 22),
+        onPressed: !s.profileStoreReady || _text(user['uid']).isEmpty
+            ? null
+            : () => AdminApplicantDocumentViewer.open(
+                context,
+                uid: s.uid,
+                applicantName: _displayName(user),
+                kind: 'resume',
+              ),
+      ),
+      IconButton(
+        tooltip: 'View NSRP Form 1',
+        icon: Icon(Icons.assignment_outlined, color: info, size: 22),
+        onPressed: !s.profileStoreReady || s.uid.isEmpty
+            ? null
+            : () => AdminApplicantDocumentViewer.open(
+                context,
+                uid: s.uid,
+                applicantName: _displayName(user),
+                kind: 'nsrp',
+              ),
+      ),
+    ];
+  }
+
+  List<Widget> _actionButtons(Map<String, dynamic> user, _UserRowState s) {
+    final info = PesoToneColors.of(context, PesoTone.info).foreground;
+    final warning = PesoToneColors.of(context, PesoTone.warning).foreground;
+    final danger = PesoToneColors.of(context, PesoTone.danger).foreground;
+    return [
+      IconButton(
+        tooltip: 'View applicant record',
+        onPressed: s.uid.isEmpty ? null : () => _viewUser(user),
+        icon: Icon(Icons.visibility_outlined, size: 20, color: info),
+      ),
+      IconButton(
+        tooltip: s.isAdministrator
+            ? 'Already an administrator'
+            : 'Grant administrator access',
+        onPressed:
+            s.busy ||
+                s.protected ||
+                s.profileMissing ||
+                s.deletionPending ||
+                !s.profileStoreReady ||
+                user['disabled'] == true
+            ? null
+            : () => _promoteUser(user),
+        icon: Icon(Icons.admin_panel_settings_outlined, size: 20, color: info),
+      ),
+      IconButton(
+        tooltip: s.protected
+            ? 'Protected administrator profile'
+            : s.deletionPending
+            ? 'Deletion is pending; retry cleanup instead of editing'
+            : s.profileMissing
+            ? 'No MongoDB profile is available to edit'
+            : !s.profileStoreReady
+            ? 'MongoDB profile data is unavailable'
+            : 'Edit profile',
+        onPressed:
+            s.busy ||
+                s.protected ||
+                s.profileMissing ||
+                s.deletionPending ||
+                !s.profileStoreReady
+            ? null
+            : () => _editUser(user),
+        icon: Icon(Icons.edit_outlined, size: 20, color: info),
+      ),
+      IconButton(
+        tooltip: s.protected
+            ? 'Protected administrator PESO access'
+            : s.deletionPending
+            ? 'Deletion is pending; retry cleanup instead'
+            : s.profileMissing
+            ? 'No MongoDB profile exists; delete the Firebase-only account instead'
+            : (user['disabled'] == true
+                  ? 'Restore PESO access'
+                  : 'Disable PESO access'),
+        onPressed:
+            s.busy ||
+                s.protected ||
+                s.profileMissing ||
+                s.deletionPending ||
+                !s.profileStoreReady
+            ? null
+            : () => _toggleDisabled(user),
+        icon: Icon(Icons.lock_outline, size: 20, color: warning),
+      ),
+      IconButton(
+        tooltip: s.deleteProtected
+            ? 'Open My Profile to delete your own account'
+            : s.deletionPending
+            ? 'Retry pending Firebase/document cleanup'
+            : !s.profileStoreReady
+            ? 'Reconnect MongoDB before deleting the account'
+            : s.isAdministrator
+            ? 'Delete administrator and Firebase account'
+            : s.profileMissing
+            ? 'Delete the Firebase-only account'
+            : 'Delete Firebase account and PESO data',
+        onPressed: s.busy || s.deleteProtected || !s.profileStoreReady
+            ? null
+            : () => _deleteUser(user),
+        icon: Icon(Icons.delete_outline, size: 20, color: danger),
+      ),
+      if (s.busy)
+        const SizedBox(
+          width: 18,
+          height: 18,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+    ];
+  }
+
+  Widget _userCard(Map<String, dynamic> user) {
+    final s = _rowState(user);
+    final appData = s.appData;
+    final registered = _text(appData['registeredDate']);
+    final years = _text(appData['yearsExperience']);
+    Widget fact(IconData icon, String label, String value) => Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 18, color: context.pesoTextMuted),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 104,
+            child: Text(label, style: PesoType.caption(context)),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: PesoType.label(context)
+                  .copyWith(color: context.pesoTextPrimary, fontSize: 13.5),
+            ),
+          ),
+        ],
+      ),
+    );
+    return PesoCard(
+      padding: const EdgeInsets.fromLTRB(16, 16, 8, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _displayName(user),
+                  style: PesoType.label(context)
+                      .copyWith(color: context.pesoTextPrimary, fontSize: 16),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  _text(user['email']).ifEmpty('No email'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: PesoType.caption(context).copyWith(fontSize: 13),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _statusBadge(_text(appData['matchStatus'])),
+                    _roleBadge(s),
+                    _accessBadge(user, s),
+                  ],
+                ),
+                fact(
+                  Icons.location_on_outlined,
+                  'Barangay',
+                  _text(appData['barangay']).ifEmpty('—'),
+                ),
+                fact(
+                  Icons.work_outline_rounded,
+                  'Target job',
+                  _text(appData['targetJob']).ifEmpty('—'),
+                ),
+                fact(
+                  Icons.phone_outlined,
+                  'Phone',
+                  _text(user['phoneNumber']).ifEmpty('—'),
+                ),
+                fact(
+                  Icons.event_outlined,
+                  'Registered',
+                  registered.isNotEmpty ? _displayDate(registered) : '—',
+                ),
+                fact(
+                  Icons.timeline_outlined,
+                  'Work exp (yrs)',
+                  years.isNotEmpty ? years : '0',
+                ),
+                fact(
+                  Icons.login_rounded,
+                  'Last sign-in',
+                  _text(user['lastSignInAt']).ifEmpty('Never'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Divider(height: 1, color: context.pesoBorder),
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              ..._documentButtons(user, s),
+              ..._actionButtons(user, s),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  DataColumn _column(String label, double width) => DataColumn(
+    label: SizedBox(
+      width: width,
+      child: Text(label, style: PesoType.label(context).copyWith(fontSize: 13)),
+    ),
+  );
+
+  Widget _userTable(List<Map<String, dynamic>> filtered) {
+    final cellStyle = PesoType.body(context)
+        .copyWith(fontSize: 13, color: context.pesoTextPrimary);
+    final mutedStyle = PesoType.caption(context);
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: context.pesoSurface,
+        border: Border.all(color: context.pesoBorder),
+        borderRadius: BorderRadius.circular(PesoTokens.radiusLG),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: SingleChildScrollView(
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: DataTable(
+            headingRowColor: WidgetStatePropertyAll(context.pesoRaisedSurface),
+            dataRowMinHeight: 56,
+            dataRowMaxHeight: 64,
+            columns: [
+              _column('Registered user', 180),
+              _column('Email', 180),
+              _column('Phone', 120),
+              _column('Barangay', 130),
+              _column('Target job', 150),
+              _column('Registered date', 130),
+              _column('Work exp (yrs)', 120),
+              _column('App status', 140),
+              _column('Resume / NSRP', 120),
+              _column('Last sign-in', 130),
+              _column('Role', 140),
+              _column('PESO access', 140),
+              _column('Actions', 260),
+            ],
+            rows: filtered.map((user) {
+              final s = _rowState(user);
+              final appData = s.appData;
+              return DataRow(
+                cells: [
+                  DataCell(
+                    SizedBox(
+                      width: 180,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _displayName(user),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: cellStyle.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            s.uid,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: mutedStyle.copyWith(fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  DataCell(
+                    SizedBox(
+                      width: 180,
+                      child: Text(
+                        _text(user['email']),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: cellStyle,
+                      ),
+                    ),
+                  ),
+                  DataCell(
+                    Text(
+                      _text(user['phoneNumber']).ifEmpty('—'),
+                      style: cellStyle,
+                    ),
+                  ),
+                  DataCell(
+                    SizedBox(
+                      width: 130,
+                      child: Text(
+                        appData['barangay'],
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: cellStyle,
+                      ),
+                    ),
+                  ),
+                  DataCell(
+                    SizedBox(
+                      width: 150,
+                      child: Text(
+                        appData['targetJob'],
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: cellStyle,
+                      ),
+                    ),
+                  ),
+                  DataCell(
+                    SizedBox(
+                      width: 130,
+                      child: appData['registeredDate'].isNotEmpty
+                          ? Text(
+                              _displayDate(appData['registeredDate']),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: cellStyle,
+                            )
+                          : Text('—', style: mutedStyle),
+                    ),
+                  ),
+                  DataCell(
+                    SizedBox(
+                      width: 120,
+                      child: appData['yearsExperience'].isNotEmpty
+                          ? Text(
+                              _text(appData['yearsExperience']),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: cellStyle,
+                            )
+                          : Text('0', style: mutedStyle),
+                    ),
+                  ),
+                  DataCell(
+                    SizedBox(
+                      width: 140,
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: _statusBadge(appData['matchStatus']),
+                      ),
+                    ),
+                  ),
+                  // Viewing is read-only; mutation protection does not
+                  // prevent authorized admins from inspecting a resume.
+                  DataCell(
+                    SizedBox(
+                      width: 120,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: _documentButtons(user, s),
+                      ),
+                    ),
+                  ),
+                  DataCell(
+                    Text(
+                      _text(user['lastSignInAt']).ifEmpty('Never'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: mutedStyle,
+                    ),
+                  ),
+                  DataCell(_roleBadge(s)),
+                  DataCell(_accessBadge(user, s)),
+                  DataCell(
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: _actionButtons(user, s),
+                    ),
+                  ),
+                ],
+              );
+            }).toList(),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final filtered = _filtered;
     final viewportWidth = MediaQuery.sizeOf(context).width;
-
-    // Header subtitle helper
-    Widget subHeader(String text) => Text(
-      text,
-      style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-    );
+    final compact = viewportWidth < 720;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Section header: "Job Applicants" with subtitle
         Padding(
-          padding: const EdgeInsets.all(16.0),
+          padding: const EdgeInsets.fromLTRB(0, 8, 0, 0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 'Job Applicants',
-                style: const TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.black87,
-                ),
+                style: PesoType.pageTitle(context, compact: compact),
               ),
               const SizedBox(height: 4),
-              subHeader('Manage and review all job applicants'),
+              Text(
+                'Manage and review all job applicants',
+                style: PesoType.body(context),
+              ),
             ],
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
         Wrap(
           spacing: 12,
           runSpacing: 12,
@@ -841,610 +1315,157 @@ class _AdminUserManagementSectionState
               child: TextField(
                 controller: _searchController,
                 onChanged: (_) => setState(() {}),
-                decoration: const InputDecoration(
-                  labelText: 'Search registered users',
+                decoration: pesoInputDecoration(
+                  context,
+                  label: 'Search registered users',
                   hintText: 'Name, email, or account ID',
-                  prefixIcon: Icon(Icons.search),
-                  border: OutlineInputBorder(),
-                  isDense: true,
+                  icon: Icons.search,
                 ),
               ),
             ),
-            OutlinedButton.icon(
+            PesoButton(
+              label: 'Refresh',
+              icon: Icons.refresh,
+              variant: PesoButtonVariant.secondary,
               onPressed: _loading ? null : () => _loadUsers(reset: true),
-              icon: const Icon(Icons.refresh),
-              label: const Text('Refresh'),
             ),
-            FilledButton.tonalIcon(
+            PesoButton(
+              label: 'Add administrator',
+              icon: Icons.admin_panel_settings_outlined,
+              variant: PesoButtonVariant.secondary,
               onPressed: _loading || _profileStoreReady != true
-                  ? null : _showAdminAdder,
-              icon: const Icon(Icons.admin_panel_settings_outlined),
-              label: const Text('Add administrator'),
+                  ? null
+                  : _showAdminAdder,
             ),
-            Text(
-              '${_users.length} account(s) loaded',
-              style: const TextStyle(
-                color: _muted,
-                fontWeight: FontWeight.w600,
-              ),
+            PesoStatusChip(
+              label: '${_users.length} account(s) loaded',
+              tone: PesoTone.neutral,
             ),
           ],
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
         // Warning boxes (existing logic preserved)
         if (_firebaseAuthSyncAvailable == false)
-          Container(
-            width: double.infinity,
-            margin: const EdgeInsets.only(bottom: 12),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFFF7ED),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: const Color(0xFFFDBA74)),
-            ),
-            child: const Text(
-              'Firebase Auth synchronization is unavailable. This list currently shows MongoDB profiles only; accounts that still exist in Firebase but have no MongoDB profile cannot be listed or deleted until Firebase Admin credentials are configured on the API.',
-              style: TextStyle(color: Color(0xFF9A3412), height: 1.35),
+          const Padding(
+            padding: EdgeInsets.only(bottom: 12),
+            child: PesoNotice(
+              tone: PesoTone.warning,
+              message: 'Firebase Auth synchronization is unavailable. This list currently shows MongoDB profiles only; accounts that still exist in Firebase but have no MongoDB profile cannot be listed or deleted until Firebase Admin credentials are configured on the API.',
             ),
           ),
         if (_profileStoreReady == false)
-          Container(
-            width: double.infinity,
-            margin: const EdgeInsets.only(bottom: 12),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFFF7ED),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: const Color(0xFFFDBA74)),
-            ),
-            child: const Text(
-              'MongoDB is not connected. PESO profiles, profile edits, access-status changes, and deletion cleanup are unavailable until the Atlas connection is restored.',
-              style: TextStyle(color: Color(0xFF9A3412), height: 1.35),
+          const Padding(
+            padding: EdgeInsets.only(bottom: 12),
+            child: PesoNotice(
+              tone: PesoTone.warning,
+              message: 'MongoDB is not connected. PESO profiles, profile edits, access-status changes, and deletion cleanup are unavailable until the Atlas connection is restored.',
             ),
           ),
         if (_error != null)
-          Container(
-            width: double.infinity,
-            margin: const EdgeInsets.only(bottom: 12),
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFFF1F2),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFFDA4AF)),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.error_outline, color: _red),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(_error!, style: const TextStyle(color: _red)),
-                ),
-                TextButton(
-                  onPressed: () => _loadUsers(reset: true),
-                  child: const Text('Retry'),
-                ),
-              ],
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: PesoCard(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.error_outline,
+                    color: PesoToneColors.of(
+                      context,
+                      PesoTone.danger,
+                    ).foreground,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(_error!, style: PesoType.body(context))),
+                  PesoButton(
+                    label: 'Retry',
+                    variant: PesoButtonVariant.text,
+                    onPressed: () => _loadUsers(reset: true),
+                  ),
+                ],
+              ),
             ),
           ),
-        // DataTable section
         Expanded(
           child: _loading && _users.isEmpty
-              ? const Center(child: CircularProgressIndicator())
+              ? ListView(
+                  children: const [
+                    PesoSkeleton(height: 64, radius: PesoTokens.radiusMD),
+                    SizedBox(height: 8),
+                    PesoSkeleton(height: 64, radius: PesoTokens.radiusMD),
+                    SizedBox(height: 8),
+                    PesoSkeleton(height: 64, radius: PesoTokens.radiusMD),
+                  ],
+                )
               : _users.isEmpty && _error == null
-              ? const Center(
-                  child: Text(
-                    'No accounts were returned from the available Firebase/MongoDB account source. Check any sync warning above if you expected registered users.',
+              ? const SingleChildScrollView(
+                  child: PesoEmptyState(
+                    icon: Icons.group_off_outlined,
+                    title: 'No accounts found',
+                    message: 'No accounts were returned from the available Firebase/MongoDB account source. Check any sync warning above if you expected registered users.',
                   ),
                 )
+              // A load error is already explained above; do not also
+              // claim that the search found nothing.
+              : _users.isEmpty
+              ? const SizedBox.shrink()
               : filtered.isEmpty
-              ? const Center(child: Text('No accounts match that search.'))
-              : Container(
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    border: Border.all(color: _line),
-                    borderRadius: BorderRadius.circular(16),
+              ? const SingleChildScrollView(
+                  child: PesoEmptyState(
+                    icon: Icons.search_off_rounded,
+                    title: 'No matches',
+                    message: 'No accounts match that search.',
                   ),
-                  child: SingleChildScrollView(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: DataTable(
-                        headingRowColor: const WidgetStatePropertyAll(
-                          Color(0xFFF1F5F9),
-                        ),
-                        columns: const [
-                          DataColumn(
-                            label: SizedBox(
-                              width: 180,
-                              child: Text(
-                                'Registered user',
-                                style: TextStyle(fontSize: 12),
-                              ),
-                            ),
-                          ),
-                          DataColumn(
-                            label: SizedBox(
-                              width: 180,
-                              child: Text(
-                                'Email',
-                                style: TextStyle(fontSize: 12),
-                              ),
-                            ),
-                          ),
-                          DataColumn(
-                            label: SizedBox(
-                              width: 120,
-                              child: Text(
-                                'Phone',
-                                style: TextStyle(fontSize: 12),
-                              ),
-                            ),
-                          ),
-                          // NEW columns
-                          DataColumn(
-                            label: SizedBox(
-                              width: 130,
-                              child: Text(
-                                'Barangay',
-                                style: TextStyle(fontSize: 12),
-                              ),
-                            ),
-                          ),
-                          DataColumn(
-                            label: SizedBox(
-                              width: 150,
-                              child: Text(
-                                'Target job',
-                                style: TextStyle(fontSize: 12),
-                              ),
-                            ),
-                          ),
-                          DataColumn(
-                            label: SizedBox(
-                              width: 130,
-                              child: Text(
-                                'Registered date',
-                                style: TextStyle(fontSize: 12),
-                              ),
-                            ),
-                          ),
-                          DataColumn(
-                            label: SizedBox(
-                              width: 120,
-                              child: Text(
-                                'Work exp (yrs)',
-                                style: TextStyle(fontSize: 12),
-                              ),
-                            ),
-                          ),
-                          DataColumn(
-                            label: SizedBox(
-                              width: 120,
-                              child: Text(
-                                'App status',
-                                style: TextStyle(fontSize: 12),
-                              ),
-                            ),
-                          ),
-                          DataColumn(
-                            label: SizedBox(
-                              width: 120,
-                              child: Text(
-                                'Resume / NSRP',
-                                style: TextStyle(fontSize: 12),
-                              ),
-                            ),
-                          ),
-                          DataColumn(
-                            label: SizedBox(
-                              width: 130,
-                              child: Text(
-                                'Last sign-in',
-                                style: TextStyle(fontSize: 12),
-                              ),
-                            ),
-                          ),
-                          DataColumn(
-                            label: SizedBox(
-                              width: 120,
-                              child: Text(
-                                'Role',
-                                style: TextStyle(fontSize: 12),
-                              ),
-                            ),
-                          ),
-                          DataColumn(
-                            label: SizedBox(
-                              width: 120,
-                              child: Text(
-                                'PESO access',
-                                style: TextStyle(fontSize: 12),
-                              ),
-                            ),
-                          ),
-                          DataColumn(
-                            label: SizedBox(
-                              width: 140,
-                              child: Text(
-                                'Actions',
-                                style: TextStyle(fontSize: 12),
-                              ),
-                            ),
-                          ),
-                        ],
-                        rows: filtered.map((user) {
-                          final uid = _text(user['uid']);
-                          final appData = _getApplicationData(user);
-                          final busy = _busyUsers.contains(uid);
-                          final protected = _protected(user);
-                          final deleteProtected = uid.isEmpty ||
-                              uid == FirebaseAuth.instance.currentUser?.uid;
-                          final profileStoreReady = _profileStoreReady == true;
-                          final profileMissing = user['profileMissing'] == true;
-                          final deletionPending =
-                              user['deletionPending'] == true ||
-                              user['deleted'] == true;
-                          final role = _text(user['role'])
-                              .ifEmpty('job_seeker');
-                          final isAdministrator =
-                              role == 'admin' || user['customAdmin'] == true;
-                          return DataRow(
-                            cells: [
-                              // Registered user cell
-                              DataCell(
-                                SizedBox(
-                                  width: 180,
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        _displayName(user),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                      Text(
-                                        uid,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontSize: 10,
-                                          color: _muted,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              // Email cell
-                              DataCell(
-                                SizedBox(
-                                  width: 180,
-                                  child: Text(
-                                    _text(user['email']),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ),
-                              // Phone cell
-                              DataCell(
-                                Text(_text(user['phoneNumber']).ifEmpty('—')),
-                              ),
-                              // Barangay cell (NEW)
-                              DataCell(
-                                SizedBox(
-                                  width: 130,
-                                  child: Text(
-                                    appData['barangay'],
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 11),
-                                  ),
-                                ),
-                              ),
-                              // Target job cell (NEW)
-                              DataCell(
-                                SizedBox(
-                                  width: 150,
-                                  child: Text(
-                                    appData['targetJob'],
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 11),
-                                  ),
-                                ),
-                              ),
-                              // Registered date cell (NEW)
-                              DataCell(
-                                SizedBox(
-                                  width: 130,
-                                  child: appData['registeredDate'].isNotEmpty
-                                      ? Text(
-                                          _displayDate(
-                                            appData['registeredDate'],
-                                          ),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(fontSize: 11),
-                                        )
-                                      : const Text(
-                                          '—',
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            color: _muted,
-                                          ),
-                                        ),
-                                ),
-                              ),
-                              // Work experience years cell (NEW)
-                              DataCell(
-                                SizedBox(
-                                  width: 120,
-                                  child: appData['yearsExperience'].isNotEmpty
-                                      ? Text(
-                                          _text(appData['yearsExperience']),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w500,
-                                          ),
-                                        )
-                                      : const Text(
-                                          '0',
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            color: _muted,
-                                          ),
-                                        ),
-                                ),
-                              ),
-                              // Application status cell (NEW) - status badge
-                              DataCell(
-                                SizedBox(
-                                  width: 120,
-                                  child: _statusBadge(appData['matchStatus']),
-                                ),
-                              ),
-                              // Viewing is read-only; mutation protection does not
-                              // prevent authorized admins from inspecting a resume.
-                              DataCell(
-                                SizedBox(
-                                  width: 120,
-                                  child: Row(mainAxisSize: MainAxisSize.min, children: [IconButton(
-                                    tooltip: 'View resume',
-                                    icon: const Icon(
-                                      Icons.description_outlined,
-                                      color: _blue,
-                                      size: 22,
-                                    ),
-                                    onPressed:
-                                        !profileStoreReady ||
-                                            _text(user['uid']).isEmpty
-                                        ? null
-                                        : () => AdminApplicantDocumentViewer.open(context,
-                                            uid: uid, applicantName: _displayName(user), kind: 'resume'),
-                                  ),
-                                  IconButton(tooltip: 'View NSRP Form 1',
-                                    icon: const Icon(Icons.assignment_outlined, color: _blue, size: 22),
-                                    onPressed: !profileStoreReady || uid.isEmpty ? null
-                                      : () => AdminApplicantDocumentViewer.open(context,
-                                          uid: uid, applicantName: _displayName(user), kind: 'nsrp'),
-                                  ),]),
-                                ),
-                              ),
-                              // Last sign-in cell
-                              DataCell(
-                                Text(
-                                  _text(user['lastSignInAt']).ifEmpty('Never'),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    color: _muted,
-                                  ),
-                                ),
-                              ),
-                              // Role cell
-                              DataCell(
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: isAdministrator
-                                        ? const Color(0xFFEFF6FF)
-                                        : const Color(0xFFECFDF5),
-                                    borderRadius: BorderRadius.circular(20),
-                                  ),
-                                  child: Text(
-                                    isAdministrator
-                                        ? 'Administrator'
-                                        : 'Job seeker',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color: isAdministrator ? _blue : _green,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              // PESO access cell
-                              DataCell(
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color:
-                                        deletionPending ||
-                                            user['disabled'] == true
-                                        ? const Color(0xFFFFF7ED)
-                                        : const Color(0xFFECFDF5),
-                                    borderRadius: BorderRadius.circular(20),
-                                  ),
-                                  child: Text(
-                                    deletionPending
-                                        ? 'Deletion pending'
-                                        : user['disabled'] == true
-                                        ? 'Disabled'
-                                        : 'Active',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color:
-                                          deletionPending ||
-                                              user['disabled'] == true
-                                          ? const Color(0xFFB45309)
-                                          : _green,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              // Actions cell
-                              DataCell(
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    IconButton(
-                                      tooltip: 'View applicant record',
-                                      onPressed: uid.isEmpty ? null : () => _viewUser(user),
-                                      icon: const Icon(Icons.visibility_outlined,
-                                          size: 19, color: _blue),
-                                    ),
-                                    IconButton(
-                                      tooltip: isAdministrator
-                                          ? 'Already an administrator'
-                                          : 'Grant administrator access',
-                                      onPressed: busy || protected || profileMissing ||
-                                              deletionPending || !profileStoreReady ||
-                                              user['disabled'] == true
-                                          ? null
-                                          : () => _promoteUser(user),
-                                      icon: const Icon(Icons.admin_panel_settings_outlined,
-                                          size: 19, color: _blue),
-                                    ),
-                                    IconButton(
-                                      tooltip: protected
-                                          ? 'Protected administrator profile'
-                                          : deletionPending
-                                          ? 'Deletion is pending; retry cleanup instead of editing'
-                                          : profileMissing
-                                          ? 'No MongoDB profile is available to edit'
-                                          : !profileStoreReady
-                                          ? 'MongoDB profile data is unavailable'
-                                          : 'Edit profile',
-                                      onPressed:
-                                          busy ||
-                                              protected ||
-                                              profileMissing ||
-                                              deletionPending ||
-                                              !profileStoreReady
-                                          ? null
-                                          : () => _editUser(user),
-                                      icon: const Icon(
-                                        Icons.edit_outlined,
-                                        size: 19,
-                                        color: _blue,
-                                      ),
-                                    ),
-                                    IconButton(
-                                      tooltip: protected
-                                          ? 'Protected administrator PESO access'
-                                          : deletionPending
-                                          ? 'Deletion is pending; retry cleanup instead'
-                                          : profileMissing
-                                          ? 'No MongoDB profile exists; delete the Firebase-only account instead'
-                                          : (user['disabled'] == true
-                                                ? 'Restore PESO access'
-                                                : 'Disable PESO access'),
-                                      onPressed:
-                                          busy ||
-                                              protected ||
-                                              profileMissing ||
-                                              deletionPending ||
-                                              !profileStoreReady
-                                          ? null
-                                          : () => _toggleDisabled(user),
-                                      icon: Icon(
-                                        Icons.lock_outline,
-                                        size: 19,
-                                        color: Color(0xFFD97706),
-                                      ),
-                                    ),
-                                    IconButton(
-                                      tooltip: deleteProtected
-                                            ? 'Open My Profile to delete your own account'
-                                            : deletionPending
-                                            ? 'Retry pending Firebase/document cleanup'
-                                            : !profileStoreReady
-                                            ? 'Reconnect MongoDB before deleting the account'
-                                            : isAdministrator
-                                            ? 'Delete administrator and Firebase account'
-                                            : profileMissing
-                                            ? 'Delete the Firebase-only account'
-                                            : 'Delete Firebase account and PESO data',
-                                        onPressed:
-                                            busy ||
-                                                deleteProtected ||
-                                                !profileStoreReady
-                                            ? null
-                                            : () => _deleteUser(user),
-                                      icon: Icon(
-                                        Icons.delete_outline,
-                                        size: 19,
-                                        color: _red,
-                                      ),
-                                    ),
-                                    if (busy)
-                                      const SizedBox(
-                                        width: 18,
-                                        height: 18,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          );
-                        }).toList(),
-                      ),
-                    ),
-                  ),
-                ),
+                )
+              : compact
+              ? ListView.separated(
+                  itemCount: filtered.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 12),
+                  itemBuilder: (context, index) => _userCard(filtered[index]),
+                )
+              : _userTable(filtered),
         ),
         if (_nextPageToken != null)
           Align(
             alignment: Alignment.center,
             child: Padding(
               padding: const EdgeInsets.only(top: 12),
-              child: OutlinedButton.icon(
+              child: PesoButton(
+                label: _loadingMore ? 'Loading more...' : 'Load more profiles',
+                icon: Icons.expand_more,
+                variant: PesoButtonVariant.secondary,
+                loading: _loadingMore,
                 onPressed: _loadingMore ? null : () => _loadUsers(reset: false),
-                icon: _loadingMore
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.expand_more),
-                label: Text(
-                  _loadingMore ? 'Loading more...' : 'Load more profiles',
-                ),
               ),
             ),
           ),
       ],
     );
   }
+}
+
+class _UserRowState {
+  const _UserRowState({
+    required this.uid,
+    required this.appData,
+    required this.busy,
+    required this.protected,
+    required this.deleteProtected,
+    required this.profileStoreReady,
+    required this.profileMissing,
+    required this.deletionPending,
+    required this.isAdministrator,
+  });
+
+  final String uid;
+  final Map<String, dynamic> appData;
+  final bool busy;
+  final bool protected;
+  final bool deleteProtected;
+  final bool profileStoreReady;
+  final bool profileMissing;
+  final bool deletionPending;
+  final bool isAdministrator;
 }
 
 // Helper extension on String

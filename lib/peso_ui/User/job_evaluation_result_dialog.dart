@@ -41,8 +41,7 @@ class _JobEvaluationResultDialogState extends State<JobEvaluationResultDialog> {
   static List<String> _lines(Object? raw) => (raw is List ? raw : const [])
       .whereType<String>()
       .where((text) => text.trim().isNotEmpty)
-      .map((text) =>
-          _careerNames[text] ?? text.replaceAll('_', ' ').trim())
+      .map((text) => _careerNames[text] ?? text.replaceAll('_', ' ').trim())
       .take(5)
       .toList();
 
@@ -62,7 +61,8 @@ class _JobEvaluationResultDialogState extends State<JobEvaluationResultDialog> {
     if (report['aiMatchingStatus'] != 'ready' || model.isEmpty) {
       status = 'unavailable';
       headline = 'We could not check this job';
-      explanation = 'Please try again. You can still apply or ask PESO for help.';
+      explanation =
+          'Please try again. You can still apply or ask PESO for help.';
     } else if (!reliable) {
       status = 'needs_review';
       headline = 'Let’s check this job';
@@ -213,7 +213,7 @@ class _JobEvaluationResultDialogState extends State<JobEvaluationResultDialog> {
             title,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Color(0xFF52675D), fontSize: 13),
+            style: const TextStyle(color: Color(0xFF4A5E54), fontSize: 13),
           ),
         ],
       ),
@@ -368,7 +368,7 @@ class _JobEvaluationResultDialogState extends State<JobEvaluationResultDialog> {
               style: TextStyle(
                 fontSize: 12,
                 height: 1.4,
-                color: Color(0xFF52675D),
+                color: Color(0xFF4A5E54),
               ),
             ),
           ],

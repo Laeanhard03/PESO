@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../peso_services/app_toast.dart';
 import '../../peso_services/peso_api_client.dart';
 
-const _adminGreen = Color(0xFF236349);
+const _adminGreen = Color(0xFF006D37);
 const _adminDark = Color(0xFF193D31);
 const _adminMuted = Color(0xFF64748B);
 const _adminBorder = Color(0xFFE2E8F0);
@@ -19,6 +19,9 @@ class AdminProfileSection extends StatefulWidget {
   final String signInProvider;
   final Future<void> Function() onDeleteAccount;
 
+  /// Ends this admin session. Settings and Profile are one page now.
+  final Future<void> Function()? onSignOut;
+
   const AdminProfileSection({
     super.key,
     required this.displayName,
@@ -27,6 +30,7 @@ class AdminProfileSection extends StatefulWidget {
     required this.emailVerified,
     required this.signInProvider,
     required this.onDeleteAccount,
+    this.onSignOut,
   });
 
   @override
@@ -99,12 +103,6 @@ class _AdminProfileSectionState extends State<AdminProfileSection> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const _AccountPageHeading(
-                icon: Icons.person_outline,
-                title: 'My Administrator Profile',
-                subtitle: 'Review your sign-in identity and manage your own PESO account.',
-              ),
-              const SizedBox(height: 20),
               Container(
                 padding: const EdgeInsets.all(24),
                 decoration: BoxDecoration(
@@ -157,8 +155,8 @@ class _AdminProfileSectionState extends State<AdminProfileSection> {
               ),
               const SizedBox(height: 18),
               _AccountInfoCard(
-                title: 'Account information',
-                icon: Icons.verified_user_outlined,
+                title: 'Security and session',
+                icon: Icons.shield_outlined,
                 rows: [
                   _AccountInfoRow(
                     label: 'Account role',
@@ -182,7 +180,23 @@ class _AdminProfileSectionState extends State<AdminProfileSection> {
                     value: widget.uid.isEmpty ? 'Unavailable' : widget.uid,
                     icon: Icons.fingerprint_outlined,
                   ),
+                  const _AccountInfoRow(
+                    label: 'Authorization source',
+                    value: 'PESO administrator role, checked by the PESO API',
+                    icon: Icons.admin_panel_settings_outlined,
+                  ),
                 ],
+                child: widget.onSignOut == null
+                    ? null
+                    : Align(
+                        alignment: Alignment.centerLeft,
+                        child: OutlinedButton.icon(
+                          key: const ValueKey<String>('admin-account-sign-out'),
+                          onPressed: () => widget.onSignOut!(),
+                          icon: const Icon(Icons.logout),
+                          label: const Text('Sign out'),
+                        ),
+                      ),
               ),
               const SizedBox(height: 18),
               Container(
@@ -255,183 +269,6 @@ class _AdminProfileSectionState extends State<AdminProfileSection> {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// Real, non-destructive settings page. Account deletion is intentionally kept
-/// on the dedicated Profile page so users can see the full destructive warning.
-class AdminSettingsSection extends StatelessWidget {
-  final String email;
-  final bool emailVerified;
-  final String signInProvider;
-  final VoidCallback onOpenProfile;
-  final Future<void> Function() onSignOut;
-
-  const AdminSettingsSection({
-    super.key,
-    required this.email,
-    required this.emailVerified,
-    required this.signInProvider,
-    required this.onOpenProfile,
-    required this.onSignOut,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final accountEmail = email.trim().isEmpty
-        ? 'No email available'
-        : email.trim();
-    return SingleChildScrollView(
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 900),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const _AccountPageHeading(
-                icon: Icons.settings_outlined,
-                title: 'Admin Settings',
-                subtitle:
-                    'Manage your administrator session and account access.',
-              ),
-              const SizedBox(height: 20),
-              _AccountInfoCard(
-                title: 'Security and session',
-                icon: Icons.shield_outlined,
-                rows: [
-                  _AccountInfoRow(
-                    label: 'Signed-in account',
-                    value: accountEmail,
-                    icon: Icons.email_outlined,
-                  ),
-                  _AccountInfoRow(
-                    label: 'Email verification',
-                    value: emailVerified ? 'Verified' : 'Not verified',
-                    icon: emailVerified
-                        ? Icons.verified_outlined
-                        : Icons.error_outline,
-                  ),
-                  _AccountInfoRow(
-                    label: 'Authentication provider',
-                    value: _providerLabel(signInProvider),
-                    icon: Icons.login_outlined,
-                  ),
-                  const _AccountInfoRow(
-                    label: 'Authorization source',
-                    value: 'PESO administrator role in MongoDB',
-                    icon: Icons.admin_panel_settings_outlined,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 18),
-              _AccountInfoCard(
-                title: 'Account actions',
-                icon: Icons.manage_accounts_outlined,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Text(
-                      'Update your account details or permanently remove your own administrator account from the Profile page.',
-                      style: TextStyle(color: _adminMuted, height: 1.5),
-                    ),
-                    const SizedBox(height: 16),
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 12,
-                      children: [
-                        FilledButton.icon(
-                          onPressed: onOpenProfile,
-                          icon: const Icon(Icons.person_outline),
-                          label: const Text('Open my profile'),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: () => onSignOut(),
-                          icon: const Icon(Icons.logout),
-                          label: const Text('Sign out'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 18),
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: _adminBorder),
-                ),
-                child: const Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(Icons.info_outline, color: _adminGreen),
-                    SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'Administrator access is verified by the PESO API. Changes to role permissions and account deletion are performed server-side; this page does not store administrator credentials in the browser.',
-                        style: TextStyle(color: _adminMuted, height: 1.5),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _AccountPageHeading extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String subtitle;
-
-  const _AccountPageHeading({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          width: 48,
-          height: 48,
-          decoration: BoxDecoration(
-            color: const Color(0xFFE8F5EE),
-            borderRadius: BorderRadius.circular(15),
-          ),
-          child: Icon(icon, color: _adminGreen, size: 25),
-        ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w900,
-                  color: _adminDark,
-                ),
-              ),
-              const SizedBox(height: 5),
-              Text(
-                subtitle,
-                style: const TextStyle(color: _adminMuted, height: 1.4),
-              ),
-            ],
-          ),
-        ),
-      ],
     );
   }
 }

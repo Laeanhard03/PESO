@@ -1,8 +1,13 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../peso_models/peso_desk.dart';
 import '../../peso_services/app_toast.dart';
 import '../Login_register_pages/privacy_notice.dart';
+import '../Onboarding/app_onboarding.dart';
+import '../Reusable_Designs/design_tokens.dart';
+import '../Reusable_Designs/peso_components.dart';
+import '../Reusable_Designs/peso_theme.dart';
 
 class UserSettingsTab extends StatefulWidget {
   final String selectedLanguage;
@@ -13,6 +18,10 @@ class UserSettingsTab extends StatefulWidget {
   final ValueChanged<bool> onAppNotificationsChanged;
   final bool darkMode;
   final ValueChanged<bool>? onDarkModeChanged;
+
+  /// When provided, Appearance also offers "Use system setting".
+  final ThemeMode? themeMode;
+  final ValueChanged<ThemeMode>? onThemeModeChanged;
   final bool shareNsrpProfile;
   final ValueChanged<bool>? onShareNsrpProfileChanged;
   final Future<void> Function(String currentPassword, String newPassword)?
@@ -25,6 +34,16 @@ class UserSettingsTab extends StatefulWidget {
   final Color textDark;
   final Color textLight;
 
+  /// Hidden by default (product decision, 2026-12-06): JobKonek has no
+  /// employer module, so the "share with verified employers" preference is
+  /// not shown. The saved preference and callback are kept.
+  final bool showShareNsrpToggle;
+
+  /// Hidden by default (product decision, 2026-12-06): "Contact PESO" opens
+  /// the PESO chat, which is hidden across the app. Office details are shown
+  /// in Help and Support instead.
+  final bool showPesoChat;
+
   const UserSettingsTab({
     super.key,
     required this.selectedLanguage,
@@ -35,6 +54,8 @@ class UserSettingsTab extends StatefulWidget {
     required this.onAppNotificationsChanged,
     this.darkMode = false,
     this.onDarkModeChanged,
+    this.themeMode,
+    this.onThemeModeChanged,
     this.shareNsrpProfile = false,
     this.onShareNsrpProfileChanged,
     this.onChangePassword,
@@ -45,6 +66,8 @@ class UserSettingsTab extends StatefulWidget {
     required this.primary,
     required this.textDark,
     required this.textLight,
+    this.showShareNsrpToggle = false,
+    this.showPesoChat = false,
   });
 
   @override
@@ -140,214 +163,173 @@ class _UserSettingsTabState extends State<UserSettingsTab> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final compact = MediaQuery.sizeOf(context).width < 600;
     final medium = MediaQuery.sizeOf(context).width < 1024;
-    final border = theme.colorScheme.outlineVariant;
-    final selectedSurface = theme.brightness == Brightness.dark
-        ? const Color(0xFF153A28)
-        : const Color(0xFFEAF3EE);
 
     return SingleChildScrollView(
-      padding: EdgeInsets.all(compact ? 16 : (medium ? 24 : 50)),
+      padding: EdgeInsets.fromLTRB(
+        compact ? 16 : (medium ? 24 : 40),
+        compact ? 18 : (medium ? 24 : 32),
+        compact ? 16 : (medium ? 24 : 40),
+        40,
+      ),
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1000),
+          constraints: const BoxConstraints(maxWidth: 960),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _buildPageHeading(context, compact),
-              const SizedBox(height: 12),
+              const SizedBox(height: 18),
               _buildSectionCard(
                 context,
                 title: 'Appearance',
-                badge: widget.darkMode ? 'Dark Mode' : 'Light Mode',
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final darkTile = _buildAppearanceChoice(
-                      context,
-                      isDark: true,
-                      selected: widget.darkMode,
-                      surface: selectedSurface,
-                      border: border,
-                    );
-                    final lightTile = _buildAppearanceChoice(
-                      context,
-                      isDark: false,
-                      selected: !widget.darkMode,
-                      surface: selectedSurface,
-                      border: border,
-                    );
-                    if (constraints.maxWidth < 500) {
-                      return Column(
-                        children: [
-                          lightTile,
-                          const SizedBox(height: 7),
-                          darkTile,
-                        ],
-                      );
-                    }
-                    return Row(
-                      children: [
-                        Expanded(child: lightTile),
-                        const SizedBox(width: 8),
-                        Expanded(child: darkTile),
-                      ],
-                    );
-                  },
+                icon: Icons.palette_outlined,
+                badge: switch (_selectedThemeMode) {
+                  ThemeMode.dark => 'Dark Mode',
+                  ThemeMode.system => 'System',
+                  ThemeMode.light => 'Light Mode',
+                },
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _twoUp(
+                      _buildAppearanceChoice(
+                        context,
+                        isDark: false,
+                        selected: _selectedThemeMode == ThemeMode.light,
+                      ),
+                      _buildAppearanceChoice(
+                        context,
+                        isDark: true,
+                        selected: _selectedThemeMode == ThemeMode.dark,
+                      ),
+                    ),
+                    if (widget.onThemeModeChanged != null) ...[
+                      const SizedBox(height: 10),
+                      _buildSystemThemeChoice(context),
+                    ],
+                  ],
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 14),
               _buildSectionCard(
                 context,
                 title: 'Language / Wika',
+                icon: Icons.translate_rounded,
                 badge: widget.selectedLanguage,
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final english = _buildLanguageChoice(
-                      context,
-                      'English',
-                      'Bright & clear',
-                      selectedSurface,
-                      border,
-                    );
-                    final tagalog = _buildLanguageChoice(
-                      context,
-                      'Tagalog',
-                      'Wikang Filipino',
-                      selectedSurface,
-                      border,
-                    );
-                    if (constraints.maxWidth < 500) {
-                      return Column(
-                        children: [
-                          english,
-                          const SizedBox(height: 7),
-                          tagalog,
-                          _buildTaglishOption(context),
-                        ],
-                      );
-                    }
-                    return Column(
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(child: english),
-                            const SizedBox(width: 8),
-                            Expanded(child: tagalog),
-                          ],
-                        ),
-                        _buildTaglishOption(context),
-                      ],
-                    );
-                  },
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _twoUp(
+                      _buildLanguageChoice(
+                        context,
+                        'English',
+                        'Default language',
+                      ),
+                      _buildLanguageChoice(
+                        context,
+                        'Tagalog',
+                        'Wikang Filipino',
+                      ),
+                    ),
+                    _buildTaglishOption(context),
+                  ],
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 14),
               _buildSectionCard(
                 context,
                 title: 'Alerts & Privacy',
+                icon: Icons.notifications_none_rounded,
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _buildPreferenceTile(
                       context,
                       key: const Key('settings-job-fair-alerts'),
+                      icon: Icons.event_available_outlined,
                       title: 'Notify me on new PESO Montalban Job Fairs',
                       subtitle:
                           'In-app alerts for local PESO job-fair updates.',
                       value: widget.appNotifications,
                       onChanged: widget.onAppNotificationsChanged,
                     ),
-                    Divider(height: 1, color: border),
+                    const SizedBox(height: 8),
                     _buildPreferenceTile(
                       context,
                       key: const Key('settings-email-alerts'),
+                      icon: Icons.mail_outline_rounded,
                       title: 'Email Notifications',
                       subtitle:
                           'Receive relevant updates at your account email.',
                       value: widget.emailNotifications,
                       onChanged: widget.onEmailNotificationsChanged,
                     ),
-                    Divider(height: 1, color: border),
-                    _buildPreferenceTile(
-                      context,
-                      key: const Key('settings-share-nsrp-profile'),
-                      title: 'Share NSRP profile with verified Rodriguez employers',
-                      subtitle: 'Your preference is saved. Direct employer profile browsing is not available in this prototype.',
-                      value: widget.shareNsrpProfile,
-                      onChanged: widget.onShareNsrpProfileChanged,
-                    ),
-                    const SizedBox(height: 8),
+                    if (widget.showShareNsrpToggle) ...[
+                      const SizedBox(height: 8),
+                      _buildPreferenceTile(
+                        context,
+                        key: const Key('settings-share-nsrp-profile'),
+                        icon: Icons.share_outlined,
+                        title: 'Share NSRP profile with verified Rodriguez employers',
+                        subtitle: 'Your preference is saved. Direct employer profile browsing is not available in this prototype.',
+                        value: widget.shareNsrpProfile,
+                        onChanged: widget.onShareNsrpProfileChanged,
+                      ),
+                    ],
+                    const SizedBox(height: 14),
                     Align(
                       alignment: Alignment.centerLeft,
                       child: FilledButton.icon(
                         key: const Key('settings-restart-resume-flow'),
                         onPressed: widget.onRestartResumeFlow,
-                        icon: const Icon(Icons.restart_alt_rounded, size: 17),
+                        icon: const Icon(Icons.restart_alt_rounded, size: 18),
                         label: const Text('Restart Resume — NSRP Flow'),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: widget.primary,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 9,
-                          ),
-                          minimumSize: const Size(0, 40),
-                        ),
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 14),
               _buildInformationCard(context),
-              const SizedBox(height: 10),
+              const SizedBox(height: 14),
               _buildSectionCard(
                 context,
                 title: 'Account & Security',
+                icon: Icons.shield_outlined,
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    ExpansionTile(
-                      key: const Key('settings-change-password'),
-                      tilePadding: EdgeInsets.zero,
-                      childrenPadding: const EdgeInsets.fromLTRB(2, 0, 2, 12),
-                      leading: _buildLeadingIcon(Icons.lock_reset_rounded),
-                      title: const Text(
-                        'Change Password',
-                        style: TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                      subtitle: const Text('Keep your JobKonek account secure'),
-                      children: [_buildPasswordForm()],
-                    ),
-                    Divider(height: 1, color: border),
-                    const SizedBox(height: 9),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        key: const Key('settings-log-out'),
-                        onPressed: widget.onLogout,
-                        icon: const Icon(Icons.logout_rounded),
-                        label: const Align(
-                          alignment: Alignment.centerLeft,
-                          child: Text('Log Out'),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: theme.colorScheme.error,
-                          backgroundColor: theme.colorScheme.errorContainer
-                              .withValues(alpha: 0.38),
-                          side: BorderSide(
-                            color: theme.colorScheme.error.withValues(
-                              alpha: 0.22,
-                            ),
-                          ),
-                          padding: const EdgeInsets.symmetric(
+                    _optionSurface(
+                      context,
+                      child: Theme(
+                        data: Theme.of(context)
+                            .copyWith(dividerColor: Colors.transparent),
+                        child: ExpansionTile(
+                          key: const Key('settings-change-password'),
+                          tilePadding: const EdgeInsets.symmetric(
                             horizontal: 14,
-                            vertical: 11,
+                            vertical: 2,
                           ),
-                          alignment: Alignment.centerLeft,
+                          childrenPadding: const EdgeInsets.fromLTRB(
+                            14,
+                            0,
+                            14,
+                            14,
+                          ),
+                          leading: _buildLeadingIcon(Icons.lock_reset_rounded),
+                          title: _tileTitle(context, 'Change Password'),
+                          subtitle: _tileSubtitle(
+                            context,
+                            'Keep your JobKonek account secure',
+                          ),
+                          children: [_buildPasswordForm()],
                         ),
                       ),
                     ),
+                    const SizedBox(height: 10),
+                    _buildLogoutTile(context),
                   ],
                 ),
               ),
@@ -358,50 +340,114 @@ class _UserSettingsTabState extends State<UserSettingsTab> {
     );
   }
 
-  Widget _buildPageHeading(BuildContext context, bool compact) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 2),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+  /// Two options side by side on wide screens, stacked on phones.
+  Widget _twoUp(Widget first, Widget second) => LayoutBuilder(
+    builder: (context, constraints) {
+      if (constraints.maxWidth < 500) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [first, const SizedBox(height: 10), second],
+        );
+      }
+      return Row(
         children: [
-          Row(
-            children: [
-              Container(
-                width: 4,
-                height: 20,
-                decoration: BoxDecoration(
-                  color: widget.primary,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  widget.translate('Workspace Settings'),
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    fontSize: compact ? 19 : 21,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 3),
-          Padding(
-            padding: const EdgeInsets.only(left: 12),
-            child: Text(
-              widget.translate(
-                'Customize appearance, language, and PESO alerts',
-              ),
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-                fontSize: compact ? 10 : 11,
+          Expanded(child: first),
+          const SizedBox(width: 12),
+          Expanded(child: second),
+        ],
+      );
+    },
+  );
+
+  Widget _tileTitle(BuildContext context, String text, {Color? color}) => Text(
+    widget.translate(text),
+    style: TextStyle(
+      color: color ?? context.pesoTextPrimary,
+      fontSize: 14.5,
+      fontWeight: FontWeight.w600,
+    ),
+  );
+
+  Widget _tileSubtitle(BuildContext context, String text, {Color? color}) =>
+      Text(
+        widget.translate(text),
+        style: TextStyle(
+          color: color ?? context.pesoTextSecondary,
+          fontSize: 12.5,
+          height: 1.4,
+        ),
+      );
+
+  Widget _optionSurface(
+    BuildContext context, {
+    required Widget child,
+    bool selected = false,
+    Key? key,
+  }) {
+    final radius = BorderRadius.circular(PesoTokens.radiusMD);
+    return AnimatedContainer(
+      key: key,
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 200),
+      curve: Curves.easeOutCubic,
+      decoration: BoxDecoration(
+        color: selected ? context.pesoSoftGreen : context.pesoInputSurface,
+        borderRadius: radius,
+        border: Border.all(
+          color: selected ? context.pesoAccent : context.pesoBorder,
+          width: selected ? 1.6 : 1,
+        ),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: radius,
+        clipBehavior: Clip.antiAlias,
+        child: child,
+      ),
+    );
+  }
+
+  Widget _buildPageHeading(BuildContext context, bool compact) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Container(
+              width: 5,
+              height: compact ? 24 : 28,
+              decoration: BoxDecoration(
+                color: context.pesoAccent,
+                borderRadius: BorderRadius.circular(4),
               ),
             ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                widget.translate('Workspace Settings'),
+                style: TextStyle(
+                  color: context.pesoTextPrimary,
+                  fontSize: compact ? 22 : 26,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.4,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Padding(
+          padding: const EdgeInsets.only(left: 15),
+          child: Text(
+            widget.translate('Customize appearance, language, and PESO alerts'),
+            style: TextStyle(
+              color: context.pesoTextSecondary,
+              fontSize: compact ? 13.5 : 14.5,
+            ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -409,63 +455,39 @@ class _UserSettingsTabState extends State<UserSettingsTab> {
     BuildContext context, {
     required String title,
     required Widget child,
+    IconData? icon,
     String? badge,
   }) {
-    final theme = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: theme.colorScheme.outlineVariant),
-        boxShadow: [
-          BoxShadow(
-            color: theme.colorScheme.shadow.withValues(alpha: 0.025),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    widget.translate(title),
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      color: theme.colorScheme.onSurface,
-                      fontWeight: FontWeight.w800,
-                    ),
+    final compact = MediaQuery.sizeOf(context).width < 600;
+    return PesoCard(
+      padding: EdgeInsets.all(compact ? 16 : 22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 20, color: context.pesoAccent),
+                const SizedBox(width: 8),
+              ],
+              Expanded(
+                child: Text(
+                  widget.translate(title),
+                  style: TextStyle(
+                    color: context.pesoTextPrimary,
+                    fontSize: compact ? 16.5 : 18,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.2,
                   ),
                 ),
-                if (badge != null)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.secondaryContainer,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      badge,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: theme.colorScheme.onSecondaryContainer,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 9),
-            child,
-          ],
-        ),
+              ),
+              if (badge != null)
+                PesoStatusChip(label: badge, tone: PesoTone.brand, dense: true),
+            ],
+          ),
+          const SizedBox(height: 14),
+          child,
+        ],
       ),
     );
   }
@@ -474,78 +496,108 @@ class _UserSettingsTabState extends State<UserSettingsTab> {
     BuildContext context, {
     required bool isDark,
     required bool selected,
-    required Color surface,
-    required Color border,
   }) {
-    final theme = Theme.of(context);
     final label = isDark ? 'Dark Mode' : 'Light Mode';
     final description = isDark ? 'Deep forest' : 'Bright & clear';
-    final accent = isDark ? const Color(0xFF259A6A) : const Color(0xFFE7AA2F);
-    return AnimatedContainer(
+    final tone = PesoToneColors.of(
+      context,
+      isDark ? PesoTone.brand : PesoTone.gold,
+    );
+    return _optionSurface(
+      context,
       key: Key('settings-mode-${isDark ? 'dark' : 'light'}'),
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
-      decoration: BoxDecoration(
-        color: selected ? surface : theme.colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: selected ? widget.primary : border,
-          width: selected ? 1.5 : 1,
+      selected: selected,
+      child: InkWell(
+        onTap: () {
+          final onThemeModeChanged = widget.onThemeModeChanged;
+          if (onThemeModeChanged != null) {
+            onThemeModeChanged(isDark ? ThemeMode.dark : ThemeMode.light);
+          } else {
+            widget.onDarkModeChanged?.call(isDark);
+          }
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 20,
+                backgroundColor: tone.background,
+                child: Icon(
+                  isDark ? Icons.dark_mode_outlined : Icons.light_mode_rounded,
+                  size: 20,
+                  color: tone.foreground,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _tileTitle(context, label),
+                    _tileSubtitle(context, description),
+                  ],
+                ),
+              ),
+              if (selected)
+                Icon(
+                  Icons.check_circle_rounded,
+                  key: Key(
+                    'settings-mode-selected-${isDark ? 'dark' : 'light'}',
+                  ),
+                  color: context.pesoAccent,
+                  size: 22,
+                ),
+            ],
+          ),
         ),
       ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () => widget.onDarkModeChanged?.call(isDark),
-          borderRadius: BorderRadius.circular(10),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-            child: Row(
-              children: [
-                CircleAvatar(
-                  radius: 13,
-                  backgroundColor: accent.withValues(alpha: 0.16),
-                  child: Icon(
-                    isDark
-                        ? Icons.dark_mode_outlined
-                        : Icons.light_mode_rounded,
-                    size: 14,
-                    color: accent,
-                  ),
+    );
+  }
+
+  ThemeMode get _selectedThemeMode =>
+      widget.themeMode ?? (widget.darkMode ? ThemeMode.dark : ThemeMode.light);
+
+  Widget _buildSystemThemeChoice(BuildContext context) {
+    final selected = _selectedThemeMode == ThemeMode.system;
+    final tone = PesoToneColors.of(context, PesoTone.neutral);
+    return _optionSurface(
+      context,
+      key: const Key('settings-mode-system'),
+      selected: selected,
+      child: InkWell(
+        onTap: () => widget.onThemeModeChanged?.call(ThemeMode.system),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 20,
+                backgroundColor: tone.background,
+                child: Icon(
+                  Icons.settings_suggest_outlined,
+                  size: 20,
+                  color: tone.foreground,
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        label,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: theme.colorScheme.onSurface,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      Text(
-                        description,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                          fontSize: 9,
-                        ),
-                      ),
-                    ],
-                  ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _tileTitle(context, 'Use system setting'),
+                    _tileSubtitle(context, 'Matches your phone or computer'),
+                  ],
                 ),
-                if (selected)
-                  Icon(
-                    Icons.check_circle_rounded,
-                    key: Key(
-                      'settings-mode-selected-${isDark ? 'dark' : 'light'}',
-                    ),
-                    color: widget.primary,
-                    size: 16,
-                  ),
-              ],
-            ),
+              ),
+              if (selected)
+                Icon(
+                  Icons.check_circle_rounded,
+                  key: const Key('settings-mode-selected-system'),
+                  color: context.pesoAccent,
+                  size: 22,
+                ),
+            ],
           ),
         ),
       ),
@@ -556,83 +608,55 @@ class _UserSettingsTabState extends State<UserSettingsTab> {
     BuildContext context,
     String language,
     String description,
-    Color selectedSurface,
-    Color border,
   ) {
-    final theme = Theme.of(context);
     final selected = widget.selectedLanguage == language;
-    return AnimatedContainer(
+    final tone = PesoToneColors.of(
+      context,
+      language == 'English' ? PesoTone.brand : PesoTone.gold,
+    );
+    return _optionSurface(
+      context,
       key: Key('settings-language-$language'),
-      duration: const Duration(milliseconds: 200),
-      decoration: BoxDecoration(
-        color: selected
-            ? selectedSurface
-            : theme.colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: selected ? widget.primary : border,
-          width: selected ? 1.5 : 1,
-        ),
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () => widget.onLanguageChanged(language),
-          borderRadius: BorderRadius.circular(10),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
-            child: Row(
-              children: [
-                CircleAvatar(
-                  radius: 11,
-                  backgroundColor: widget.primary.withValues(alpha: 0.12),
-                  child: Text(
-                    language == 'English'
-                        ? 'EN'
-                        : language == 'Tagalog'
-                        ? 'TL'
-                        : 'TG',
-                    style: TextStyle(
-                      color: widget.primary,
-                      fontSize: 8,
-                      fontWeight: FontWeight.w900,
-                    ),
+      selected: selected,
+      child: InkWell(
+        onTap: () => widget.onLanguageChanged(language),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 20,
+                backgroundColor: tone.background,
+                child: Text(
+                  language == 'English'
+                      ? 'EN'
+                      : language == 'Tagalog'
+                      ? 'TL'
+                      : 'TG',
+                  style: TextStyle(
+                    color: tone.foreground,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(width: 7),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        language,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: theme.colorScheme.onSurface,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      Text(
-                        description,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                          fontSize: 8,
-                        ),
-                      ),
-                    ],
-                  ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _tileTitle(context, language),
+                    _tileSubtitle(context, description),
+                  ],
                 ),
-                if (selected)
-                  Icon(
-                    Icons.check_circle_rounded,
-                    color: widget.primary,
-                    size: 14,
-                  ),
-              ],
-            ),
+              ),
+              if (selected)
+                Icon(
+                  Icons.check_circle_rounded,
+                  color: context.pesoAccent,
+                  size: 22,
+                ),
+            ],
           ),
         ),
       ),
@@ -641,20 +665,19 @@ class _UserSettingsTabState extends State<UserSettingsTab> {
 
   Widget _buildTaglishOption(BuildContext context) => Align(
     alignment: Alignment.centerRight,
-    child: TextButton(
+    child: TextButton.icon(
       key: const Key('settings-language-Taglish'),
       onPressed: () => widget.onLanguageChanged('Taglish'),
-      style: TextButton.styleFrom(
-        minimumSize: const Size(0, 30),
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      icon: Icon(
+        widget.selectedLanguage == 'Taglish'
+            ? Icons.check_circle_rounded
+            : Icons.swap_horiz_rounded,
+        size: 18,
       ),
-      child: Text(
+      label: Text(
         widget.selectedLanguage == 'Taglish'
             ? 'Taglish selected'
             : 'Use Taglish instead',
-        style: Theme.of(context).textTheme.labelSmall
-            ?.copyWith(color: widget.primary, fontWeight: FontWeight.w700),
       ),
     ),
   );
@@ -662,58 +685,44 @@ class _UserSettingsTabState extends State<UserSettingsTab> {
   Widget _buildPreferenceTile(
     BuildContext context, {
     required Key key,
+    required IconData icon,
     required String title,
     required String subtitle,
     required bool value,
     required ValueChanged<bool>? onChanged,
   }) {
-    final theme = Theme.of(context);
     return Semantics(
       toggled: value,
       label: '$title. $subtitle',
-      child: InkWell(
-        key: key,
-        onTap: onChanged == null ? null : () => onChanged(!value),
-        borderRadius: BorderRadius.circular(7),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
-          child: Row(
-            children: [
-              Expanded(
-                child: Tooltip(
-                  message: widget.translate(subtitle),
-                  child: Text(
-                    widget.translate(title),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurface,
-                      fontWeight: FontWeight.w700,
+      child: _optionSurface(
+        context,
+        child: InkWell(
+          key: key,
+          onTap: onChanged == null ? null : () => onChanged(!value),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+            child: Row(
+              children: [
+                _buildLeadingIcon(icon),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: ExcludeSemantics(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _tileTitle(context, title),
+                        const SizedBox(height: 2),
+                        _tileSubtitle(context, subtitle),
+                      ],
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
-                width: 21,
-                height: 21,
-                decoration: BoxDecoration(
-                  color: value ? widget.primary : Colors.transparent,
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: value
-                        ? widget.primary
-                        : theme.colorScheme.outlineVariant,
-                  ),
+                const SizedBox(width: 8),
+                ExcludeSemantics(
+                  child: Switch(value: value, onChanged: onChanged),
                 ),
-                child: value
-                    ? const Icon(
-                        Icons.check_rounded,
-                        color: Colors.white,
-                        size: 15,
-                      )
-                    : null,
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -721,82 +730,121 @@ class _UserSettingsTabState extends State<UserSettingsTab> {
   }
 
   Widget _buildInformationCard(BuildContext context) {
-    final theme = Theme.of(context);
-    final border = theme.colorScheme.outlineVariant;
-    return Container(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: border),
+    final bodyStyle = TextStyle(
+      color: context.pesoTextSecondary,
+      fontSize: 13.5,
+      height: 1.55,
+    );
+    final tiles = [
+      _buildDisclosureTile(
+        context,
+        key: const Key('settings-privacy-policy'),
+        icon: Icons.verified_user_outlined,
+        title: 'Privacy Policy',
+        subtitle: 'How JobKonek collects, uses, and protects personal data',
+        content: SelectableText(pesoPrivacyNoticeText, style: bodyStyle),
       ),
-      child: Material(
-        color: Colors.transparent,
-        child: Column(
+      _buildDisclosureTile(
+        context,
+        key: const Key('settings-terms'),
+        icon: Icons.description_outlined,
+        title: 'Terms and Conditions',
+        subtitle: 'Rules and responsibilities when using JobKonek',
+        content: SelectableText(pesoTermsAndConditionsText, style: bodyStyle),
+      ),
+      _buildDisclosureTile(
+        context,
+        key: const Key('settings-about'),
+        icon: Icons.info_outline_rounded,
+        title: 'About JobKonek',
+        subtitle: 'Application information and service details',
+        content: Text(
+          'PESO JobKonek helps job seekers manage their resume and NSRP '
+          'profile, explore local job opportunities, and review advisory '
+          'career-readiness guidance. AI results are not hiring decisions; '
+          'PESO and employers make official application and referral decisions.',
+          style: bodyStyle,
+        ),
+      ),
+      _buildDisclosureTile(
+        context,
+        key: const Key('settings-help-support'),
+        icon: Icons.support_agent_rounded,
+        title: 'Help and Support',
+        subtitle: 'Frequently asked questions and PESO assistance',
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _buildDisclosureTile(
-              context,
-              key: const Key('settings-privacy-policy'),
-              icon: Icons.verified_user_outlined,
-              title: 'Privacy Policy',
-              subtitle:
-                  'How JobKonek collects, uses, and protects personal data',
-              content: SelectableText(
-                pesoPrivacyNoticeText,
-                style: theme.textTheme.bodySmall?.copyWith(height: 1.45),
-              ),
+            Text(
+              'For account, resume, or application questions, contact PESO Montalban.',
+              style: bodyStyle,
             ),
-            Divider(height: 1, color: border),
-            _buildDisclosureTile(
-              context,
-              key: const Key('settings-terms'),
-              icon: Icons.description_outlined,
-              title: 'Terms and Conditions',
-              subtitle: 'Rules and responsibilities when using JobKonek',
-              content: SelectableText(
-                pesoTermsAndConditionsText,
-                style: theme.textTheme.bodySmall?.copyWith(height: 1.45),
-              ),
-            ),
-            Divider(height: 1, color: border),
-            _buildDisclosureTile(
-              context,
-              key: const Key('settings-about'),
-              icon: Icons.info_outline_rounded,
-              title: 'About JobKonek',
-              subtitle: 'Application information and service details',
-              content: Text(
-                'PESO JobKonek helps job seekers manage their resume and NSRP '
-                'profile, explore local job opportunities, and review advisory '
-                'career-readiness guidance. AI results are not hiring decisions; '
-                'PESO and employers make official application and referral decisions.',
-                style: theme.textTheme.bodySmall?.copyWith(height: 1.5),
-              ),
-            ),
-            Divider(height: 1, color: border),
-            _buildDisclosureTile(
-              context,
-              key: const Key('settings-help-support'),
-              icon: Icons.support_agent_rounded,
-              title: 'Help and Support',
-              subtitle: 'Frequently asked questions and PESO assistance',
-              content: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'For account, resume, or application questions, contact PESO Montalban.',
-                    style: theme.textTheme.bodySmall?.copyWith(height: 1.45),
+            const SizedBox(height: 10),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.location_on_outlined,
+                  size: 18,
+                  color: context.pesoAccent,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  // Same details as the Job Feed desk card (edited by IT Admin).
+                  child: ValueListenableBuilder<PesoDeskInfo>(
+                    valueListenable: PesoDeskStore.current,
+                    builder: (context, desk, _) => Text(
+                      [
+                        desk.name,
+                        '${desk.location} · ${desk.hoursLabel}',
+                        if (desk.notice.isNotEmpty) desk.notice,
+                      ].join('\n'),
+                      style: bodyStyle.copyWith(color: context.pesoTextPrimary),
+                    ),
                   ),
-                  const SizedBox(height: 8),
-                  FilledButton.icon(
-                    key: const Key('settings-contact-support'),
-                    onPressed: widget.onContactSupport,
-                    icon: const Icon(Icons.chat_outlined, size: 16),
-                    label: const Text('Contact PESO'),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              key: const Key('settings-replay-intro'),
+              onPressed: () => _replayIntroduction(context),
+              icon: const Icon(Icons.play_circle_outline_rounded, size: 18),
+              label: const Text('Replay tutorial'),
+            ),
+            if (widget.showPesoChat) ...[
+              const SizedBox(height: 10),
+              FilledButton.icon(
+                key: const Key('settings-contact-support'),
+                onPressed: widget.onContactSupport,
+                icon: const Icon(Icons.chat_outlined, size: 16),
+                label: const Text('Contact PESO'),
+              ),
+            ],
           ],
+        ),
+      ),
+    ];
+    return PesoCard(
+      padding: EdgeInsets.zero,
+      child: Column(
+        children: [
+          for (var i = 0; i < tiles.length; i++) ...[
+            if (i > 0) Divider(height: 1, color: context.pesoBorder),
+            tiles[i],
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Shows the step-by-step app introduction again, ending with "Done".
+  void _replayIntroduction(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (routeContext) => AppOnboarding(
+          replay: true,
+          onExit: (_) => Navigator.of(routeContext).pop(),
         ),
       ),
     );
@@ -810,39 +858,61 @@ class _UserSettingsTabState extends State<UserSettingsTab> {
     required String subtitle,
     required Widget content,
   }) {
-    final theme = Theme.of(context);
-    return ExpansionTile(
-      key: key,
-      dense: true,
-      visualDensity: VisualDensity.compact,
-      tilePadding: const EdgeInsets.symmetric(horizontal: 11, vertical: 1),
-      childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-      leading: _buildLeadingIcon(icon),
-      title: Text(
-        widget.translate(title),
-        style: theme.textTheme.bodyMedium?.copyWith(
-          color: theme.colorScheme.onSurface,
-          fontWeight: FontWeight.w800,
-        ),
+    return Theme(
+      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        key: key,
+        tilePadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+        childrenPadding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        leading: _buildLeadingIcon(icon),
+        title: _tileTitle(context, title),
+        subtitle: _tileSubtitle(context, subtitle),
+        children: [content],
       ),
-      subtitle: Text(
-        widget.translate(subtitle),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-          fontSize: 10,
-        ),
-      ),
-      children: [content],
     );
   }
 
-  Widget _buildLeadingIcon(IconData icon) {
-    return CircleAvatar(
-      radius: 13,
-      backgroundColor: widget.primary.withValues(alpha: 0.1),
-      child: Icon(icon, size: 14, color: widget.primary),
+  Widget _buildLeadingIcon(IconData icon, {PesoTone tone = PesoTone.brand}) =>
+      PesoIconBadge(icon: icon, tone: tone, size: 40);
+
+  Widget _buildLogoutTile(BuildContext context) {
+    final tone = PesoToneColors.of(context, PesoTone.danger);
+    final radius = BorderRadius.circular(PesoTokens.radiusMD);
+    return Material(
+      color: tone.background,
+      shape: RoundedRectangleBorder(
+        borderRadius: radius,
+        side: BorderSide(color: tone.foreground.withValues(alpha: 0.25)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: const Key('settings-log-out'),
+        onTap: widget.onLogout,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              _buildLeadingIcon(Icons.logout_rounded, tone: PesoTone.danger),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _tileTitle(context, 'Log Out', color: tone.foreground),
+                    _tileSubtitle(
+                      context,
+                      'Sign out of JobKonek on this device',
+                      color: tone.foreground.withValues(alpha: 0.8),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.arrow_forward_rounded, color: tone.foreground),
+            ],
+          ),
+        ),
+      ),
     );
   }
 

@@ -25,6 +25,8 @@ import {
   syncAllPublicPdfAiJobs,
 } from './src/public-pdf-ai-listings.js';
 import { installPublicPdfRoutes } from './src/public-pdf-routes.js';
+import { installFacebookImportRoutes, ensureFacebookImportIndexes } from './src/facebook-job-importer.js';
+import { installPesoDeskRoutes } from './src/peso-desk.js';
 import { generateAdminWorkbookBuffer } from './src/admin-excel-report.js';
 import { sanitizeLandingSiteContent } from './src/landing-site-content.js';
 import { sendAdminWorkbookEmail } from './src/admin-report-email.js';
@@ -342,6 +344,7 @@ async function connectMongo() {
     await db.command({ ping: 1 });
     try {
       await ensureJobFeedIndexes(db);
+      await ensureFacebookImportIndexes(db);
     } catch (indexError) {
       // Index-management permissions should not disable authenticated PESO data.
       logSafeError('[MongoDB] Job query indexes unavailable', indexError);
@@ -581,14 +584,23 @@ function callGeminiProvider(args) {
   return provider({ ...args, model: args.model || currentGeminiModel() });
 }
 
-function createGeminiRequestRotator({ maxAttempts = 3, totalBudgetMs = 0, fallbackModel = process.env.GEMINI_FALLBACK_MODEL || '' } = {}) {
+function createGeminiRequestRotator({ maxAttempts = 3, totalBudgetMs = 0, fallbackModel = process.env.GEMINI_FALLBACK_MODEL || '', onProviderError = null } = {}) {
   const store = createGeminiKeyStore();
   return {
     store,
     rotator: createGeminiKeyRotator({
       store,
       decryptKey: (record) => decryptApiKey({ record, encryptionSecret: process.env.GEMINI_KEY_ENCRYPTION_SECRET || '', recordId: String(record?._id || '') }),
-      providerCall: (args) => callGeminiProvider(args),
+      providerCall: typeof onProviderError === 'function'
+        ? async (args) => {
+          try {
+            return await callGeminiProvider(args);
+          } catch (error) {
+            onProviderError(error, args);
+            throw error;
+          }
+        }
+        : (args) => callGeminiProvider(args),
       legacyApiKey: currentLegacyGeminiKey(),
       fallbackModel,
       maxAttempts,
@@ -638,6 +650,63 @@ installPublicPdfRoutes(app, {
   requireMongo,
   logger: {
     warn: (message) => console.warn(String(message || '').slice(0, 400)),
+  },
+});
+
+function facebookImportModels() {
+  const fallback = String(process.env.FACEBOOK_IMPORT_FALLBACK_MODEL ||
+    process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.5-flash-lite').trim();
+  return [...new Set([currentGeminiModel(), fallback].filter((m) => /^gemini-[a-z0-9.-]+$/i.test(m)))];
+}
+
+// Facebook Job Importer: admins supply the post link, text and poster; the
+// existing Gemini reader drafts the jobs. Only an approved draft is written to
+// jobPostings. Nothing is fetched from Facebook.
+installPesoDeskRoutes(app, { getDb: () => state.db, requireAuth, requireAdmin, requireMongo });
+
+installFacebookImportRoutes(app, {
+  getDb: () => state.db,
+  requireAuth,
+  requireAdmin,
+  requireMongo,
+  readPost: async (payload) => {
+    // Keep each raw Gemini failure so the importer can log what really
+    // happened (status, Gemini's message, finish reason). Never the key.
+    const providerErrors = [];
+    const { rotator } = createGeminiRequestRotator({
+      maxAttempts: 1,
+      onProviderError: (error, args) => providerErrors.push({
+        model: String(args?.model || ''),
+        httpStatus: Number.isInteger(error?.status) ? error.status : null,
+        code: String(error?.code || ''),
+        providerStatus: error?.providerStatus || null,
+        providerMessage: String(error?.providerMessage || error?.message || '').slice(0, 500),
+      }),
+    });
+    // When the main model is busy, unavailable or answers badly, the importer
+    // retries once with a lighter model. Key and setup problems are not retried.
+    const retryable = new Set([
+      'gemini_temporarily_unavailable', 'gemini_request_timed_out', 'gemini_response_unusable',
+      'gemini_response_incomplete', 'gemini_rate_limited', 'gemini_pool_exhausted',
+      'invalid_upstream_request', 'gemini_request_failed',
+    ]);
+    let last = null;
+    for (const model of facebookImportModels()) {
+      const result = await rotator.generate({ operation: 'facebook_job_post', model, payload });
+      if (result?.ok) return { ...result, model };
+      last = { ...result, model };
+      if (!retryable.has(String(result?.code || ''))) break;
+    }
+    return { ...last, providerErrors };
+  },
+  diagnostics: () => ({
+    models: facebookImportModels(),
+    envKeyConfigured: Boolean(currentLegacyGeminiKey()),
+    keyEncryptionConfigured: Boolean(String(process.env.GEMINI_KEY_ENCRYPTION_SECRET || '').trim()),
+  }),
+  logger: {
+    warn: (message) => console.warn(String(message || '').slice(0, 400)),
+    error: (message) => console.error(String(message || '').slice(0, 4000)),
   },
 });
 

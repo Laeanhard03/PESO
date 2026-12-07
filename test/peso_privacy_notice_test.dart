@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:peso_prototype/peso_ui/Login_register_pages/privacy_notice.dart';
 import 'package:peso_prototype/peso_ui/Login_register_pages/register_ui.dart';
+import 'package:peso_prototype/peso_ui/Reusable_Designs/design_tokens.dart';
+import 'package:peso_prototype/peso_ui/Reusable_Designs/peso_theme.dart';
 
 void main() {
   test('prototype privacy notice covers required processing disclosures', () {
@@ -38,8 +40,11 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     for (final isLight in [true, false]) {
+      // The form now follows the app theme, so each mode is checked by
+      // pumping the real light or dark JobKonek theme.
       await tester.pumpWidget(
         MaterialApp(
+          theme: isLight ? PesoTheme.light : PesoTheme.dark,
           home: Scaffold(
             body: SingleChildScrollView(
               child: RegisterForm(
@@ -54,8 +59,12 @@ void main() {
         ),
       );
 
-      final expectedTitleColor = isLight ? Colors.black87 : Colors.white;
-      final expectedSubtitleColor = isLight ? Colors.black54 : Colors.white70;
+      final expectedTitleColor = isLight
+          ? PesoTokens.textPrimary
+          : PesoTheme.darkText;
+      final expectedSubtitleColor = isLight
+          ? PesoTokens.textMuted
+          : PesoTheme.darkTextMuted;
       expect(
         tester
             .widget<Text>(find.textContaining('I consent to processing'))
@@ -92,11 +101,14 @@ void main() {
       );
 
       final termsLink = tester.widget<TextButton>(
-        find.byKey(const Key('registration-terms-link')),
+        find.descendant(
+          of: find.byKey(const Key('registration-terms-link')),
+          matching: find.byType(TextButton),
+        ),
       );
       final expectedLinkColor = isLight
-          ? const Color(0xFF236349)
-          : const Color(0xFF8AE4B5);
+          ? PesoTokens.brandGreen
+          : PesoTheme.darkLink;
       expect(
         termsLink.style?.foregroundColor?.resolve(<WidgetState>{}),
         expectedLinkColor,

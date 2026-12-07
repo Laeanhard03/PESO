@@ -20,6 +20,9 @@ class PesoRegistrationWizard extends StatefulWidget {
   final Map<String, String> initialValues;
   final Map<String, dynamic> savedFormData;
   final String? verifiedResumeSex;
+  /// Career answers (education, experience, skills) the applicant already
+  /// gave in the other editor, so they are pre-filled instead of asked twice.
+  final Map<String, dynamic> knownEssentials;
 
   const PesoRegistrationWizard({
     super.key,
@@ -27,6 +30,7 @@ class PesoRegistrationWizard extends StatefulWidget {
     this.initialValues = const <String, String>{},
     this.savedFormData = const <String, dynamic>{},
     this.verifiedResumeSex,
+    this.knownEssentials = const <String, dynamic>{},
   });
 
   @override
@@ -136,6 +140,7 @@ class _PesoRegistrationWizardState extends State<PesoRegistrationWizard> {
       'ownerUid': uid,
       'formData': data,
       'verifiedResumeSex': widget.verifiedResumeSex,
+      'knownEssentials': widget.knownEssentials,
     });
     if (restorePending && (local != null && local.isNotEmpty)) {
       _nextDraft = pending;

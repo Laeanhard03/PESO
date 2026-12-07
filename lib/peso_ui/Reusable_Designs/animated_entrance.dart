@@ -271,7 +271,7 @@ class PulseGlow extends StatefulWidget {
   const PulseGlow({
     super.key,
     required this.child,
-    this.glowColor = const Color(0xFFF2C94C),
+    this.glowColor = const Color(0xFFD6A441),
     this.borderRadius = const BorderRadius.all(Radius.circular(8)),
   });
 

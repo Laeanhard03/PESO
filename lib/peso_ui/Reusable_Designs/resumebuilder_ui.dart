@@ -18,11 +18,15 @@ class ResumeBuilderWizard extends StatefulWidget {
   /// the React workspace URL as query parameters so each template starts with
   /// the applicant's own name and contact details instead of sample text.
   final Map<String, String> initialValues;
+  /// Career answers (education, experience, skills) the applicant already
+  /// gave in the other editor, so they are pre-filled instead of asked twice.
+  final Map<String, dynamic> knownEssentials;
 
   const ResumeBuilderWizard({
     super.key,
     required this.onComplete,
     this.initialValues = const <String, String>{},
+    this.knownEssentials = const <String, dynamic>{},
   });
 
   @override
@@ -135,8 +139,12 @@ class _ResumeBuilderWizardState extends State<ResumeBuilderWizard> {
     final local = await ApplicantDraftService.read(uid, 'resume');
     final chosen = ApplicantDraftService.newest(remote, local);
     if (!mounted || _builderFinished) return;
-    _postToWorkspace({'event': 'resume-prefill', 'ownerUid': uid,
-      'formData': chosen});
+    _postToWorkspace({
+      'event': 'resume-prefill',
+      'ownerUid': uid,
+      'formData': chosen,
+      'knownEssentials': widget.knownEssentials,
+    });
     if (local != null && local.isNotEmpty) {
       _nextDraft = chosen;
       if (!_draftSyncRunning) unawaited(_drainDrafts());

@@ -45,11 +45,11 @@ class DefaultFirebaseOptions {
     measurementId: 'G-R2TKHJKDGT',
   );
   static const FirebaseOptions android = FirebaseOptions(
-    apiKey: 'YOUR_ANDROID_API_KEY',
-    appId: 'YOUR_ANDROID_APP_ID',
-    messagingSenderId: 'YOUR_MESSAGING_SENDER_ID',
-    projectId: 'YOUR_PROJECT_ID',
-    storageBucket: 'YOUR_PROJECT_ID.firebasestorage.app',
+    apiKey: 'AIzaSyBKsSMhHGaRthRIveG90bDBLd_gkJgCGUY',
+    appId: '1:626631929262:android:17519f9743d9a914676c3f',
+    messagingSenderId: '626631929262',
+    projectId: 'capstone-4th-year-peso-ai',
+    storageBucket: 'capstone-4th-year-peso-ai.firebasestorage.app',
   );
 
   static const FirebaseOptions ios = FirebaseOptions(

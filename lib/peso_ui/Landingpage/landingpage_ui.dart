@@ -8,15 +8,20 @@ import '../Login_register_pages/auth_ui.dart';
 import '../Reusable_Designs/responsive_layout.dart';
 import '../Reusable_Designs/reusable_ui.dart';
 import '../Reusable_Designs/peso_images.dart';
+import '../Reusable_Designs/peso_components.dart';
 import '../Reusable_Designs/peso_marquee.dart';
 import '../Reusable_Designs/peso_employer_branding.dart';
 import '../Reusable_Designs/peso_theme.dart';
 import '../../peso_services/peso_api_client.dart';
 import '../../peso_services/site_consent_preferences.dart';
+import '../../peso_logic/historical_job_openings.dart';
 import 'peso_public_services.dart';
 import 'jobkonek_tutorial.dart';
 import '../Reusable_Designs/spotlight_tour.dart';
 import 'site_entry_consent.dart';
+import '../Reusable_Designs/theme_preferences.dart';
+
+import 'package:qr/qr.dart';
 
 const String _pesoAppInstallLink =
     'https://peso-jobkonek-com.vercel.app/?install=1';
@@ -102,10 +107,16 @@ class _LandingPageState extends State<LandingPage> {
         setState(() => _showCookieBanner = true);
         return;
       }
-      _startSpotlightAfterConsent();
+      await _askThemeThenStartSpotlight();
     } finally {
       _entryConsentFlowBusy = false;
     }
+  }
+
+  /// Ask for the theme on each page load, then start the guided tour.
+  Future<void> _askThemeThenStartSpotlight() async {
+    await ThemeChoicePrompt.showOnPageLoad(context);
+    if (mounted) _startSpotlightAfterConsent();
   }
 
   void _startSpotlightAfterConsent() {
@@ -118,7 +129,7 @@ class _LandingPageState extends State<LandingPage> {
     await SiteConsentPreferences.saveCookieChoice(choice);
     if (!mounted) return;
     setState(() => _showCookieBanner = false);
-    _startSpotlightAfterConsent();
+    await _askThemeThenStartSpotlight();
   }
 
   Future<void> _showPrivacyDetailsFromCookieBanner() async {
@@ -170,11 +181,19 @@ class _LandingPageState extends State<LandingPage> {
       final response = await PesoApiClient.publicListJobs(limit: 6);
       final page = response['jobs'];
       if (!mounted || page is! List) return;
+      final records = page
+          .whereType<Map>()
+          .map((job) => Map<String, dynamic>.from(job))
+          .toList(growable: false);
+      final displayRecords = await jobListingsForDisplay(
+        publishedJobs: records,
+        allowHistoricalFallback: kDebugMode,
+      );
+      if (!mounted) return;
       setState(
-        () => _featuredJobs = page
-            .whereType<Map>()
-            .map((job) => _LandingJob.fromApi(Map<String, dynamic>.from(job)))
-            .toList(),
+        () => _featuredJobs = displayRecords
+            .map(_LandingJob.fromApi)
+            .toList(growable: false),
       );
     } catch (_) {
       // Keep the last verified saved opportunities if temporarily offline.
@@ -258,16 +277,26 @@ class _LandingPageState extends State<LandingPage> {
       }
       final records = page
           .whereType<Map>()
-          .map((item) => _LandingJob.fromApi(Map<String, dynamic>.from(item)))
-          .toList();
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList(growable: false);
+      final allowHistoricalFallback =
+          kDebugMode &&
+          search.isEmpty &&
+          _selectedJobFilter == 'All roles' &&
+          _publicCategory == null &&
+          _publicEmploymentType == null;
+      final displayRecords = (await jobListingsForDisplay(
+        publishedJobs: records,
+        allowHistoricalFallback: allowHistoricalFallback,
+      )).map(_LandingJob.fromApi).toList(growable: false);
       if (!mounted || generation != _publicRequestGeneration) return;
       setState(() {
-        _landingJobs = records;
+        _landingJobs = displayRecords;
         _publicNextPageToken = result['nextPageToken']?.toString();
         _publicJobsLoading = false;
         _publicJobsError = null;
         if (search.isEmpty && _selectedJobFilter == 'All roles') {
-          _featuredJobs = records.take(6).toList();
+          _featuredJobs = displayRecords.take(6).toList();
         }
       });
     } catch (_) {
@@ -522,6 +551,13 @@ class _LandingPageState extends State<LandingPage> {
                   ),
                 ),
               ),
+              // Clearance so the floating "Guide me" button never covers the
+              // last footer links at the end of the page.
+              if (!_showCookieBanner)
+                const SizedBox(
+                  key: ValueKey<String>('landing-fab-clearance'),
+                  height: 72,
+                ),
             ],
           ),
         ),
@@ -656,22 +692,22 @@ class _LandingPageState extends State<LandingPage> {
         ),
       ),
       child: PesoMarquee(
-        height: 48,
+        height: 44,
         gap: 24,
-        speed: 42,
+        speed: 36,
         semanticLabel: 'PESO JobKonek highlights',
         children: [
           for (var index = 0; index < items.length; index++) ...[
             Text(
               items[index],
-              style: PesoTokens.headlineSmall.copyWith(
-                color: index.isEven ? Colors.white : const Color(0xFFF2C94C),
-                fontSize: 18,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 0.5,
+              style: PesoTokens.labelLarge.copyWith(
+                color: index.isEven ? Colors.white : PesoTokens.accentGold,
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.4,
               ),
             ),
-            const Icon(Icons.circle, size: 5, color: Color(0xFFF2C94C)),
+            const Icon(Icons.circle, size: 5, color: Color(0xFFD6A441)),
           ],
         ],
       ),
@@ -2242,9 +2278,7 @@ class _LandingPageState extends State<LandingPage> {
       ),
       onSignIn: () => Navigator.push(
         context,
-        MaterialPageRoute(
-          builder: (_) => const AuthPage(initialIsLogin: true),
-        ),
+        MaterialPageRoute(builder: (_) => const AuthPage(initialIsLogin: true)),
       ),
     );
   }
@@ -2479,11 +2513,11 @@ class _LandingPageState extends State<LandingPage> {
                   SizedBox(width: 6),
                   Flexible(
                     child: Text(
-                      'For Android phones (Android 8.0 or newer)',
+                      'Works in any phone browser',
                       style: TextStyle(
                         color: white,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
@@ -2498,7 +2532,7 @@ class _LandingPageState extends State<LandingPage> {
             delay: const Duration(milliseconds: 120),
             beginOffset: const Offset(0, 0.045),
             child: Text(
-              'Get the PESO JobKonek app',
+              'Use JobKonek on your phone',
               style: PesoTokens.headlineLarge.copyWith(
                 color: white,
                 fontSize: isCompact ? 30 : 32,
@@ -2512,11 +2546,14 @@ class _LandingPageState extends State<LandingPage> {
             scrollController: _scrollController,
             delay: const Duration(milliseconds: 180),
             beginOffset: const Offset(0, 0.045),
+            // Honest copy: no APK is published yet, so the QR and button
+            // open the website. Restore APK wording once a signed build is
+            // actually hosted.
             child: const Text(
-              "For Montalban jobseekers. Scan the QR code with your Android phone's camera, or open this website on your phone and tap Download for Android.",
+              "For Montalban jobseekers. Scan the QR code with your phone's camera to open JobKonek in your browser. No app download needed.",
               style: TextStyle(
                 color: Color(0xFFE0F0E7),
-                fontSize: 13,
+                fontSize: 14.5,
                 height: 1.5,
               ),
             ),
@@ -2567,21 +2604,22 @@ class _LandingPageState extends State<LandingPage> {
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         SizedBox(
-          width: 194,
+          width: 230,
           child: ElevatedButton.icon(
             key: const Key('peso-download-android-button'),
             onPressed: () => unawaited(_openInstallLink()),
-            icon: const Icon(Icons.download_rounded, size: 17),
-            label: const Text('Download for Android'),
+            icon: const Icon(Icons.open_in_new_rounded, size: 17),
+            label: const Text('Open JobKonek website'),
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFFFFCF47),
               foregroundColor: const Color(0xFF182A20),
-              minimumSize: const Size(194, 46),
+              minimumSize: const Size(230, 48),
               padding: const EdgeInsets.symmetric(horizontal: 14),
               shape: const StadiumBorder(),
               textStyle: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w800,
+                fontFamily: 'Inter',
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
               ),
               elevation: 0,
             ),
@@ -2589,13 +2627,13 @@ class _LandingPageState extends State<LandingPage> {
         ),
         const SizedBox(height: PesoTokens.spacingSM),
         const SizedBox(
-          width: 194,
+          width: 230,
           child: Text(
-            'PESO-JobKonek.apk · Verified municipal build. The same QR code is posted at the PESO Montalban desk.',
+            'An Android app is being prepared. It will be announced here and at the PESO Montalban desk once it is released.',
             textAlign: TextAlign.center,
             style: TextStyle(
               color: Color(0xFFD2E7DB),
-              fontSize: 11,
+              fontSize: 12.5,
               height: 1.45,
             ),
           ),
@@ -2620,7 +2658,7 @@ class _LandingPageState extends State<LandingPage> {
             backgroundColor: Color(0xFFFFCF47),
             child: Icon(
               Icons.desktop_windows_rounded,
-              color: Color(0xFF17352B),
+              color: Color(0xFF0F2A1E),
               size: 16,
             ),
           ),
@@ -2630,15 +2668,19 @@ class _LandingPageState extends State<LandingPage> {
               TextSpan(
                 children: [
                   TextSpan(
-                    text: 'Desktop & iOS Users: ',
+                    text: 'On a computer? ',
                     style: TextStyle(fontWeight: FontWeight.w800),
                   ),
                   TextSpan(
-                    text: 'Use the PESO JobKonek web portal directly, or visit the PESO Montalban Office desk for assisted NSRP registration.',
+                    text: 'Use this website directly, or visit the PESO Montalban Office desk for assisted NSRP registration.',
                   ),
                 ],
               ),
-              style: TextStyle(color: Colors.white, fontSize: 11, height: 1.4),
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 12.5,
+                height: 1.45,
+              ),
             ),
           ),
         ],
@@ -2650,23 +2692,24 @@ class _LandingPageState extends State<LandingPage> {
     const steps = [
       (
         icon: Icons.qr_code_scanner_rounded,
-        title: 'Scan or open the link',
-        description: 'Point your phone camera (or Google Lens) at the QR code, or tap Download for Android on this page.',
-      ),
-      (
-        icon: Icons.download_rounded,
-        title: 'Download PESO-JobKonek.apk',
-        description: 'If Chrome asks, tap Download anyway. The installer saves directly to your Downloads folder.',
-      ),
-      (
-        icon: Icons.verified_user_outlined,
-        title: 'Install the app',
-        description: 'Open the downloaded file from your notification or Files app. Allow installing from your browser if prompted, then tap Install.',
+        title: 'Scan the QR code',
+        description: 'Point your phone camera (or Google Lens) at the QR code and tap the link that appears.',
       ),
       (
         icon: Icons.person_add_alt_1_rounded,
         title: 'Create your account',
         description: 'Open PESO JobKonek, create your applicant account, and complete your NSRP Form I & AI Job Match.',
+      ),
+      (
+        icon: Icons.add_to_home_screen_rounded,
+        title: 'Add it to your home screen',
+        description: 'In Chrome, tap the ⋮ menu, then Add to Home screen. JobKonek opens like an app next time.',
+      ),
+      (
+        icon: Icons.login_rounded,
+        title: 'Sign in anytime',
+        description:
+            'Your account works the same on your phone and on a computer.',
       ),
     ];
     return ScrollReveal(
@@ -2698,7 +2741,7 @@ class _LandingPageState extends State<LandingPage> {
               delay: const Duration(milliseconds: 80),
               beginOffset: const Offset(-0.045, 0.04),
               child: const Text(
-                'How to install',
+                'How to use it on your phone',
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: 19,
@@ -2708,10 +2751,10 @@ class _LandingPageState extends State<LandingPage> {
             ),
             const SizedBox(height: 5),
             const Text(
-              'No QR scanner on your camera? Follow these steps on your Android phone.',
+              'Works on Android and iPhone. No download needed.',
               style: TextStyle(
                 color: Color(0xFFC5DFD0),
-                fontSize: 11.5,
+                fontSize: 13,
                 height: 1.45,
               ),
             ),
@@ -2779,8 +2822,8 @@ class _LandingPageState extends State<LandingPage> {
                       '$number',
                       style: const TextStyle(
                         color: Colors.white,
-                        fontSize: 9,
-                        fontWeight: FontWeight.w800,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
@@ -2829,77 +2872,42 @@ class _LandingPageState extends State<LandingPage> {
         horizontal: isMobile ? PesoTokens.spacingMD : PesoTokens.spacing2XL,
       ),
       color: context.pesoPageSurface,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            isDedicated ? 'Live Job Board' : 'Featured PESO Listings',
-            style: PesoTokens.headlineLarge.copyWith(
-              color: context.pesoTextPrimary,
-              fontSize: isMobile ? 32 : 48,
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: PesoTokens.maxContentWidth),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              isDedicated ? 'Live Job Board' : 'Featured PESO Listings',
+              style: PesoTokens.headlineMedium.copyWith(
+                color: context.pesoTextPrimary,
+                fontSize: isMobile ? 24 : 30,
+              ),
             ),
-          ),
-          const SizedBox(height: PesoTokens.spacingSM),
-          Text(
-            'These jobs were bulk-uploaded by the PESO Admin. Login to check your skill qualification and apply.',
-            style: PesoTokens.bodyMedium.copyWith(color: context.pesoTextMuted),
-          ),
-          const SizedBox(height: PesoTokens.spacingLG),
-          Container(
-            padding: isMobile
-                ? const EdgeInsets.all(PesoTokens.spacingSM)
-                : EdgeInsets.zero,
-            decoration: BoxDecoration(
-              color: context.pesoSurface,
-              borderRadius: BorderRadius.circular(PesoTokens.radiusCard),
-              border: Border.all(color: context.pesoBorder),
-              boxShadow: PesoTokens.shadowSM,
+            const SizedBox(height: PesoTokens.spacingSM),
+            Text(
+              'Published PESO Montalban vacancies. Log in to see how well your profile matches and to apply.',
+              style: PesoTokens.bodyMedium.copyWith(
+                color: context.pesoTextMuted,
+              ),
             ),
-            child: isMobile
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      TextField(
-                        controller: _jobSearchController,
-                        onSubmitted: (_) => _openJobSearch(),
-                        decoration: InputDecoration(
-                          hintText: 'Search roles in Montalban...',
-                          border: InputBorder.none,
-                          prefixIcon: Icon(
-                            Icons.search_rounded,
-                            color: context.pesoTextMuted,
-                          ),
-                          contentPadding: const EdgeInsets.symmetric(
-                            vertical: PesoTokens.spacingMD,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: PesoTokens.spacingSM),
-                      FilledButton(
-                        onPressed: _openJobSearch,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: PesoTokens.brandGreen,
-                          foregroundColor: PesoTokens.textOnGreen,
-                          padding: const EdgeInsets.symmetric(
-                            vertical: PesoTokens.spacingMD,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(
-                              PesoTokens.radiusButton,
-                            ),
-                          ),
-                        ),
-                        child: Text(
-                          'Search jobs',
-                          style: PesoTokens.buttonMedium,
-                        ),
-                      ),
-                    ],
-                  )
-                : Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
+            const SizedBox(height: PesoTokens.spacingLG),
+            Container(
+              padding: isMobile
+                  ? const EdgeInsets.all(PesoTokens.spacingSM)
+                  : EdgeInsets.zero,
+              decoration: BoxDecoration(
+                color: context.pesoSurface,
+                borderRadius: BorderRadius.circular(PesoTokens.radiusCard),
+                border: Border.all(color: context.pesoBorder),
+                boxShadow: PesoTokens.shadowSM,
+              ),
+              child: isMobile
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        TextField(
                           controller: _jobSearchController,
                           onSubmitted: (_) => _openJobSearch(),
                           decoration: InputDecoration(
@@ -2910,20 +2918,18 @@ class _LandingPageState extends State<LandingPage> {
                               color: context.pesoTextMuted,
                             ),
                             contentPadding: const EdgeInsets.symmetric(
-                              vertical: PesoTokens.spacingLG,
+                              vertical: PesoTokens.spacingMD,
                             ),
                           ),
                         ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.all(PesoTokens.spacingSM),
-                        child: FilledButton(
+                        const SizedBox(height: PesoTokens.spacingSM),
+                        FilledButton(
                           onPressed: _openJobSearch,
                           style: FilledButton.styleFrom(
                             backgroundColor: PesoTokens.brandGreen,
                             foregroundColor: PesoTokens.textOnGreen,
                             padding: const EdgeInsets.symmetric(
-                              horizontal: PesoTokens.spacingLG,
+                              vertical: PesoTokens.spacingMD,
                             ),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(
@@ -2936,11 +2942,54 @@ class _LandingPageState extends State<LandingPage> {
                             style: PesoTokens.buttonMedium,
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-          ),
-        ],
+                      ],
+                    )
+                  : Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _jobSearchController,
+                            onSubmitted: (_) => _openJobSearch(),
+                            decoration: InputDecoration(
+                              hintText: 'Search roles in Montalban...',
+                              border: InputBorder.none,
+                              prefixIcon: Icon(
+                                Icons.search_rounded,
+                                color: context.pesoTextMuted,
+                              ),
+                              contentPadding: const EdgeInsets.symmetric(
+                                vertical: PesoTokens.spacingLG,
+                              ),
+                            ),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.all(PesoTokens.spacingSM),
+                          child: FilledButton(
+                            onPressed: _openJobSearch,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: PesoTokens.brandGreen,
+                              foregroundColor: PesoTokens.textOnGreen,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: PesoTokens.spacingLG,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(
+                                  PesoTokens.radiusButton,
+                                ),
+                              ),
+                            ),
+                            child: Text(
+                              'Search jobs',
+                              style: PesoTokens.buttonMedium,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -2953,7 +3002,9 @@ class _LandingPageState extends State<LandingPage> {
         final horizontalPadding = isMobile
             ? PesoTokens.spacingMD
             : PesoTokens.spacing2XL;
-        final contentWidth = constraints.maxWidth - (horizontalPadding * 2);
+        final contentWidth = (constraints.maxWidth - (horizontalPadding * 2))
+            .clamp(0.0, PesoTokens.maxContentWidth)
+            .toDouble();
         // Desktop shows a true three-card row, tablets two, phones one. The
         // cards share the available width instead of using a fixed 330px box.
         final grid = pesoListingGrid(
@@ -2970,49 +3021,81 @@ class _LandingPageState extends State<LandingPage> {
             right: horizontalPadding,
           ),
           width: double.infinity,
-          child: Wrap(
-            spacing: PesoTokens.spacingLG,
-            runSpacing: PesoTokens.spacingLG,
-            children: [
-              if (_publicJobsLoading)
-                const CircularProgressIndicator()
-              else if (_publicJobsError != null)
-                TextButton.icon(
-                  onPressed: _loadPublicJobs,
-                  icon: const Icon(Icons.refresh_rounded),
-                  label: Text(_publicJobsError!),
-                )
-              else if (_featuredJobs.isEmpty)
-                Text(
-                  'No confirmed active PESO vacancies are currently published.',
-                  style: TextStyle(color: context.pesoTextSecondary),
-                )
-              else
-                ..._featuredJobs.take(6).toList().asMap().entries.map((entry) {
-                  final index = entry.key;
-                  final job = entry.value;
-                  return ScrollReveal(
-                    key: ValueKey<String>('featured-job-${job.id}'),
-                    scrollController: _scrollController,
-                    delay: Duration(milliseconds: (index % grid.columns) * 90),
-                    beginOffset: Offset(index.isEven ? -0.035 : 0.035, 0),
-                    zoom: true,
-                    child: SizedBox(
+          alignment: Alignment.topCenter,
+          child: SizedBox(
+            width: contentWidth,
+            child: Wrap(
+              spacing: PesoTokens.spacingLG,
+              runSpacing: PesoTokens.spacingLG,
+              children: [
+                if (_publicJobsLoading)
+                  for (var i = 0; i < grid.columns; i++)
+                    SizedBox(
                       width: cardWidth,
-                      child: _LandingJobCard(
-                        job: job,
-                        onApply: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) =>
-                                const AuthPage(initialIsLogin: true),
+                      child: const PesoCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            PesoSkeleton(width: 120, height: 12),
+                            SizedBox(height: 14),
+                            PesoSkeleton(height: 18),
+                            SizedBox(height: 8),
+                            PesoSkeleton(width: 180, height: 12),
+                            SizedBox(height: 20),
+                            PesoSkeleton(height: 56),
+                          ],
+                        ),
+                      ),
+                    )
+                else if (_publicJobsError != null)
+                  SizedBox(
+                    width: contentWidth,
+                    child: PesoErrorState(
+                      title: 'Vacancies are not available right now',
+                      message: _publicJobsError!,
+                      onRetry: _loadPublicJobs,
+                    ),
+                  )
+                else if (_featuredJobs.isEmpty)
+                  SizedBox(
+                    width: contentWidth,
+                    child: const PesoEmptyState(
+                      icon: Icons.work_outline_rounded,
+                      title: 'No published vacancies yet',
+                      message: 'No confirmed active PESO vacancies are currently published. Please check again soon.',
+                    ),
+                  )
+                else
+                  ..._featuredJobs.take(6).toList().asMap().entries.map((
+                    entry,
+                  ) {
+                    final index = entry.key;
+                    final job = entry.value;
+                    return ScrollReveal(
+                      key: ValueKey<String>('featured-job-${job.id}'),
+                      scrollController: _scrollController,
+                      delay: Duration(
+                        milliseconds: (index % grid.columns) * 90,
+                      ),
+                      beginOffset: Offset(index.isEven ? -0.035 : 0.035, 0),
+                      zoom: true,
+                      child: SizedBox(
+                        width: cardWidth,
+                        child: _LandingJobCard(
+                          job: job,
+                          onApply: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  const AuthPage(initialIsLogin: true),
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  );
-                }),
-            ],
+                    );
+                  }),
+              ],
+            ),
           ),
         );
       },
@@ -3041,7 +3124,7 @@ class _LandingPageState extends State<LandingPage> {
         ),
         const SizedBox(height: 8),
         Text(
-          'PESO Montalban Mega Job Fair photo from the supplied project reference.',
+          'PESO Montalban Mega Job Fair',
           style: PesoTokens.bodySmall.copyWith(color: context.pesoTextMuted),
         ),
       ],
@@ -3127,8 +3210,8 @@ class _LandingPageState extends State<LandingPage> {
       (
         badge: '01 • SMART MATCH',
         title: 'AI Skill Matching Engine',
-        description: 'Our intelligent AI engine automatically parses your profile and maps your technical skills directly against local job openings.',
-        footer: 'Instant skill-to-job scoring',
+        description: 'JobKonek reads your resume and NSRP Form 1, then compares your skills, education and experience with each PESO vacancy and explains the match.',
+        footer: 'Explainable match score',
         icon: Icons.settings_rounded,
         footerIcon: Icons.bolt_rounded,
         accentColor: context.pesoAccent,
@@ -3136,17 +3219,17 @@ class _LandingPageState extends State<LandingPage> {
       (
         badge: '02 • UPSKILLING',
         title: 'Actionable Upskilling',
-        description: 'Missing key requirements isn\'t a dead end. Receive instant alternative job matches and local TESDA center course recommendations.',
-        footer: 'TESDA & alternative pathways',
+        description: 'Missing a requirement isn\'t a dead end. See which qualifications are missing, alternative roles that fit, and training suggestions such as TESDA courses.',
+        footer: 'Skill-gap guidance',
         icon: Icons.school_rounded,
         footerIcon: Icons.lightbulb_outline_rounded,
         accentColor: PesoTokens.warningAmber,
       ),
       (
-        badge: '03 • COMPLIANT',
-        title: 'DOLE SPRS Compliant',
-        description: 'Your qualification data is automatically batched, formatted, and emailed to PESO Admins for seamless regional reporting.',
-        footer: 'Automated PESO reporting',
+        badge: '03 • PESO-READY',
+        title: 'Ready for PESO Review',
+        description: 'Your resume, NSRP Form 1 and applications stay in one secure record. The IT Admin sends PESO Montalban an Excel report of applications for review.',
+        footer: 'Organized PESO records',
         icon: Icons.fact_check_outlined,
         footerIcon: Icons.check_circle_outline_rounded,
         accentColor: Color(0xFF0F8278),
@@ -3190,7 +3273,7 @@ class _LandingPageState extends State<LandingPage> {
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
             child: Text(
-              'Built specifically for Rodriguez, Rizal jobseekers and PESO Montalban coordinators.',
+              'Built specifically for jobseekers of Rodriguez (Montalban), Rizal.',
               textAlign: TextAlign.center,
               style: PesoTokens.bodyMedium.copyWith(
                 color: context.pesoTextSecondary,
@@ -3264,67 +3347,94 @@ class _LandingPageState extends State<LandingPage> {
             ),
           ),
           const SizedBox(height: PesoTokens.spacing2XL),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              const gap = PesoTokens.spacingLG;
-              final columns = constraints.maxWidth >= 1120
-                  ? 4
-                  : constraints.maxWidth >= 640
-                  ? 2
-                  : 1;
-              final availableCardWidth =
-                  (constraints.maxWidth - gap * (columns - 1)) / columns;
-              final cardWidth = availableCardWidth > 420
-                  ? 420.0
-                  : availableCardWidth;
+          ConstrainedBox(
+            // Same content width as the rest of the page.
+            constraints: const BoxConstraints(
+              maxWidth: PesoTokens.maxContentWidth,
+            ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                const gap = PesoTokens.spacingLG;
+                final columns = constraints.maxWidth >= 1120
+                    ? 4
+                    : constraints.maxWidth >= 640
+                    ? 2
+                    : 1;
+                final availableCardWidth =
+                    (constraints.maxWidth - gap * (columns - 1)) / columns;
+                final cardWidth = availableCardWidth > 420
+                    ? 420.0
+                    : availableCardWidth;
 
-              return Wrap(
-                spacing: gap,
-                runSpacing: gap,
-                alignment: WrapAlignment.center,
-                children: [
-                  for (var index = 0; index < 4; index++)
-                    SizedBox(
-                      key: ValueKey<String>('developer-card-$index'),
-                      width: cardWidth,
-                      child: ScrollReveal(
-                        key: ValueKey<String>('developer-reveal-$index'),
-                        scrollController: _scrollController,
-                        delay: Duration(milliseconds: (index % 2) * 90),
-                        beginOffset: Offset(index.isEven ? -0.035 : 0.035, 0),
-                        zoom: true,
-                        child: _buildDeveloperCard(
-                          width: cardWidth,
-                          name: const [
-                            'Josh Lander Ferrera',
-                            'Lovely Anne C. Ilaya',
-                            'Edward Marcelino',
-                            'John Paul Cesneros',
-                          ][index],
-                          role: const [
-                            'Lead Full Stack Engineer & Architect',
-                            'Full Stack & Lead UI/UX Designer',
-                            'Full Stack Engineer (Core Functionalities)',
-                            'Frontend Engineer & Documentation Lead',
-                          ][index],
-                          description: const [
-                            'The driving force behind the platform architecture, bridging backend logic, AI LLM integrations, and the Flutter web application.',
-                            'Creates intuitive design systems and accessible web interfaces while contributing to full-stack frontend development.',
-                            'Bridges frontend interfaces and backend databases, maintaining API routing and system stability.',
-                            'Drives frontend UI implementation and technical documentation for municipal system compliance.',
-                          ][index],
-                          imageAsset: const [
-                            'lib/assets/josh.png',
-                            'lib/assets/ilaya.jpg',
-                            'lib/assets/edward.png',
-                            'lib/assets/cesneros.png',
-                          ][index],
+                const names = [
+                  'Josh Lander Ferrera',
+                  'Lovely Anne C. Ilaya',
+                  'Edward Marcelino',
+                  'John Paul Cesneros',
+                ];
+                const roles = [
+                  'Lead Full Stack Engineer & Architect',
+                  'Full Stack & Lead UI/UX Designer',
+                  'Full Stack Engineer (Core Functionalities)',
+                  'Frontend Engineer & Documentation Lead',
+                ];
+                const descriptions = [
+                  'The driving force behind the platform architecture, bridging backend logic, AI LLM integrations, and the Flutter web application.',
+                  'Creates intuitive design systems and accessible web interfaces while contributing to full-stack frontend development.',
+                  'Bridges frontend interfaces and backend databases, maintaining API routing and system stability.',
+                  'Drives frontend UI implementation and technical documentation for municipal system compliance.',
+                ];
+                const images = [
+                  'lib/assets/josh.png',
+                  'lib/assets/ilaya.jpg',
+                  'lib/assets/edward.png',
+                  'lib/assets/cesneros.png',
+                ];
+
+                // Every card gets the height of the tallest content, so the
+                // boxes line up with no empty space at the bottom.
+                final textScaler = MediaQuery.textScalerOf(context);
+                var cardHeight = 0.0;
+                for (var index = 0; index < names.length; index++) {
+                  final needed = _DeveloperProfileCardState.contentHeight(
+                    width: cardWidth,
+                    name: names[index],
+                    role: roles[index],
+                    description: descriptions[index],
+                    textScaler: textScaler,
+                  );
+                  if (needed > cardHeight) cardHeight = needed;
+                }
+
+                return Wrap(
+                  spacing: gap,
+                  runSpacing: gap,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    for (var index = 0; index < names.length; index++)
+                      SizedBox(
+                        key: ValueKey<String>('developer-card-$index'),
+                        width: cardWidth,
+                        height: cardHeight,
+                        child: ScrollReveal(
+                          key: ValueKey<String>('developer-reveal-$index'),
+                          scrollController: _scrollController,
+                          delay: Duration(milliseconds: (index % 2) * 90),
+                          beginOffset: Offset(index.isEven ? -0.035 : 0.035, 0),
+                          zoom: true,
+                          child: _buildDeveloperCard(
+                            width: cardWidth,
+                            name: names[index],
+                            role: roles[index],
+                            description: descriptions[index],
+                            imageAsset: images[index],
+                          ),
                         ),
                       ),
-                    ),
-                ],
-              );
-            },
+                  ],
+                );
+              },
+            ),
           ),
         ],
       ),
@@ -3625,6 +3735,67 @@ class _DeveloperProfileCardState extends State<_DeveloperProfileCard>
   static const _darkHeadingText = Color(0xFFF4FFF7);
   static const _darkRoleText = Color(0xFF9BFFBD);
 
+  // Layout values shared by the card and [contentHeight], so every card can
+  // be given the height of the tallest one without guessing.
+  static const double _verticalPadding = 24;
+  static const double _avatarRing = 5 + 3; // inner padding + ring width
+  static const double _avatarNameGap = 16;
+  static const double _nameRoleGap = 4;
+  static const double _roleDescriptionGap = 12;
+  static const int _roleMaxLines = 3;
+  static const int _descriptionMaxLines = 6;
+
+  static double _horizontalPadding(double width) => width < 260 ? 16 : 20;
+  static double _avatarRadius(double width) => width < 260 ? 36 : 44;
+
+  static TextStyle _nameStyle(double width) => PesoTokens.headlineSmall
+      .copyWith(fontSize: width < 260 ? 16 : (width < 300 ? 17 : 20));
+
+  static TextStyle _roleStyle(double width) => PesoTokens.labelLarge.copyWith(
+    fontWeight: FontWeight.w700,
+    fontSize: width < 260 ? 12 : (width < 300 ? 13 : null),
+  );
+
+  static TextStyle _descriptionStyle(double width) =>
+      PesoTokens.bodyMedium.copyWith(
+        fontSize: width < 260 ? 12 : (width < 300 ? 13 : null),
+        height: width < 260 ? 1.25 : (width < 300 ? 1.3 : 1.6),
+      );
+
+  /// Height a card of [width] needs to show its text without clipping.
+  static double contentHeight({
+    required double width,
+    required String name,
+    required String role,
+    required String description,
+    required TextScaler textScaler,
+  }) {
+    final textWidth = width - 2 * _horizontalPadding(width) - 4;
+    double measure(String text, TextStyle style, [int? maxLines]) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textAlign: TextAlign.center,
+        textDirection: TextDirection.ltr,
+        textScaler: textScaler,
+        maxLines: maxLines,
+      )..layout(maxWidth: textWidth);
+      final height = painter.height;
+      painter.dispose();
+      return height;
+    }
+
+    return 2 * _verticalPadding +
+        2 * (_avatarRadius(width) + _avatarRing) +
+        _avatarNameGap +
+        measure(name, _nameStyle(width)) +
+        _nameRoleGap +
+        measure(role, _roleStyle(width), _roleMaxLines) +
+        _roleDescriptionGap +
+        measure(description, _descriptionStyle(width), _descriptionMaxLines) +
+        // Frame and card borders.
+        8;
+  }
+
   late final AnimationController _glowController;
   bool _hovering = false;
 
@@ -3675,8 +3846,6 @@ class _DeveloperProfileCardState extends State<_DeveloperProfileCard>
           return Container(
             key: ValueKey<String>('developer-card-frame-${widget.name}'),
             width: widget.width,
-            height: 400,
-            padding: isDark ? const EdgeInsets.all(2) : EdgeInsets.zero,
             decoration: BoxDecoration(
               borderRadius: borderRadius,
               border: isDark ? Border.all(color: glowColor, width: 2) : null,
@@ -3698,7 +3867,6 @@ class _DeveloperProfileCardState extends State<_DeveloperProfileCard>
                   : const Duration(milliseconds: 240),
               curve: Curves.easeOutCubic,
               width: widget.width,
-              height: 400,
               transform: Matrix4.translationValues(
                 0,
                 _hovering && !reducedMotion ? -4 : 0,
@@ -3707,10 +3875,11 @@ class _DeveloperProfileCardState extends State<_DeveloperProfileCard>
               decoration: BoxDecoration(
                 color: context.pesoSurface,
                 borderRadius: borderRadius,
+                // In dark mode the glowing frame is the only visible border.
                 border: Border.all(
                   color: _hovering
                       ? (isDark ? _darkGlowGreen : PesoTokens.brandGreen)
-                      : context.pesoBorder,
+                      : (isDark ? Colors.transparent : context.pesoBorder),
                   width: _hovering ? 1.5 : 1,
                 ),
                 boxShadow: _hovering
@@ -3727,10 +3896,9 @@ class _DeveloperProfileCardState extends State<_DeveloperProfileCard>
                     : PesoTokens.shadowMD,
               ),
               child: Padding(
-                padding: EdgeInsets.all(
-                  widget.width < 320
-                      ? PesoTokens.spacingXS
-                      : PesoTokens.spacingLG,
+                padding: EdgeInsets.symmetric(
+                  horizontal: _horizontalPadding(widget.width),
+                  vertical: _verticalPadding,
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -3758,11 +3926,7 @@ class _DeveloperProfileCardState extends State<_DeveloperProfileCard>
                         ],
                       ),
                       child: CircleAvatar(
-                        radius: widget.width < 260
-                            ? 28
-                            : widget.width < 360
-                            ? 26
-                            : 46,
+                        radius: _avatarRadius(widget.width),
                         backgroundColor: context.pesoRaisedSurface,
                         backgroundImage: widget.imageAsset != null
                             ? AssetImage(widget.imageAsset!)
@@ -3781,65 +3945,36 @@ class _DeveloperProfileCardState extends State<_DeveloperProfileCard>
                             : null,
                       ),
                     ),
-                    SizedBox(
-                      height: widget.width < 360
-                          ? PesoTokens.spacingXS
-                          : PesoTokens.spacingMD,
-                    ),
+                    const SizedBox(height: _avatarNameGap),
                     Text(
                       widget.name,
                       textAlign: TextAlign.center,
-                      style: PesoTokens.headlineSmall.copyWith(
+                      style: _nameStyle(widget.width).copyWith(
                         color: isDark
                             ? _darkHeadingText
                             : context.pesoTextPrimary,
-                        fontSize: widget.width < 260
-                            ? 16
-                            : widget.width < 300
-                            ? 17
-                            : 20,
                       ),
                     ),
-                    const SizedBox(height: PesoTokens.space1),
+                    const SizedBox(height: _nameRoleGap),
                     Text(
                       widget.role,
                       textAlign: TextAlign.center,
-                      style: PesoTokens.labelLarge.copyWith(
+                      style: _roleStyle(widget.width).copyWith(
                         color: isDark ? _darkRoleText : PesoTokens.brandGreen,
-                        fontWeight: FontWeight.w700,
-                        fontSize: widget.width < 260
-                            ? 12
-                            : widget.width < 300
-                            ? 13
-                            : null,
                       ),
-                      maxLines: 3,
+                      maxLines: _roleMaxLines,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    SizedBox(
-                      height: widget.width < 360
-                          ? PesoTokens.spacingXS
-                          : PesoTokens.spacingMD,
-                    ),
+                    const SizedBox(height: _roleDescriptionGap),
                     Text(
                       widget.description,
                       textAlign: TextAlign.center,
-                      style: PesoTokens.bodyMedium.copyWith(
+                      style: _descriptionStyle(widget.width).copyWith(
                         color: isDark
                             ? _darkReadableText
                             : context.pesoTextSecondary,
-                        fontSize: widget.width < 260
-                            ? 12
-                            : widget.width < 300
-                            ? 13
-                            : null,
-                        height: widget.width < 260
-                            ? 1.25
-                            : widget.width < 300
-                            ? 1.3
-                            : 1.6,
                       ),
-                      maxLines: 6,
+                      maxLines: _descriptionMaxLines,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ],
@@ -3868,6 +4003,7 @@ class _LandingJob {
     required this.description,
     required this.requirements,
     required this.vacancies,
+    required this.isHistorical,
   });
 
   factory _LandingJob.fromApi(Map<String, dynamic> job) {
@@ -3913,13 +4049,14 @@ class _LandingJob {
       type: job['employmentType']?.toString() ?? 'Not specified',
       tags: [label],
       categoryLabel: label,
-      logoUrl: job['logoUrl']?.toString() ?? '',
+      logoUrl: pesoJobLogoUrl(job),
       imageUrl: job['imageUrl']?.toString() ?? '',
       description: job['description']?.toString() ?? '',
       requirements: requirements,
       vacancies: int.tryParse(
         (job['vacancies'] ?? job['vacancyCount'] ?? '').toString(),
       ),
+      isHistorical: job['isHistoricalListing'] == true,
     );
   }
 
@@ -3936,6 +4073,7 @@ class _LandingJob {
   final String description;
   final List<String> requirements;
   final int? vacancies;
+  final bool isHistorical;
 }
 
 class _LandingJobCard extends StatelessWidget {
@@ -3946,6 +4084,7 @@ class _LandingJobCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     final logoAsset = PesoEmployerBranding.logoAssetForCompany(job.company);
     final logoWidth = logoAsset == PesoEmployerBranding.puregoldLogoAsset
         ? 82.0
@@ -4047,6 +4186,28 @@ class _LandingJobCard extends StatelessWidget {
                         ),
                       ),
                     ),
+                    if (job.isHistorical) ...[
+                      const SizedBox(width: PesoTokens.spacingSM),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: PesoTokens.spacingSM,
+                          vertical: PesoTokens.space1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.tertiaryContainer,
+                          borderRadius: BorderRadius.circular(
+                            PesoTokens.radiusFull,
+                          ),
+                        ),
+                        child: Text(
+                          'HISTORICAL',
+                          style: PesoTokens.labelSmall.copyWith(
+                            color: colors.onTertiaryContainer,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
                 const SizedBox(height: PesoTokens.spacingLG),
@@ -4059,6 +4220,16 @@ class _LandingJobCard extends StatelessWidget {
                     fontSize: 21,
                   ),
                 ),
+                if (job.isHistorical) ...[
+                  const SizedBox(height: PesoTokens.spacingSM),
+                  Text(
+                    'Previously listed; current availability is not confirmed.',
+                    style: PesoTokens.bodySmall.copyWith(
+                      color: colors.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: PesoTokens.spacingSM),
                 Row(
                   children: [
@@ -4186,9 +4357,18 @@ class _LandingJobCard extends StatelessWidget {
               child: Align(
                 alignment: Alignment.centerRight,
                 child: TextButton.icon(
-                  onPressed: onApply,
-                  icon: const Icon(Icons.arrow_forward_rounded, size: 18),
-                  label: const Text('View and apply'),
+                  onPressed: job.isHistorical ? null : onApply,
+                  icon: Icon(
+                    job.isHistorical
+                        ? Icons.info_outline_rounded
+                        : Icons.arrow_forward_rounded,
+                    size: 18,
+                  ),
+                  label: Text(
+                    job.isHistorical
+                        ? 'Historical listing — verify with PESO'
+                        : 'View and apply',
+                  ),
                   style: TextButton.styleFrom(
                     foregroundColor: PesoTokens.brandGreen,
                   ),
@@ -4564,63 +4744,41 @@ class _RotatingBackgroundLogoState extends State<_RotatingBackgroundLogo>
   }
 }
 
+/// Paints a real, scannable QR code (ISO/IEC 18004) for [data].
+///
+/// Encoding comes from the pure-Dart `qr` package. An earlier version drew a
+/// decorative pattern that phone cameras could not read.
 class _PesoQrPainter extends CustomPainter {
-  _PesoQrPainter(this.data);
+  _PesoQrPainter(this.data)
+    : _image = QrImage(
+        QrCode.fromData(data: data, errorCorrectLevel: QrErrorCorrectLevel.M),
+      );
 
   final String data;
+  final QrImage _image;
+
+  /// Light modules on each side. Together with the white card padding this
+  /// gives scanners the quiet zone the standard asks for.
+  static const _quietModules = 2;
 
   @override
   void paint(Canvas canvas, Size size) {
-    const cells = 29;
-    final cell = size.shortestSide / cells;
+    final count = _image.moduleCount;
+    final cell = size.shortestSide / (count + _quietModules * 2);
+    final origin = cell * _quietModules;
     final darkPaint = Paint()..color = const Color(0xFF0F291E);
-    final lightPaint = Paint()..color = Colors.white;
-    canvas.drawRect(Offset.zero & size, lightPaint);
-
-    var hash = 17;
-    for (final codeUnit in data.codeUnits) {
-      hash = (hash * 31 + codeUnit) & 0x7fffffff;
-    }
-
-    bool inFinder(int row, int col, int startRow, int startCol) {
-      return row >= startRow &&
-          row < startRow + 8 &&
-          col >= startCol &&
-          col < startCol + 8;
-    }
-
-    bool finderModule(int row, int col, int startRow, int startCol) {
-      final localRow = row - startRow;
-      final localCol = col - startCol;
-      if (localRow < 0 || localRow > 6 || localCol < 0 || localCol > 6) {
-        return false;
-      }
-      final edge = localRow == 0 || localRow == 6;
-      final side = localCol == 0 || localCol == 6;
-      final center =
-          localRow >= 2 && localRow <= 4 && localCol >= 2 && localCol <= 4;
-      return edge || side || center;
-    }
-
-    for (var row = 0; row < cells; row++) {
-      for (var col = 0; col < cells; col++) {
-        final topLeft = inFinder(row, col, 0, 0);
-        final topRight = inFinder(row, col, 0, cells - 8);
-        final bottomLeft = inFinder(row, col, cells - 8, 0);
-        bool dark;
-        if (topLeft) {
-          dark = finderModule(row, col, 0, 0);
-        } else if (topRight) {
-          dark = finderModule(row, col, 0, cells - 8);
-        } else if (bottomLeft) {
-          dark = finderModule(row, col, cells - 8, 0);
-        } else {
-          final signal = (row * 31 + col * 17 + hash + row * col) & 0x7fffffff;
-          dark = signal % 7 < 3;
-        }
-        if (!dark) continue;
+    canvas.drawRect(Offset.zero & size, Paint()..color = Colors.white);
+    for (var row = 0; row < count; row++) {
+      for (var col = 0; col < count; col++) {
+        if (!_image.isDark(row, col)) continue;
+        // +0.3 overlap hides hairline seams between neighbouring modules.
         canvas.drawRect(
-          Rect.fromLTWH(col * cell, row * cell, cell + 0.2, cell + 0.2),
+          Rect.fromLTWH(
+            origin + col * cell,
+            origin + row * cell,
+            cell + 0.3,
+            cell + 0.3,
+          ),
           darkPaint,
         );
       }

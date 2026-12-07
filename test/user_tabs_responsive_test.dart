@@ -11,7 +11,7 @@ import 'package:peso_prototype/peso_ui/User/user_vacancies_tab.dart';
 import 'package:peso_prototype/peso_ui/Reusable_Designs/peso_theme.dart';
 
 void main() {
-  testWidgets('mobile Job Feed shows three match cards across', (
+  testWidgets('mobile Job Feed shows one three-card match row with arrows', (
     WidgetTester tester,
   ) async {
     tester.view.physicalSize = const Size(360, 800);
@@ -19,7 +19,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final jobs = <Map<String, dynamic>>[
-      for (var index = 1; index <= 3; index++)
+      for (var index = 1; index <= 4; index++)
         {
           'id': 'match-$index',
           'title': 'Match job $index',
@@ -57,7 +57,7 @@ void main() {
         ),
       ),
     );
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('job-feed-profile-avatar')), findsOneWidget);
     expect(
@@ -73,41 +73,38 @@ void main() {
     expect(positions[1].dy, positions[2].dy);
     expect(positions[1].dx, greaterThan(positions[0].dx));
     expect(positions[2].dx, greaterThan(positions[1].dx));
+    final firstCardSize = tester.getSize(cards.first);
+    expect(firstCardSize.width, greaterThan(80));
+    expect(firstCardSize.width, lessThan(150));
     expect(
-      positions[2].dx + tester.getSize(cards[2]).width,
+      positions[0].dx + firstCardSize.width,
       lessThanOrEqualTo(tester.view.physicalSize.width),
     );
-    expect(find.text('+84%'), findsOneWidget);
+    final nextArrow = find.byTooltip('Next featured opportunities');
+    expect(nextArrow, findsOneWidget);
+    await tester.tap(nextArrow);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('job-feed-match-card-match-4')),
+      findsOneWidget,
+    );
+    final previousArrow = find.byTooltip('Previous featured opportunities');
+    expect(previousArrow, findsOneWidget);
+    await tester.tap(previousArrow);
+    await tester.pumpAndSettle();
+    expect(find.text('84% match'), findsWidgets);
     expect(find.text('Job Vacancies'), findsOneWidget);
-    final firstVacancy = find.byKey(
-      const ValueKey('job-feed-vacancy-card-match-1'),
-    );
-    final secondVacancy = find.byKey(
-      const ValueKey('job-feed-vacancy-card-match-2'),
-    );
-    final thirdVacancy = find.byKey(
-      const ValueKey('job-feed-vacancy-card-match-3'),
-    );
-    expect(
-      tester.getTopLeft(firstVacancy).dy,
-      tester.getTopLeft(secondVacancy).dy,
-    );
-    expect(
-      tester.getTopLeft(secondVacancy).dx,
-      greaterThan(tester.getTopLeft(firstVacancy).dx),
-    );
-    expect(
-      tester.getTopLeft(thirdVacancy).dy,
-      greaterThan(tester.getTopLeft(firstVacancy).dy),
-    );
-    expect(
-      tester.getTopLeft(thirdVacancy).dx,
-      closeTo(tester.getTopLeft(firstVacancy).dx, 1),
-    );
-    expect(
-      tester.getTopLeft(thirdVacancy).dx + tester.getSize(thirdVacancy).width,
-      lessThanOrEqualTo(tester.view.physicalSize.width),
-    );
+    final vacancies = [
+      for (var index = 1; index <= 3; index++)
+        find.byKey(ValueKey('job-feed-vacancy-card-match-$index')),
+    ];
+    final vacancyPositions = vacancies.map(tester.getTopLeft).toList();
+    expect(vacancyPositions[0].dy, vacancyPositions[1].dy);
+    expect(vacancyPositions[1].dy, vacancyPositions[2].dy);
+    expect(vacancyPositions[1].dx, greaterThan(vacancyPositions[0].dx));
+    expect(vacancyPositions[2].dx, greaterThan(vacancyPositions[1].dx));
+    expect(tester.getSize(vacancies.first).width, lessThan(120));
+    expect(tester.takeException(), isNull);
 
     await tester.ensureVisible(cards.first);
     await tester.tap(cards.first);
@@ -120,6 +117,48 @@ void main() {
     );
     expect(find.text('Role Description'), findsOneWidget);
     expect(find.text('AI Extracted Requirements'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('mobile Vacancies tab shows boxed cards in three columns', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final jobs = List<Map<String, dynamic>>.generate(
+      6,
+      (index) => {
+        'id': 'vacancy-mobile-${index + 1}',
+        'title': 'Role ${index + 1}',
+        'company': 'Employer ${index + 1}',
+        'location': 'Rodriguez, Rizal',
+        'category': PesoJobCategories.walkInApplication,
+        'status': 'active',
+      },
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: UserVacanciesTab(jobs: jobs, onOpenJob: (_) {}),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final cards = find.byType(UserVacancyCard);
+    expect(cards, findsNWidgets(6));
+    final positions = [
+      for (var index = 0; index < 3; index++)
+        tester.getTopLeft(cards.at(index)),
+    ];
+    expect(positions[0].dy, positions[1].dy);
+    expect(positions[1].dy, positions[2].dy);
+    expect(positions[1].dx, greaterThan(positions[0].dx));
+    expect(positions[2].dx, greaterThan(positions[1].dx));
+    expect(tester.getSize(cards.first).width, greaterThan(80));
     expect(tester.takeException(), isNull);
   });
 
@@ -303,12 +342,14 @@ void main() {
 
     final driverCard = find.byKey(const ValueKey('user-vacancy-driver-job'));
     final welderCard = find.byKey(const ValueKey('user-vacancy-welder-job'));
-    expect(tester.getTopLeft(driverCard).dy, tester.getTopLeft(welderCard).dy);
+    // Mobile vacancies keep three boxed cards on each row.
+    expect(tester.getTopLeft(welderCard).dy, tester.getTopLeft(driverCard).dy);
     expect(
       tester.getTopLeft(welderCard).dx,
       greaterThan(tester.getTopLeft(driverCard).dx),
     );
-    expect(tester.getSize(driverCard).width, greaterThan(130));
+    expect(tester.getSize(driverCard).width, greaterThan(80));
+    expect(tester.getSize(driverCard).width, lessThan(120));
     expect(tester.getSize(driverCard).width, tester.getSize(welderCard).width);
 
     await tester.enterText(
@@ -468,18 +509,25 @@ void main() {
 
       for (final destination in destinations) {
         final label = destination['label'];
-        await tester.tap(find.byTooltip('Open dashboard navigation'));
-        await tester.pump(const Duration(milliseconds: 350));
-        await tester.pump(const Duration(milliseconds: 350));
-        final menuEntry = find.byWidgetPredicate(
-          (widget) =>
-              widget is PopupMenuItem<int> &&
-              widget.value == destination['value'],
-        );
+        // Tabs are in the bottom bar; My Account is in the account menu.
+        final Finder menuEntry;
+        if (destination['value'] == 4) {
+          await tester.tap(find.byTooltip('Open account menu'));
+          await tester.pump(const Duration(milliseconds: 350));
+          await tester.pump(const Duration(milliseconds: 350));
+          menuEntry = find.byWidgetPredicate(
+            (widget) => widget is PopupMenuItem<int> && widget.value == 4,
+          );
+        } else {
+          menuEntry = find.descendant(
+            of: find.byKey(const Key('jobseeker-mobile-navigation')),
+            matching: find.text(label! as String),
+          );
+        }
         expect(
           menuEntry,
           findsOneWidget,
-          reason: 'menu entry $label should be visible',
+          reason: 'navigation entry $label should be visible',
         );
 
         await tester.tap(menuEntry);
@@ -511,12 +559,10 @@ void main() {
       await tester.pumpWidget(const MaterialApp(home: UserProfile()));
       await tester.pump(const Duration(milliseconds: 600));
 
-      await tester.tap(find.byTooltip('Open dashboard navigation'));
-      await tester.pump(const Duration(milliseconds: 350));
-      await tester.pump(const Duration(milliseconds: 350));
       await tester.tap(
-        find.byWidgetPredicate(
-          (widget) => widget is PopupMenuItem<int> && widget.value == 1,
+        find.descendant(
+          of: find.byKey(const Key('jobseeker-mobile-navigation')),
+          matching: find.text('AI Profile'),
         ),
       );
       await tester.pump(const Duration(milliseconds: 650));
@@ -538,4 +584,50 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('phone account menu holds account actions, not tabs', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PesoTheme.light,
+        darkTheme: PesoTheme.dark,
+        themeMode: ThemeMode.dark,
+        home: const UserProfile(),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.byTooltip('Open dashboard navigation'), findsNothing);
+
+    await tester.tap(find.byTooltip('Open account menu'));
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump(const Duration(milliseconds: 350));
+    final values = tester
+        .widgetList<PopupMenuItem<int>>(find.byType(PopupMenuItem<int>))
+        .map((item) => item.value)
+        .toSet();
+    expect(values, {4, 6});
+    await tester.tap(
+      find.byWidgetPredicate(
+        (widget) => widget is PopupMenuItem<int> && widget.value == 4,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 650));
+    expect(find.byType(UserAccountTab), findsOneWidget);
+
+    // The bottom bar follows the theme instead of a fixed dark colour.
+    final bar = find.ancestor(
+      of: find.byKey(const Key('jobseeker-mobile-navigation')),
+      matching: find.byType(DecoratedBox),
+    );
+    final decoration =
+        tester.widget<DecoratedBox>(bar.first).decoration as BoxDecoration;
+    expect(decoration.color, PesoTheme.darkSurface);
+    expect(tester.takeException(), isNull);
+  });
 }

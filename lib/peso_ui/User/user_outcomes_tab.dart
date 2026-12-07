@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../Reusable_Designs/peso_components.dart';
 import '../Reusable_Designs/peso_theme.dart';
 import 'user_job_feed_tab.dart'; // Imports FadeSlideEntrance
 import 'readiness_report_card.dart';
@@ -23,6 +24,11 @@ class UserOutcomesTab extends StatelessWidget {
   final String? submittingReportId;
   final bool showApplicationTracker;
 
+  /// "Chat PESO" buttons and the direct concern card are hidden by default
+  /// (product decision, 2026-12-06). The code is kept so it can be turned
+  /// back on without rebuilding it.
+  final bool showPesoChat;
+
   const UserOutcomesTab({
     super.key,
     required this.assessmentOutcomes,
@@ -42,6 +48,7 @@ class UserOutcomesTab extends StatelessWidget {
     this.onRecheckReadiness,
     this.onContactPeso,
     this.submittingReportId,
+    this.showPesoChat = false,
   });
 
   Color _surface(BuildContext context, [Color light = Colors.white]) =>
@@ -183,7 +190,7 @@ class UserOutcomesTab extends StatelessWidget {
                     translate('Saved Assessment'),
                     style: TextStyle(
                       color: _accent(context),
-                      fontSize: 8,
+                      fontSize: 11,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
@@ -201,7 +208,7 @@ class UserOutcomesTab extends StatelessWidget {
             ),
             style: TextStyle(
               color: _secondaryText(context),
-              fontSize: compact ? 10 : 11,
+              fontSize: compact ? 12 : 12.5,
             ),
           ),
         ),
@@ -248,11 +255,11 @@ class UserOutcomesTab extends StatelessWidget {
                   padding: const EdgeInsets.only(left: 12),
                   child: Text(
                     translate(
-                      'Monitor your application status: Pending, Processing, or Submitted to PESO.',
+                      'Track each application: Saved, Under review, or Completed. Saved applications are sent to PESO Montalban in the IT Admin\'s application report.',
                     ),
                     style: TextStyle(
                       color: _secondaryText(context),
-                      fontSize: compact ? 11 : 12,
+                      fontSize: compact ? 12.5 : 13,
                     ),
                   ),
                 ),
@@ -263,8 +270,10 @@ class UserOutcomesTab extends StatelessWidget {
           _buildApplicationStatusSummary(context, compact),
           const SizedBox(height: 14),
           _buildApplicationHistory(context, compact),
-          const SizedBox(height: 14),
-          _buildDirectPesoContactCard(context, compact),
+          if (showPesoChat) ...[
+            const SizedBox(height: 14),
+            _buildDirectPesoContactCard(context, compact),
+          ],
         ],
       );
 
@@ -303,7 +312,7 @@ class UserOutcomesTab extends StatelessWidget {
               ),
               style: TextStyle(
                 color: _secondaryText(context),
-                fontSize: compact ? 10 : 11,
+                fontSize: compact ? 12 : 12.5,
               ),
             ),
           ),
@@ -464,7 +473,7 @@ class UserOutcomesTab extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: compact ? 10 : 11,
+                        fontSize: compact ? 12 : 12.5,
                         color: _secondaryText(context),
                       ),
                     ),
@@ -491,7 +500,7 @@ class UserOutcomesTab extends StatelessWidget {
                   'Your saved background was reviewed for this role.',
               style: TextStyle(
                 color: _primaryText(context),
-                fontSize: compact ? 11 : 12,
+                fontSize: compact ? 12.5 : 13,
                 height: 1.4,
               ),
             ),
@@ -501,7 +510,7 @@ class UserOutcomesTab extends StatelessWidget {
             'Score: ${data['score'] ?? 'N/A'}% • Decision-support only',
             style: TextStyle(
               color: _secondaryText(context),
-              fontSize: compact ? 9 : 10,
+              fontSize: compact ? 11.5 : 12,
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -522,7 +531,11 @@ class UserOutcomesTab extends StatelessWidget {
       label,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: TextStyle(color: color, fontSize: 9, fontWeight: FontWeight.w800),
+      style: TextStyle(
+        color: color,
+        fontSize: 11.5,
+        fontWeight: FontWeight.w800,
+      ),
     ),
   );
 
@@ -596,7 +609,7 @@ class UserOutcomesTab extends StatelessWidget {
                       style: TextStyle(
                         color: _statusColor(context, const Color(0xFFB36B12)),
                         fontWeight: FontWeight.w900,
-                        fontSize: 9,
+                        fontSize: 11.5,
                         letterSpacing: 0.6,
                       ),
                     ),
@@ -642,7 +655,7 @@ class UserOutcomesTab extends StatelessWidget {
                 Icons.work_outline_rounded,
                 alternativeJobs,
                 emptyMessage: 'No alternative roles were listed.',
-                color: const Color(0xFF236349),
+                color: const Color(0xFF006D37),
                 compact: compact,
               );
               if (constraints.maxWidth < 520) {
@@ -705,7 +718,7 @@ class UserOutcomesTab extends StatelessWidget {
                                 const Color(0xFF245374),
                               ),
                               fontWeight: FontWeight.w800,
-                              fontSize: 10,
+                              fontSize: 12,
                             ),
                           ),
                           const SizedBox(height: 3),
@@ -716,7 +729,7 @@ class UserOutcomesTab extends StatelessWidget {
                             softWrap: true,
                             style: TextStyle(
                               fontWeight: FontWeight.w700,
-                              fontSize: compact ? 11 : 12,
+                              fontSize: compact ? 12.5 : 13,
                               color: _primaryText(context),
                             ),
                           ),
@@ -743,11 +756,13 @@ class UserOutcomesTab extends StatelessWidget {
                       vertical: 9,
                     ),
                     textStyle: const TextStyle(
-                      fontSize: 10,
+                      fontFamily: 'Inter',
+                      fontSize: 12,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
                 );
+                if (!showPesoChat) return heading;
                 if (constraints.maxWidth < 520) {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -801,7 +816,7 @@ class UserOutcomesTab extends StatelessWidget {
                   title,
                   style: TextStyle(
                     color: _primaryText(context),
-                    fontSize: compact ? 10 : 11,
+                    fontSize: compact ? 12 : 12.5,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
@@ -814,7 +829,7 @@ class UserOutcomesTab extends StatelessWidget {
               emptyMessage,
               style: TextStyle(
                 color: _secondaryText(context),
-                fontSize: compact ? 10 : 11,
+                fontSize: compact ? 12 : 12.5,
               ),
             )
           else
@@ -842,7 +857,7 @@ class UserOutcomesTab extends StatelessWidget {
                     style: TextStyle(
                       color: _statusColor(context, color),
                       fontWeight: FontWeight.w700,
-                      fontSize: compact ? 9 : 10,
+                      fontSize: compact ? 11.5 : 12,
                     ),
                   ),
                 );
@@ -853,41 +868,65 @@ class UserOutcomesTab extends StatelessWidget {
     );
   }
 
+  /// 0 = Saved (waiting for the next PESO report), 1 = Under review,
+  /// 2 = Completed (with an outcome). Applying only saves the application;
+  /// PESO receives it through the IT Admin's emailed report, so nothing here
+  /// claims it was "submitted to PESO".
   int _trackerStage(String value) => switch (value.trim().toLowerCase()) {
-    'pending' || 'action_required' || 'needs_action' || 'needs_documents' => 0,
+    'pending' || 'submitted' => 0,
     'under_review' ||
     'in_review' ||
     'reviewing' ||
     'ongoing' ||
     'in_progress' ||
-    'processing' => 1,
-    'submitted' || 'matched' || 'accepted' || 'rejected' => 2,
+    'processing' ||
+    // PESO still has to act after the jobseeker responds, so a request for
+    // more information stays in the review stage (decided 2026-12-06).
+    'action_required' ||
+    'needs_action' ||
+    'needs_documents' => 1,
+    'matched' || 'accepted' || 'rejected' => 2,
     _ => -1,
   };
 
-  String _officialApplicationStatus(String value) => switch (value
-      .trim()
-      .toLowerCase()) {
-    'pending' => 'Pending',
-    'submitted' => 'Submitted to PESO',
+  String _officialApplicationStatus(String value) =>
+      switch (value.trim().toLowerCase()) {
+        'pending' || 'submitted' => 'Saved – waiting for PESO report',
+        'under_review' ||
+        'in_review' ||
+        'reviewing' ||
+        'ongoing' ||
+        'in_progress' ||
+        'processing' => 'Under review',
+        'matched' => 'Completed · Matched',
+        'accepted' => 'Completed · Hired',
+        'rejected' => 'Completed · Not selected',
+        'action_required' ||
+        'needs_action' ||
+        'needs_documents' => 'Under review · Needs more information',
+        _ => 'Status unavailable',
+      };
+
+  PesoTone _statusTone(String value) => switch (value.trim().toLowerCase()) {
+    'pending' || 'submitted' => PesoTone.gold,
     'under_review' ||
     'in_review' ||
     'reviewing' ||
     'ongoing' ||
     'in_progress' ||
-    'processing' => 'Processing',
-    'matched' => 'Qualified for PESO referral',
-    'accepted' => 'Accepted',
-    'rejected' => 'Declined',
-    'action_required' || 'needs_action' || 'needs_documents' => 'Action needed',
-    _ => 'Status unavailable',
+    'processing' => PesoTone.info,
+    'matched' || 'accepted' => PesoTone.success,
+    'action_required' ||
+    'needs_action' ||
+    'needs_documents' => PesoTone.warning,
+    _ => PesoTone.neutral,
   };
 
   Color _trackerColor(BuildContext context, int stage) =>
       _statusColor(context, switch (stage) {
-        0 => const Color(0xFFE6A817),
-        1 => const Color(0xFF18B6A3),
-        2 => const Color(0xFF168456),
+        0 => const Color(0xFFB7862B),
+        1 => const Color(0xFF1F7A9C),
+        2 => const Color(0xFF006D37),
         _ => const Color(0xFF82918A),
       });
 
@@ -907,21 +946,21 @@ class UserOutcomesTab extends StatelessWidget {
   Widget _buildApplicationStatusSummary(BuildContext context, bool compact) {
     final summaries = <(String, IconData, Color, int)>[
       (
-        'Pending',
-        Icons.hourglass_bottom_rounded,
-        const Color(0xFFE6A817),
+        'Saved',
+        Icons.bookmark_added_outlined,
+        const Color(0xFFB7862B),
         _countApplicationsAtStage(0),
       ),
       (
-        'Processing',
-        Icons.autorenew_rounded,
-        const Color(0xFF18B6A3),
+        'Under review',
+        Icons.manage_search_rounded,
+        const Color(0xFF1F7A9C),
         _countApplicationsAtStage(1),
       ),
       (
-        'Submitted',
-        Icons.send_rounded,
-        const Color(0xFF168456),
+        'Completed',
+        Icons.task_alt_rounded,
+        const Color(0xFF006D37),
         _countApplicationsAtStage(2),
       ),
     ];
@@ -957,7 +996,7 @@ class UserOutcomesTab extends StatelessWidget {
   }) {
     final statusColor = _statusColor(context, color);
     return AnimatedContainer(
-      key: Key('tracker-count-${label.toLowerCase()}'),
+      key: Key('tracker-count-${label.toLowerCase().replaceAll(' ', '-')}'),
       duration: _surfaceTransition(context),
       curve: Curves.easeInOutCubic,
       constraints: const BoxConstraints(minHeight: 82),
@@ -1007,7 +1046,7 @@ class UserOutcomesTab extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: statusColor,
-              fontSize: compact ? 9 : 10,
+              fontSize: compact ? 11.5 : 12,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -1035,7 +1074,7 @@ class UserOutcomesTab extends StatelessWidget {
                 'RECENT APPLICATIONS',
                 style: TextStyle(
                   color: _secondaryText(context),
-                  fontSize: 11,
+                  fontSize: 12.5,
                   letterSpacing: 0.5,
                   fontWeight: FontWeight.w800,
                 ),
@@ -1088,7 +1127,7 @@ class UserOutcomesTab extends StatelessWidget {
               ),
             ),
             child: Text(
-              'No submitted applications are saved to your account yet.',
+              'No applications are saved to your account yet. Apply from the Job Feed to start tracking.',
               style: TextStyle(color: _secondaryText(context), fontSize: 13),
             ),
           ),
@@ -1130,17 +1169,17 @@ class UserOutcomesTab extends StatelessWidget {
     ].where((part) => part.isNotEmpty).join(' • ');
     final progress = stage < 0 ? 0.0 : (stage + 1) / 3;
     final statusMessage = switch (statusValue.trim().toLowerCase()) {
-      'pending' => 'Waiting for PESO review.',
-      'submitted' => 'Application received by PESO.',
+      'pending' ||
+      'submitted' => 'Saved to your account. Waiting for the next PESO report.',
       'under_review' ||
       'in_review' ||
       'reviewing' ||
       'ongoing' ||
       'in_progress' ||
       'processing' => 'PESO is processing this application.',
-      'matched' => 'Qualified for PESO referral.',
-      'accepted' => 'PESO marked this application as accepted.',
-      'rejected' => 'PESO marked this application as declined.',
+      'matched' => 'Matched for PESO referral.',
+      'accepted' => 'PESO marked you as hired for this role.',
+      'rejected' => 'Not selected for this role.',
       'action_required' ||
       'needs_action' ||
       'needs_documents' => 'PESO requested additional information.',
@@ -1192,7 +1231,7 @@ class UserOutcomesTab extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: _primaryText(context),
-                        fontSize: compact ? 13 : 14,
+                        fontSize: compact ? 15 : 16,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -1204,36 +1243,22 @@ class UserOutcomesTab extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: _secondaryText(context),
-                          fontSize: compact ? 10 : 11,
+                          fontSize: compact ? 12 : 12.5,
                         ),
                       ),
                     ],
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              Container(
-                constraints: BoxConstraints(maxWidth: compact ? 118 : 175),
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                decoration: BoxDecoration(
-                  color: _panel(context, Colors.white),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: color.withValues(alpha: 0.3)),
-                ),
-                child: Text(
-                  _officialApplicationStatus(statusValue),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: color,
-                    fontSize: compact ? 9 : 10,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
             ],
           ),
-          const SizedBox(height: 11),
+          const SizedBox(height: 10),
+          PesoStatusChip(
+            key: ValueKey('tracker-status-${id.isEmpty ? index : id}'),
+            label: _officialApplicationStatus(statusValue),
+            tone: _statusTone(statusValue),
+          ),
+          const SizedBox(height: 12),
           ClipRRect(
             borderRadius: BorderRadius.circular(8),
             child: TweenAnimationBuilder<double>(
@@ -1253,7 +1278,7 @@ class UserOutcomesTab extends StatelessWidget {
             children: [
               _buildTrackerStep(
                 context,
-                '1. Pending',
+                '1. Saved',
                 stage >= 0,
                 compact,
                 0,
@@ -1261,14 +1286,14 @@ class UserOutcomesTab extends StatelessWidget {
               ),
               _buildTrackerStep(
                 context,
-                '2. Processing',
+                '2. Under review',
                 stage >= 1,
                 compact,
                 1,
               ),
               _buildTrackerStep(
                 context,
-                '3. Submitted to PESO',
+                '3. Completed',
                 stage >= 2,
                 compact,
                 2,
@@ -1288,50 +1313,53 @@ class UserOutcomesTab extends StatelessWidget {
                   children: [
                     Text(
                       statusMessage,
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: _secondaryText(context),
-                        fontSize: compact ? 10 : 11,
+                        fontSize: compact ? 12 : 12.5,
                       ),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Submitted: ${_applicationTimestamp(row['submittedAt'])}',
+                      'Saved: ${_applicationTimestamp(row['submittedAt'])}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: _secondaryText(context),
-                        fontSize: compact ? 9 : 10,
+                        fontSize: compact ? 11.5 : 12,
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              OutlinedButton.icon(
-                key: Key('application-chat-${id.isEmpty ? index : id}'),
-                onPressed: onContactPeso == null
-                    ? null
-                    : () => onContactPeso!(row),
-                icon: const Icon(Icons.chat_bubble_outline_rounded, size: 13),
-                label: const Text('Chat PESO'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: _accent(context),
-                  backgroundColor: context.pesoSoftGreen,
-                  side: BorderSide.none,
-                  padding: EdgeInsets.symmetric(
-                    horizontal: compact ? 8 : 11,
-                    vertical: compact ? 7 : 8,
+              if (showPesoChat) ...[
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  key: Key('application-chat-${id.isEmpty ? index : id}'),
+                  onPressed: onContactPeso == null
+                      ? null
+                      : () => onContactPeso!(row),
+                  icon: const Icon(Icons.chat_bubble_outline_rounded, size: 13),
+                  label: const Text('Chat PESO'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: _accent(context),
+                    backgroundColor: context.pesoSoftGreen,
+                    side: BorderSide.none,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: compact ? 8 : 11,
+                      vertical: compact ? 7 : 8,
+                    ),
+                    textStyle: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: compact ? 11.5 : 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
-                  textStyle: TextStyle(
-                    fontSize: compact ? 9 : 10,
-                    fontWeight: FontWeight.w700,
-                  ),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-              ),
+              ],
             ],
           ),
         ],
@@ -1359,7 +1387,7 @@ class UserOutcomesTab extends StatelessWidget {
           : TextAlign.center,
       style: TextStyle(
         color: active ? _trackerColor(context, step) : _secondaryText(context),
-        fontSize: compact ? 8 : 9,
+        fontSize: compact ? 11 : 11.5,
         fontWeight: active ? FontWeight.w700 : FontWeight.w500,
       ),
     ),
@@ -1414,7 +1442,7 @@ class UserOutcomesTab extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: _secondaryText(context),
-                      fontSize: compact ? 9 : 10,
+                      fontSize: compact ? 11.5 : 12,
                     ),
                   ),
                 ],
@@ -1432,7 +1460,8 @@ class UserOutcomesTab extends StatelessWidget {
             foregroundColor: Colors.white,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             textStyle: const TextStyle(
-              fontSize: 11,
+              fontFamily: 'Inter',
+              fontSize: 12.5,
               fontWeight: FontWeight.w800,
             ),
           ),
@@ -1472,7 +1501,7 @@ class UserOutcomesTab extends StatelessWidget {
       'needs_action' ||
       'action_required' ||
       'needs_documents' => 'Action needed',
-      _ => 'Submitted',
+      _ => 'Saved – waiting for PESO report',
     };
     return AnimatedContainer(
       key: const ValueKey('career-outcome-recommended'),
@@ -1522,7 +1551,7 @@ class UserOutcomesTab extends StatelessWidget {
                       style: TextStyle(
                         color: _statusColor(context, const Color(0xFF168456)),
                         fontWeight: FontWeight.w900,
-                        fontSize: 9,
+                        fontSize: 11.5,
                         letterSpacing: 0.6,
                       ),
                     ),
@@ -1560,11 +1589,11 @@ class UserOutcomesTab extends StatelessWidget {
                 ),
               ),
               child: Text(
-                'PESO application: $officialStatus',
+                'Application: $officialStatus',
                 style: TextStyle(
                   fontWeight: FontWeight.w700,
                   color: _statusColor(context, const Color(0xFF1D4ED8)),
-                  fontSize: 10,
+                  fontSize: 12,
                 ),
               ),
             ),
@@ -1584,7 +1613,7 @@ class UserOutcomesTab extends StatelessWidget {
                   data['message']?.toString() ?? 'This AI-guided report is for career planning. PESO or the employer makes official screening and hiring decisions.',
                   style: TextStyle(
                     color: _primaryText(context),
-                    fontSize: compact ? 11 : 12,
+                    fontSize: compact ? 12.5 : 13,
                     height: 1.4,
                     fontWeight: FontWeight.w500,
                   ),
@@ -1594,7 +1623,7 @@ class UserOutcomesTab extends StatelessWidget {
                   'This is guidance only, not a hiring decision.',
                   style: TextStyle(
                     color: _secondaryText(context),
-                    fontSize: compact ? 9 : 10,
+                    fontSize: compact ? 11.5 : 12,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -1623,9 +1652,9 @@ class UserOutcomesTab extends StatelessWidget {
                       child: Text(
                         '${_labelFor(entry.key)}: ${entry.value}',
                         style: TextStyle(
-                          color: _statusColor(context, const Color(0xFF236349)),
+                          color: _statusColor(context, const Color(0xFF006D37)),
                           fontWeight: FontWeight.w700,
-                          fontSize: compact ? 9 : 10,
+                          fontSize: compact ? 11.5 : 12,
                         ),
                       ),
                     ),
@@ -1651,7 +1680,7 @@ class UserOutcomesTab extends StatelessWidget {
                   style: TextStyle(
                     color: _statusColor(context, const Color(0xFF245374)),
                     fontWeight: FontWeight.w900,
-                    fontSize: 11,
+                    fontSize: 12.5,
                   ),
                 ),
                 const SizedBox(height: 5),
@@ -1661,17 +1690,17 @@ class UserOutcomesTab extends StatelessWidget {
                   '3. Report to the PESO Montalban office when scheduled.',
                   style: TextStyle(
                     color: _statusColor(context, const Color(0xFF245374)),
-                    fontSize: compact ? 10 : 11,
+                    fontSize: compact ? 12 : 12.5,
                     height: 1.4,
                   ),
                 ),
                 if (submittedAt != null && submittedAt.isNotEmpty) ...[
                   const SizedBox(height: 5),
                   Text(
-                    'Submitted: $submittedAt',
+                    'Saved: $submittedAt',
                     style: TextStyle(
                       color: _statusColor(context, const Color(0xFF245374)),
-                      fontSize: 9,
+                      fontSize: 11.5,
                       fontWeight: FontWeight.w600,
                     ),
                   ),

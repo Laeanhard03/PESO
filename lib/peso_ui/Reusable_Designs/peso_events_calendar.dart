@@ -9,9 +9,9 @@ class PesoEventsCalendar extends StatefulWidget {
     this.loading = false,
     this.error,
     this.onRetry,
-    this.primary = const Color(0xFF236349),
-    this.textDark = const Color(0xFF17352B),
-    this.textLight = const Color(0xFF52675D),
+    this.primary = const Color(0xFF006D37),
+    this.textDark = const Color(0xFF0F2A1E),
+    this.textLight = const Color(0xFF4A5E54),
     this.initialDate,
   });
 

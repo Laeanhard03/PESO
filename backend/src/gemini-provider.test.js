@@ -270,3 +270,47 @@ test('public job translation uses a JSON budget without accessing applicant file
     payload: { prompt: 'A'.repeat(30_001) },
   }), (err) => err.status === 400);
 });
+
+test('Facebook post reading sends text and one poster image and returns parsed positions', async () => {
+  let captured;
+  const providerCall = createGeminiProvider({
+    fetchImpl: async (_url, options) => {
+      captured = JSON.parse(options.body);
+      return jsonResponse(200, {
+        candidates: [{ content: { parts: [{ text: '{"positions":[{"title":"Cashier"}]}' }] } }],
+      });
+    },
+  });
+  const result = await providerCall({
+    apiKey: 'fake-provider-key-never-a-real-key',
+    model: 'gemini-test',
+    operation: 'facebook_job_post',
+    payload: { parts: [{ text: 'Read this post.' }, { inlineData: { mimeType: 'image/png', data: 'iVBORw0KGgo=' } }] },
+  });
+  assert.deepEqual(result.document, { positions: [{ title: 'Cashier' }] });
+  assert.equal(captured.generationConfig.responseMimeType, 'application/json');
+  assert.match(captured.systemInstruction.parts[0].text, /Never invent/);
+  assert.equal(captured.contents[0].parts[1].inlineData.mimeType, 'image/png');
+
+  await assert.rejects(() => providerCall({
+    apiKey: 'fake-provider-key-never-a-real-key',
+    model: 'gemini-test',
+    operation: 'facebook_job_post',
+    payload: { parts: [{ inlineData: { mimeType: 'application/pdf', data: 'JVBERi0=' } }] },
+  }), { code: 'invalid_request' });
+});
+
+test('Facebook post reading accepts a bare list of positions', async () => {
+  const providerCall = createGeminiProvider({
+    fetchImpl: async () => jsonResponse(200, {
+      candidates: [{ content: { parts: [{ text: '[{"title":"Barista"}]' }] } }],
+    }),
+  });
+  const result = await providerCall({
+    apiKey: 'fake-provider-key-never-a-real-key',
+    model: 'gemini-test',
+    operation: 'facebook_job_post',
+    payload: { parts: [{ text: 'Read this post.' }] },
+  });
+  assert.deepEqual(result.document, { positions: [{ title: 'Barista' }] });
+});

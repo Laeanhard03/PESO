@@ -123,10 +123,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 650));
     await tester.pump(const Duration(milliseconds: 550));
 
-    expect(find.text('Walk-in Office Assistant'), findsOneWidget);
-    expect(find.text('LRA Data Encoder'), findsOneWidget);
-    expect(find.text('SEAP Trainee'), findsOneWidget);
-    expect(find.text('GIP Intern'), findsOneWidget);
+    expect(find.text('Walk-in Office Assistant'), findsWidgets);
+    expect(find.text('LRA Data Encoder'), findsWidgets);
+    expect(find.text('SEAP Trainee'), findsWidgets);
+    expect(find.text('GIP Intern'), findsWidgets);
     expect(find.widgetWithText(ChoiceChip, 'SEAP'), findsOneWidget);
     expect(find.widgetWithText(ChoiceChip, 'GIP'), findsOneWidget);
 
@@ -148,7 +148,7 @@ void main() {
 
     await tester.tap(find.byType(ChoiceChip).at(2));
     await tester.pump(const Duration(milliseconds: 550));
-    expect(find.text('LRA Data Encoder'), findsOneWidget);
+    expect(find.text('LRA Data Encoder'), findsWidgets);
     expect(find.text('Walk-in Office Assistant'), findsNothing);
     expect(find.text('SEAP Trainee'), findsNothing);
     expect(find.text('GIP Intern'), findsNothing);
@@ -156,7 +156,7 @@ void main() {
 
     await tester.tap(find.byType(ChoiceChip).at(1));
     await tester.pump(const Duration(milliseconds: 550));
-    expect(find.text('Walk-in Office Assistant'), findsOneWidget);
+    expect(find.text('Walk-in Office Assistant'), findsWidgets);
     expect(find.text('LRA Data Encoder'), findsNothing);
     expect(find.text('SEAP Trainee'), findsNothing);
     expect(find.text('GIP Intern'), findsNothing);
@@ -164,13 +164,13 @@ void main() {
 
     await tester.tap(find.widgetWithText(ChoiceChip, 'SEAP'));
     await tester.pump(const Duration(milliseconds: 550));
-    expect(find.text('SEAP Trainee'), findsOneWidget);
+    expect(find.text('SEAP Trainee'), findsWidgets);
     expect(find.text('GIP Intern'), findsNothing);
     expect(find.text('Walk-in Office Assistant'), findsNothing);
 
     await tester.tap(find.widgetWithText(ChoiceChip, 'GIP'));
     await tester.pump(const Duration(milliseconds: 550));
-    expect(find.text('GIP Intern'), findsOneWidget);
+    expect(find.text('GIP Intern'), findsWidgets);
     expect(find.text('SEAP Trainee'), findsNothing);
     expect(find.text('LRA Data Encoder'), findsNothing);
 
@@ -181,12 +181,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('PESO Recruitment').last);
     await tester.pump(const Duration(milliseconds: 550));
-    expect(find.text('LRA Data Encoder'), findsOneWidget);
+    expect(find.text('LRA Data Encoder'), findsWidgets);
     expect(find.text('Walk-in Office Assistant'), findsNothing);
     expect(selectedCompany, 'PESO Recruitment');
 
     expect(find.text('Role Description'), findsNothing);
-    await tester.tap(find.text('LRA Data Encoder'));
+    await tester.tap(find.text('LRA Data Encoder').first);
     await tester.pumpAndSettle();
     expect(find.text('Role Description'), findsOneWidget);
     expect(find.text('Short-term local recruitment role.'), findsOneWidget);

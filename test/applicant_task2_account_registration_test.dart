@@ -28,12 +28,11 @@ void main() {
         ),
       );
       expect(find.byKey(const Key('registration-barangay')), findsOneWidget);
+      expect(find.text('Barangay (required)'), findsOneWidget);
       expect(
-        find.textContaining('Montalban, Rizal (required)'),
-        findsOneWidget,
-      );
-      expect(
-        find.textContaining('Selecting a barangay does not verify residency'),
+        find.textContaining(
+          'Your barangay in Montalban, Rizal. Selecting a barangay does not verify residency',
+        ),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);
@@ -98,7 +97,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Change password'), findsNothing);
 
-    await tester.tap(find.byKey(const Key('update-profile-information')));
+    final updateButton = find.byKey(const Key('update-profile-information'));
+    await tester.ensureVisible(updateButton);
+    await tester.pump();
+    await tester.tap(updateButton);
     await tester.pump(const Duration(milliseconds: 320));
     expect(find.text('Change password'), findsOneWidget);
     final firstName = find.byKey(const Key('account-first-name'));

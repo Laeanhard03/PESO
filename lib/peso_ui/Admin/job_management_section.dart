@@ -4,6 +4,9 @@ import '../../peso_services/app_toast.dart';
 
 import '../../peso_models/job_posting.dart';
 import '../../peso_services/peso_api_client.dart';
+import '../Reusable_Designs/design_tokens.dart';
+import '../Reusable_Designs/peso_components.dart';
+import '../Reusable_Designs/peso_theme.dart';
 
 /// Admin job postings persisted through the protected MongoDB API.
 class JobManagementSection extends StatefulWidget {
@@ -355,34 +358,9 @@ class _JobManagementSectionState extends State<JobManagementSection> {
       validator:
           validator ??
           (value) => value == null || value.trim().isEmpty ? 'Required' : null,
-      decoration: InputDecoration(
-        labelText: label,
-        filled: true,
-        fillColor: Colors.white,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
-        ),
-      ),
+      decoration: pesoInputDecoration(context, label: label),
     );
   }
-
-  Widget _badge(String label, Color background, Color foreground) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-    decoration: BoxDecoration(
-      color: background,
-      borderRadius: BorderRadius.circular(20),
-    ),
-    child: Text(
-      label,
-      style: TextStyle(
-        fontSize: 12,
-        fontWeight: FontWeight.w700,
-        color: foreground,
-      ),
-    ),
-  );
 
   Widget _jobCard(Map<String, dynamic> job, bool compact) {
     final category = job['category']?.toString();
@@ -392,113 +370,101 @@ class _JobManagementSectionState extends State<JobManagementSection> {
     final active =
         (job['status']?.toString() ?? 'active') == 'active' && !expired;
     final expiry = PesoJobCategories.expiryText(job);
-    return Card(
-      margin: EdgeInsets.zero,
-      elevation: 0,
-      color: Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: Color(0xFFE2E8F0)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Wrap(
+    final danger = PesoToneColors.of(context, PesoTone.danger).foreground;
+    return PesoCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              PesoStatusBadge(
+                label: PesoJobCategories.labelWithShortName(category),
+                tone: PesoTone.brand,
+                icon: Icons.sell_outlined,
+              ),
+              PesoStatusBadge(
+                label: expired ? 'Expired' : (active ? 'Active' : 'Inactive'),
+                tone: expired
+                    ? PesoTone.danger
+                    : (active ? PesoTone.success : PesoTone.neutral),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            job['title']?.toString() ?? 'Untitled job',
+            style: PesoType.sectionTitle(context),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${job['company'] ?? 'Employer'} • ${job['location'] ?? 'Location not set'}',
+            style: PesoType.body(context).copyWith(fontSize: 14),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '${job['salary'] ?? 'Salary not set'} • ${job['employmentType'] ?? 'Type not set'} • ${job['vacancies'] ?? 1} slot(s)',
+            style: PesoType.label(context),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                Icons.schedule,
+                size: 18,
+                color: expiry == 'Expired' ? danger : context.pesoTextMuted,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  expiry,
+                  style: PesoType.caption(context).copyWith(
+                    fontSize: 13.5,
+                    color: expiry == 'Expired' ? danger : null,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if ((job['description']?.toString() ?? '').isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              job['description'].toString(),
+              maxLines: compact ? 3 : 4,
+              overflow: TextOverflow.ellipsis,
+              style: PesoType.body(context).copyWith(fontSize: 14),
+            ),
+          ],
+          const SizedBox(height: 16),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
-                _badge(
-                  PesoJobCategories.labelWithShortName(category),
-                  const Color(0xFFDBEAFE),
-                  const Color(0xFF1D4ED8),
+                PesoButton(
+                  label: active ? 'Deactivate' : 'Reactivate',
+                  icon: active
+                      ? Icons.pause_circle_outline
+                      : Icons.play_circle_outline,
+                  variant: PesoButtonVariant.secondary,
+                  onPressed: _saving || expired
+                      ? null
+                      : () => _setJobActive(job, !active),
                 ),
-                _badge(
-                  expired ? 'Expired' : (active ? 'Active' : 'Inactive'),
-                  active ? const Color(0xFFDCFCE7) : const Color(0xFFF1F5F9),
-                  active ? const Color(0xFF166534) : const Color(0xFF475569),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Text(
-              job['title']?.toString() ?? 'Untitled job',
-              style: const TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w800,
-                color: Color(0xFF0F172A),
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '${job['company'] ?? 'Employer'} • ${job['location'] ?? 'Location not set'}',
-              style: const TextStyle(color: Color(0xFF64748B)),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '${job['salary'] ?? 'Salary not set'} • ${job['employmentType'] ?? 'Type not set'} • ${job['vacancies'] ?? 1} slot(s)',
-              style: const TextStyle(
-                color: Color(0xFF334155),
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Icon(Icons.schedule, size: 17, color: Color(0xFF64748B)),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    expiry,
-                    style: TextStyle(
-                      color: expiry == 'Expired'
-                          ? const Color(0xFFB91C1C)
-                          : const Color(0xFF64748B),
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+                PesoButton(
+                  label: 'Delete',
+                  icon: Icons.delete_outline,
+                  variant: PesoButtonVariant.text,
+                  onPressed: _saving ? null : () => _deleteJob(job),
                 ),
               ],
             ),
-            if ((job['description']?.toString() ?? '').isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Text(
-                job['description'].toString(),
-                maxLines: compact ? 3 : 4,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Color(0xFF475569), height: 1.4),
-              ),
-            ],
-            const SizedBox(height: 12),
-            Align(
-              alignment: Alignment.centerRight,
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: _saving || expired
-                        ? null
-                        : () => _setJobActive(job, !active),
-                    icon: Icon(
-                      active
-                          ? Icons.pause_circle_outline
-                          : Icons.play_circle_outline,
-                    ),
-                    label: Text(active ? 'Deactivate' : 'Reactivate'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: _saving ? null : () => _deleteJob(job),
-                    icon: const Icon(Icons.delete_outline),
-                    label: const Text('Delete'),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -522,275 +488,237 @@ class _JobManagementSectionState extends State<JobManagementSection> {
                 alignment: WrapAlignment.spaceBetween,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  const Column(
+                  Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         'Job Postings',
-                        style: TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.w900,
-                          color: Color(0xFF0F172A),
-                        ),
+                        style: PesoType.pageTitle(context, compact: compact),
                       ),
-                      SizedBox(height: 5),
+                      const SizedBox(height: 4),
                       Text(
                         'Create and manage PESO opportunities.',
-                        style: TextStyle(color: Color(0xFF64748B)),
+                        style: PesoType.body(context),
                       ),
                     ],
                   ),
-                  OutlinedButton.icon(
+                  PesoButton(
+                    label: 'Refresh',
+                    icon: Icons.refresh,
+                    variant: PesoButtonVariant.secondary,
+                    loading: _loading,
                     onPressed: _loading ? null : _loadJobs,
-                    icon: _loading
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.refresh),
-                    label: const Text('Refresh'),
                   ),
                 ],
               ),
-              const SizedBox(height: 22),
-              Card(
-                elevation: 0,
-                color: const Color(0xFFF8FAFC),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                  side: const BorderSide(color: Color(0xFFE2E8F0)),
-                ),
-                child: Padding(
-                  padding: EdgeInsets.all(compact ? 14 : 24),
-                  child: Form(
-                    key: _formKey,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Create a job posting',
-                          style: TextStyle(
-                            fontSize: 19,
-                            fontWeight: FontWeight.w800,
-                          ),
+              const SizedBox(height: 24),
+              PesoCard(
+                padding: EdgeInsets.all(compact ? 16 : 24),
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const PesoSectionHeader(
+                        title: 'Create a job posting',
+                        subtitle: 'Choose a category. Every posting uses the regular PESO job qualification process.',
+                        icon: Icons.post_add_rounded,
+                      ),
+                      const SizedBox(height: 16),
+                      DropdownButtonFormField<String>(
+                        isExpanded: true,
+                        initialValue: _category,
+                        dropdownColor: context.pesoSurface,
+                        decoration: pesoInputDecoration(
+                          context,
+                          label: 'Job category',
                         ),
-                        const SizedBox(height: 6),
-                        const Text(
-                          'Choose a category. Every posting uses the regular PESO job qualification process.',
-                          style: TextStyle(color: Color(0xFF64748B)),
-                        ),
-                        const SizedBox(height: 16),
-                        DropdownButtonFormField<String>(
-                          isExpanded: true,
-                          initialValue: _category,
-                          decoration: InputDecoration(
-                            labelText: 'Job category',
-                            filled: true,
-                            fillColor: Colors.white,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
+                        items: const [
+                          DropdownMenuItem(
+                            value: PesoJobCategories.walkInApplication,
+                            child: Text(
+                              'Walk-in Application',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          items: const [
-                            DropdownMenuItem(
-                              value: PesoJobCategories.walkInApplication,
-                              child: Text(
-                                'Walk-in Application',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            DropdownMenuItem(
-                              value: PesoJobCategories.localRecruitmentActivity,
-                              child: Text(
-                                'Local Recruitment Activity (LRA)',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            DropdownMenuItem(
-                              value: PesoJobCategories.seap,
-                              child: Text('SEAP Program', maxLines: 1, overflow: TextOverflow.ellipsis),
-                            ),
-                            DropdownMenuItem(
-                              value: PesoJobCategories.gip,
-                              child: Text('Government Internship Program (GIP)', maxLines: 1, overflow: TextOverflow.ellipsis),
-                            ),
-                          ],
-                          onChanged: _saving
-                              ? null
-                              : (value) {
-                                  if (value != null) {
-                                    setState(() => _category = value);
-                                  }
-                                },
-                        ),
-                        const SizedBox(height: 10),
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFEFF6FF),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text(
-                            _category == PesoJobCategories.localRecruitmentActivity
-                                ? 'Local Recruitment Activity: expires at the end of the final scheduled recruitment day (11:59 PM Philippine time).'
-                                : '${PesoJobCategories.label(_category)}: remains listed until an Admin deactivates it. No automatic expiration.',
-                            style: const TextStyle(
-                              color: Color(0xFF1E40AF),
-                              height: 1.4,
+                          DropdownMenuItem(
+                            value: PesoJobCategories.localRecruitmentActivity,
+                            child: Text(
+                              'Local Recruitment Activity (LRA)',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 16),
-                        if (_category ==
-                            PesoJobCategories.localRecruitmentActivity) ...[
-                          const SizedBox(height: 12),
-                          Wrap(
-                            spacing: 12,
-                            runSpacing: 12,
-                            children: [
-                              for (final entry
-                                  in <(TextEditingController, String)>[
-                                    (
-                                      _recruitmentDate,
-                                      'First recruitment day (PHT)',
-                                    ),
-                                    (
-                                      _recruitmentEndDate,
-                                      'Final recruitment day (PHT)',
-                                    ),
-                                  ])
-                                SizedBox(
-                                  width: fieldWidth,
-                                  child: TextFormField(
-                                    controller: entry.$1,
-                                    readOnly: true,
-                                    onTap: () => _pickRecruitmentDay(entry.$1),
-                                    decoration: InputDecoration(
-                                      labelText: entry.$2,
-                                      suffixIcon: const Icon(
-                                        Icons.calendar_month,
-                                      ),
-                                      border: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(12),
-                                      ),
-                                    ),
-                                    validator: (value) {
-                                      if (DateTime.tryParse(value ?? '') ==
-                                          null) {
-                                        return 'Choose a recruitment date';
-                                      }
-                                      if (entry.$1 == _recruitmentEndDate &&
-                                          _recruitmentEndDate.text.compareTo(
-                                                _recruitmentDate.text,
-                                              ) <
-                                              0) {
-                                        return 'Final day cannot be before first day';
-                                      }
-                                      return null;
-                                    },
-                                  ),
-                                ),
-                            ],
+                          DropdownMenuItem(
+                            value: PesoJobCategories.seap,
+                            child: Text(
+                              'SEAP Program',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          DropdownMenuItem(
+                            value: PesoJobCategories.gip,
+                            child: Text(
+                              'Government Internship Program (GIP)',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                         ],
+                        onChanged: _saving
+                            ? null
+                            : (value) {
+                                if (value != null) {
+                                  setState(() => _category = value);
+                                }
+                              },
+                      ),
+                      const SizedBox(height: 10),
+                      PesoNotice(
+                        tone: PesoTone.info,
+                        icon: Icons.event_available_outlined,
+                        message:
+                            _category ==
+                                PesoJobCategories.localRecruitmentActivity
+                            ? 'Local Recruitment Activity: expires at the end of the final scheduled recruitment day (11:59 PM Philippine time).'
+                            : '${PesoJobCategories.label(_category)}: remains listed until an Admin deactivates it. No automatic expiration.',
+                      ),
+                      const SizedBox(height: 16),
+                      if (_category ==
+                          PesoJobCategories.localRecruitmentActivity) ...[
+                        const SizedBox(height: 12),
                         Wrap(
                           spacing: 12,
                           runSpacing: 12,
                           children: [
-                            SizedBox(
-                              width: fieldWidth,
-                              child: _field(_title, 'Job title'),
-                            ),
-                            SizedBox(
-                              width: fieldWidth,
-                              child: _field(_company, 'Employer / company'),
-                            ),
-                            SizedBox(
-                              width: fieldWidth,
-                              child: _field(_location, 'Work location'),
-                            ),
-                            SizedBox(
-                              width: fieldWidth,
-                              child: _field(_salary, 'Salary / compensation'),
-                            ),
-                            SizedBox(
-                              width: fieldWidth,
-                              child: _field(_employmentType, 'Employment type'),
-                            ),
-                            SizedBox(
-                              width: fieldWidth,
-                              child: _field(
-                                _vacancies,
-                                'Number of vacancies',
-                                keyboardType: TextInputType.number,
-                                validator: (value) {
-                                  final count = int.tryParse(
-                                    value?.trim() ?? '',
-                                  );
-                                  if (count == null ||
-                                      count < 1 ||
-                                      count > 100000) {
-                                    return 'Enter a positive whole number';
-                                  }
-                                  return null;
-                                },
+                            for (final entry
+                                in <(TextEditingController, String)>[
+                                  (
+                                    _recruitmentDate,
+                                    'First recruitment day (PHT)',
+                                  ),
+                                  (
+                                    _recruitmentEndDate,
+                                    'Final recruitment day (PHT)',
+                                  ),
+                                ])
+                              SizedBox(
+                                width: fieldWidth,
+                                child: TextFormField(
+                                  controller: entry.$1,
+                                  readOnly: true,
+                                  onTap: () => _pickRecruitmentDay(entry.$1),
+                                  decoration: pesoInputDecoration(
+                                    context,
+                                    label: entry.$2,
+                                    suffixIcon: const Icon(
+                                      Icons.calendar_month,
+                                    ),
+                                  ),
+                                  validator: (value) {
+                                    if (DateTime.tryParse(value ?? '') ==
+                                        null) {
+                                      return 'Choose a recruitment date';
+                                    }
+                                    if (entry.$1 == _recruitmentEndDate &&
+                                        _recruitmentEndDate.text.compareTo(
+                                              _recruitmentDate.text,
+                                            ) <
+                                            0) {
+                                      return 'Final day cannot be before first day';
+                                    }
+                                    return null;
+                                  },
+                                ),
                               ),
-                            ),
-                            SizedBox(
-                              width: fieldWidth,
-                              child: _field(
-                                _logoUrl,
-                                'Employer logo URL (optional)',
-                                keyboardType: TextInputType.url,
-                                validator: (_) => null,
-                              ),
-                            ),
-                            SizedBox(
-                              width: fieldWidth,
-                              child: _field(
-                                _imageUrl,
-                                'Job image URL (optional)',
-                                keyboardType: TextInputType.url,
-                                validator: (_) => null,
-                              ),
-                            ),
-                            SizedBox(
-                              width: fieldWidth,
-                              child: _field(
-                                _requirements,
-                                'Requirements (comma-separated)',
-                                maxLines: 2,
-                                validator: (_) => null,
-                              ),
-                            ),
                           ],
                         ),
-                        const SizedBox(height: 12),
-                        _field(_description, 'Job description', maxLines: 4),
-                        const SizedBox(height: 16),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: FilledButton.icon(
-                            onPressed: _saving ? null : _createJob,
-                            icon: _saving
-                                ? const SizedBox(
-                                    width: 17,
-                                    height: 17,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: Colors.white,
-                                    ),
-                                  )
-                                : const Icon(Icons.publish),
-                            label: Text(_saving ? 'Saving…' : 'Publish job'),
-                          ),
-                        ),
                       ],
-                    ),
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 12,
+                        children: [
+                          SizedBox(
+                            width: fieldWidth,
+                            child: _field(_title, 'Job title'),
+                          ),
+                          SizedBox(
+                            width: fieldWidth,
+                            child: _field(_company, 'Employer / company'),
+                          ),
+                          SizedBox(
+                            width: fieldWidth,
+                            child: _field(_location, 'Work location'),
+                          ),
+                          SizedBox(
+                            width: fieldWidth,
+                            child: _field(_salary, 'Salary / compensation'),
+                          ),
+                          SizedBox(
+                            width: fieldWidth,
+                            child: _field(_employmentType, 'Employment type'),
+                          ),
+                          SizedBox(
+                            width: fieldWidth,
+                            child: _field(
+                              _vacancies,
+                              'Number of vacancies',
+                              keyboardType: TextInputType.number,
+                              validator: (value) {
+                                final count = int.tryParse(value?.trim() ?? '');
+                                if (count == null ||
+                                    count < 1 ||
+                                    count > 100000) {
+                                  return 'Enter a positive whole number';
+                                }
+                                return null;
+                              },
+                            ),
+                          ),
+                          SizedBox(
+                            width: fieldWidth,
+                            child: _field(
+                              _logoUrl,
+                              'Employer logo URL (optional)',
+                              keyboardType: TextInputType.url,
+                              validator: (_) => null,
+                            ),
+                          ),
+                          SizedBox(
+                            width: fieldWidth,
+                            child: _field(
+                              _imageUrl,
+                              'Job image URL (optional)',
+                              keyboardType: TextInputType.url,
+                              validator: (_) => null,
+                            ),
+                          ),
+                          SizedBox(
+                            width: fieldWidth,
+                            child: _field(
+                              _requirements,
+                              'Requirements (comma-separated)',
+                              maxLines: 2,
+                              validator: (_) => null,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      _field(_description, 'Job description', maxLines: 4),
+                      const SizedBox(height: 16),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: PesoButton(
+                          label: _saving ? 'Saving…' : 'Publish job',
+                          icon: Icons.publish,
+                          loading: _saving,
+                          onPressed: _saving ? null : _createJob,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -800,81 +728,72 @@ class _JobManagementSectionState extends State<JobManagementSection> {
                 runSpacing: 10,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  const Text(
-                    'Saved job postings',
-                    style: TextStyle(
-                      fontSize: 21,
-                      fontWeight: FontWeight.w800,
-                      color: Color(0xFF0F172A),
-                    ),
-                  ),
                   Text(
-                    '${_jobs.length} saved',
-                    style: const TextStyle(color: Color(0xFF64748B)),
+                    'Saved job postings',
+                    style: PesoType.sectionTitle(context)
+                        .copyWith(fontSize: 20),
                   ),
-                  OutlinedButton.icon(
+                  PesoStatusChip(
+                    label: '${_jobs.length} saved',
+                    tone: PesoTone.neutral,
+                  ),
+                  PesoButton(
+                    label: 'Delete all stored jobs',
+                    icon: Icons.delete_forever_outlined,
+                    variant: PesoButtonVariant.text,
                     onPressed: _saving || _loading || _jobs.isEmpty
                         ? null
                         : _deleteAllJobs,
-                    icon: const Icon(Icons.delete_forever_outlined),
-                    label: const Text('Delete all stored jobs'),
                   ),
                 ],
               ),
               const SizedBox(height: 12),
               if (_nextPageToken != null && !_loading)
                 Center(
-                  child: FilledButton.tonalIcon(
+                  child: PesoButton(
+                    label: _loadingMore ? 'Loading...' : 'Load more saved jobs',
+                    icon: Icons.expand_more,
+                    variant: PesoButtonVariant.secondary,
+                    loading: _loadingMore,
                     onPressed: _loadingMore ? null : _loadMoreJobs,
-                    icon: _loadingMore
-                        ? const SizedBox(
-                            height: 16,
-                            width: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.expand_more),
-                    label: Text(
-                      _loadingMore ? 'Loading...' : 'Load more saved jobs',
-                    ),
                   ),
                 ),
               if (_loadError != null)
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFEF2F2),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    _loadError!,
-                    style: const TextStyle(color: Color(0xFF991B1B)),
+                PesoCard(
+                  child: PesoErrorState(
+                    title: 'Could not load saved postings',
+                    message: _loadError!,
+                    onRetry: _loading ? null : _loadJobs,
                   ),
                 )
               else if (_loading && _jobs.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(28),
-                  child: Center(child: CircularProgressIndicator()),
+                const Column(
+                  children: [
+                    PesoSkeleton(height: 150, radius: PesoTokens.radiusLG),
+                    SizedBox(height: 12),
+                    PesoSkeleton(height: 150, radius: PesoTokens.radiusLG),
+                  ],
                 )
               else if (_jobs.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 22),
-                  child: Text(
-                    'No saved postings yet. Create one above to make it available to job seekers.',
-                    style: TextStyle(color: Color(0xFF64748B)),
+                const PesoCard(
+                  child: PesoEmptyState(
+                    icon: Icons.work_outline_rounded,
+                    title: 'No saved postings yet',
+                    message:
+                        'Create one above to make it available to job seekers.',
                   ),
                 )
               else
                 LayoutBuilder(
                   builder: (context, constraints) {
                     final cardWidth = constraints.maxWidth >= 900
-                        ? (constraints.maxWidth - 12) / 2
+                        ? (constraints.maxWidth - 16) / 2
                         : constraints.maxWidth;
                     return Column(
                       children: [
                         Wrap(
-                          spacing: 12,
-                          runSpacing: 12,
+                          spacing: 16,
+                          runSpacing: 16,
                           children: _jobs
                               .take(_visibleJobs)
                               .map(
@@ -888,13 +807,13 @@ class _JobManagementSectionState extends State<JobManagementSection> {
                         if (_visibleJobs < _jobs.length)
                           Padding(
                             padding: const EdgeInsets.only(top: 16),
-                            child: OutlinedButton.icon(
+                            child: PesoButton(
+                              label:
+                                  'Show more saved jobs ($_visibleJobs/${_jobs.length})',
+                              icon: Icons.expand_more,
+                              variant: PesoButtonVariant.secondary,
                               onPressed: () =>
                                   setState(() => _visibleJobs += 24),
-                              icon: const Icon(Icons.expand_more),
-                              label: Text(
-                                'Show more saved jobs ($_visibleJobs/${_jobs.length})',
-                              ),
                             ),
                           ),
                       ],

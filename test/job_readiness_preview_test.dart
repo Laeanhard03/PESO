@@ -280,8 +280,11 @@ void main() {
     report['applicationSubmitted'] = true;
     await tester.pumpWidget(build());
     await tester.pump();
-    expect(find.textContaining('Application received by PESO'), findsOneWidget);
-    expect(find.text('Step 3 of 3 • Submitted'), findsOneWidget);
+    expect(
+      find.textContaining('Application saved – waiting for PESO report'),
+      findsOneWidget,
+    );
+    expect(find.text('Step 3 of 3 • Application saved'), findsOneWidget);
     expect(button, findsNothing);
     expect(tester.takeException(), isNull);
   });

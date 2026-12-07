@@ -2,6 +2,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../peso_services/app_toast.dart';
+import '../Reusable_Designs/peso_components.dart';
+import '../Reusable_Designs/peso_theme.dart';
 
 import '../../peso_services/auth_service.dart';
 import '../../peso_services/peso_role_policy.dart';
@@ -229,222 +231,114 @@ class _LoginFormState extends State<LoginForm> {
 
   @override
   Widget build(BuildContext context) {
-    final Color textColor = Colors.white;
-    final Color subtitleColor = Colors.white70;
+    final compact = MediaQuery.sizeOf(context).width < 600;
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          'Welcome Back',
-          style: TextStyle(
-            fontSize: 32,
-            fontWeight: FontWeight.w900,
-            color: textColor,
+    return AutofillGroup(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Sign in to JobKonek',
+            style: PesoType.pageTitle(context, compact: compact),
           ),
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 5),
-        Text(
-          'Access your PESO JobKonek portal',
-          style: TextStyle(color: subtitleColor, fontSize: 16),
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 35),
-        _buildModernTextField(
-          'Email Address',
-          Icons.email_outlined,
-          false,
-          controller: _emailController,
-        ),
-        const SizedBox(height: 20),
-        _buildModernTextField(
-          'Password',
-          Icons.lock_outline,
-          true,
-          controller: _passwordController,
-        ),
-        const SizedBox(height: 5),
-        Align(
-          alignment: Alignment.centerRight,
-          child: TextButton(
-            onPressed: _isLoading ? null : _forgotPassword,
-            child: Text(
-              'Forgot Password?',
-              style: TextStyle(
-                color: subtitleColor,
-                fontWeight: FontWeight.w600,
-              ),
+          const SizedBox(height: 6),
+          Text(
+            'Welcome back. Use the email address you registered with.',
+            style: PesoType.body(context),
+          ),
+          const SizedBox(height: 28),
+          _buildModernTextField(
+            'Email address',
+            Icons.email_outlined,
+            false,
+            controller: _emailController,
+          ),
+          const SizedBox(height: 16),
+          _buildModernTextField(
+            'Password',
+            Icons.lock_outline_rounded,
+            true,
+            controller: _passwordController,
+          ),
+          const SizedBox(height: 4),
+          Align(
+            alignment: Alignment.centerRight,
+            child: PesoButton(
+              label: 'Forgot password?',
+              variant: PesoButtonVariant.text,
+              onPressed: _isLoading ? null : _forgotPassword,
             ),
           ),
-        ),
-        const SizedBox(height: 10),
-        ElevatedButton(
-          onPressed: _isLoading ? null : _loginUser,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: widget.pesoGreen,
-            padding: const EdgeInsets.symmetric(vertical: 22),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(15),
-            ),
-            elevation: 0,
+          const SizedBox(height: 12),
+          PesoButton(
+            label: 'Sign in',
+            // Only the email sign-in shows a spinner; while Google is open
+            // this button is simply unavailable.
+            loading: _isLoading && !_googlePending,
+            onPressed: _isLoading ? null : _loginUser,
+            expand: true,
+            large: true,
           ),
-          child: _isLoading
-              ? const SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: CircularProgressIndicator(
-                    color: Colors.white,
-                    strokeWidth: 3,
-                  ),
-                )
-              : const Text(
-                  'Secure Login',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-        ),
-        const SizedBox(height: 18),
-        Row(
-          children: [
-            Expanded(
-              child: Divider(color: Colors.white.withValues(alpha: 0.25)),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Text(
-                'OR CONTINUE WITH',
-                style: TextStyle(
-                  color: subtitleColor,
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 1,
-                ),
-              ),
-            ),
-            Expanded(
-              child: Divider(color: Colors.white.withValues(alpha: 0.25)),
+          const SizedBox(height: 20),
+          const PesoOrDivider(),
+          const SizedBox(height: 20),
+          PesoGoogleButton(onPressed: _isLoading ? null : _loginWithGoogle),
+          if (_googlePending) ...[
+            const SizedBox(height: 8),
+            PesoButton(
+              label: 'Cancel Google sign-in / unlock form',
+              icon: Icons.close_rounded,
+              variant: PesoButtonVariant.text,
+              onPressed: _cancelGoogle,
             ),
           ],
-        ),
-        const SizedBox(height: 18),
-        SizedBox(
-          width: double.infinity,
-          child: OutlinedButton(
-            onPressed: _isLoading ? null : _loginWithGoogle,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: Colors.white,
-              side: BorderSide(color: Colors.white.withValues(alpha: 0.35)),
-              minimumSize: const Size(0, 56),
-              padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
-              alignment: Alignment.center,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
+          const SizedBox(height: 24),
+          Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text('New to JobKonek?', style: PesoType.body(context)),
+              PesoButton(
+                label: 'Create an account',
+                variant: PesoButtonVariant.text,
+                onPressed: widget.onSwitchToRegister,
               ),
-            ),
-            child: Row(
-              key: const ValueKey<String>('google-sign-in-content'),
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(Icons.g_mobiledata, size: 30),
-                const SizedBox(width: 8),
-                const Text('Google'),
-              ],
-            ),
-          ),
-        ),
-        if (_googlePending) ...[
-          const SizedBox(height: 10),
-          TextButton.icon(
-            onPressed: _cancelGoogle,
-            icon: const Icon(Icons.close_rounded, size: 18),
-            label: const Text('Cancel Google sign-in / unlock form'),
-            style: TextButton.styleFrom(foregroundColor: Colors.orangeAccent),
+            ],
           ),
         ],
-        const SizedBox(height: 30),
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 4,
-          runSpacing: 4,
-          children: [
-            const Text(
-              "Don't have an account? ",
-              style: TextStyle(color: Colors.white70, fontSize: 15),
-            ),
-            GestureDetector(
-              onTap: widget.onSwitchToRegister,
-              child: Text(
-                'Register Here',
-                style: TextStyle(
-                  color: Colors.greenAccent[400],
-                  fontWeight: FontWeight.bold,
-                  fontSize: 15,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ],
+      ),
     );
   }
 
   Widget _buildModernTextField(
-    String hint,
+    String label,
     IconData? icon,
     bool isPassword, {
     TextEditingController? controller,
   }) {
-    final Color fieldBg = widget.isLight
-        ? Colors.grey.shade100
-        : Colors.white.withValues(alpha: 0.05);
-    final Color borderColor = widget.isLight
-        ? Colors.grey.shade300
-        : Colors.white.withValues(alpha: 0.1);
-    final Color textColor = widget.isLight ? Colors.black87 : Colors.white;
-    final Color hintColor = widget.isLight ? Colors.black38 : Colors.white38;
-
     return TextField(
       controller: controller,
       obscureText: isPassword && _obscurePassword,
       keyboardType: isPassword
           ? TextInputType.visiblePassword
           : TextInputType.emailAddress,
-      style: TextStyle(color: textColor, fontSize: 16),
-      decoration: InputDecoration(
-        hintText: hint,
-        hintStyle: TextStyle(color: hintColor),
-        prefixIcon: icon != null
-            ? Icon(icon, color: hintColor, size: 22)
-            : null,
-        filled: true,
-        fillColor: fieldBg,
-        contentPadding: const EdgeInsets.symmetric(
-          vertical: 20,
-          horizontal: 20,
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(15),
-          borderSide: BorderSide(color: borderColor),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(15),
-          borderSide: BorderSide(color: borderColor),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(15),
-          borderSide: BorderSide(color: widget.pesoGreen, width: 2),
-        ),
+      autofillHints: isPassword
+          ? const [AutofillHints.password]
+          : const [AutofillHints.email],
+      textInputAction: isPassword ? TextInputAction.done : TextInputAction.next,
+      style: TextStyle(color: context.pesoTextPrimary, fontSize: 15.5),
+      decoration: pesoInputDecoration(
+        context,
+        label: label,
+        icon: icon,
         suffixIcon: isPassword
             ? IconButton(
+                tooltip: _obscurePassword ? 'Show password' : 'Hide password',
                 icon: Icon(
-                  _obscurePassword ? Icons.visibility_off : Icons.visibility,
-                  color: hintColor,
+                  _obscurePassword
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
                 ),
                 onPressed: () =>
                     setState(() => _obscurePassword = !_obscurePassword),

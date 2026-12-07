@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import '../../peso_services/peso_api_client.dart';
 import '../../peso_services/peso_auth_session.dart';
+import '../Reusable_Designs/peso_components.dart';
 
 /// Client-safe error for the Admin Gemini key manager. Never contains a
 /// submitted key or raw provider response.
@@ -563,34 +564,14 @@ class _GeminiApiKeyManagementSectionState
                     _buildConfigurationBanner(theme),
                     if (_modelQuota != null) ...[
                       const SizedBox(height: 12),
-                      Container(
+                      PesoNotice(
                         key: const Key('gemini-project-quota-warning'),
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFFF3E4),
-                          border: Border.all(color: const Color(0xFFEBC28A)),
-                          borderRadius: BorderRadius.circular(13),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.schedule_rounded,
-                              color: Color(0xFF8C490C),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                '$_activeModel: ${_modelQuota!['metric'] ?? 'Quota'} rate limit observed. '
-                                'Retry after ${_dateLabel(_modelQuota!['quotaUntil'])}. '
-                                '${_modelQuota!['scope'] == 'daily' ? 'Daily quota resets at midnight Pacific Time (3:00 PM PHT during daylight time, 4:00 PM otherwise).' : 'Availability depends on the provider reset and current usage.'}',
-                                style: const TextStyle(
-                                  color: Color(0xFF6D3910),
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+                        tone: PesoTone.warning,
+                        icon: Icons.schedule_rounded,
+                        message:
+                            '$_activeModel: ${_modelQuota!['metric'] ?? 'Quota'} rate limit observed. '
+                            'Retry after ${_dateLabel(_modelQuota!['quotaUntil'])}. '
+                            '${_modelQuota!['scope'] == 'daily' ? 'Daily quota resets at midnight Pacific Time (3:00 PM PHT during daylight time, 4:00 PM otherwise).' : 'Availability depends on the provider reset and current usage.'}',
                       ),
                     ],
                     if (_error != null) ...[
@@ -816,8 +797,11 @@ class _GeminiApiKeyManagementSectionState
                         : key['quotaScope'] == 'minute'
                         ? 'Per-minute quota'
                         : 'Quota limit detected'}; retry after ${_dateLabel(key['quotaUntil'])}',
-                    style: const TextStyle(
-                      color: Colors.deepOrange,
+                    style: TextStyle(
+                      color: PesoToneColors.of(
+                        context,
+                        PesoTone.warning,
+                      ).foreground,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -870,20 +854,9 @@ class _GeminiApiKeyManagementSectionState
   }
 
   Widget _messageBox(String message, {required bool isError}) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: isError
-            ? Colors.red.withValues(alpha: .08)
-            : Colors.green.withValues(alpha: .08),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: isError
-              ? Colors.red.withValues(alpha: .30)
-              : Colors.green.withValues(alpha: .30),
-        ),
-      ),
-      child: Text(message),
+    return PesoNotice(
+      message: message,
+      tone: isError ? PesoTone.danger : PesoTone.success,
     );
   }
 }

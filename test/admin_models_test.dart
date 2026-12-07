@@ -72,8 +72,22 @@ void main() {
     expect(tabs, contains(AdminTab.jobs));
     expect(tabs, contains(AdminTab.applications));
     expect(tabs, contains(AdminTab.siteContent));
-    expect(tabs, contains(AdminTab.settings));
     expect(tabs, contains(AdminTab.profile));
+    expect(tabs, contains(AdminTab.facebookImporter));
+    // No page is listed twice: Settings opens My Account, and retired tabs
+    // open the page that replaced them.
+    expect(tabs, isNot(contains(AdminTab.settings)));
+    expect(navItemFor(AdminTab.settings).tab, AdminTab.profile);
+    expect(navItemFor(AdminTab.ingestion).tab, AdminTab.jobs);
+    expect(navItemFor(AdminTab.export).tab, AdminTab.applications);
+    expect(navItemFor(AdminTab.platform).tab, AdminTab.geminiKeys);
+    expect(
+      kNavItems.map((item) => item.label).toSet().length,
+      kNavItems.length,
+    );
+    for (final group in AdminNavGroup.values) {
+      expect(kNavItems.any((item) => item.group == group), isTrue);
+    }
     expect(kNavItems.every((item) => item.label.isNotEmpty), isTrue);
     expect(kNavItems.every((item) => item.title.isNotEmpty), isTrue);
   });

@@ -5,8 +5,8 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../../peso_services/auth_service.dart';
-import '../Landingpage/landingpage_ui.dart';
 import 'admin_excel_live_preview.dart';
+import '../Login_register_pages/signed_out_home.dart';
 
 /// Bookmarkable private live spreadsheet route. A link carries no bearer
 /// token or applicant data. Firebase authenticates a visitor; the PESO API
@@ -144,7 +144,11 @@ class _AdminLiveApplicantsPageState extends State<AdminLiveApplicantsPage> {
       } catch (_) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Could not sign out. Check your connection and retry.')),
+            const SnackBar(
+              content: Text(
+                'Could not sign out. Check your connection and retry.',
+              ),
+            ),
           );
         }
         return;
@@ -152,10 +156,11 @@ class _AdminLiveApplicantsPageState extends State<AdminLiveApplicantsPage> {
     }
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const LandingPage()),
+      MaterialPageRoute(builder: (_) => signedOutHome()),
       (route) => false,
     );
   }
+
   Widget _buildLogin() => Center(
     child: SingleChildScrollView(
       padding: const EdgeInsets.all(20),
@@ -170,7 +175,7 @@ class _AdminLiveApplicantsPageState extends State<AdminLiveApplicantsPage> {
                 children: [
                   const Icon(
                     Icons.lock_outline,
-                    color: Color(0xFF236349),
+                    color: Color(0xFF006D37),
                     size: 36,
                   ),
                   const SizedBox(height: 14),

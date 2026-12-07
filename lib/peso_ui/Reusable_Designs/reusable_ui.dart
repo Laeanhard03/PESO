@@ -3,7 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'adaptive_nav_bar.dart';
 import 'design_tokens.dart';
-import '../Landingpage/landingpage_ui.dart';
+import '../Login_register_pages/signed_out_home.dart';
 
 export 'design_tokens.dart';
 export 'animated_entrance.dart';
@@ -431,7 +431,7 @@ Widget buildSidebarItem(
       if (isLogout) {
         Navigator.pushReplacement(
           context,
-          MaterialPageRoute(builder: (context) => const LandingPage()),
+          MaterialPageRoute(builder: (context) => signedOutHome()),
         );
       }
     },

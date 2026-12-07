@@ -12,11 +12,16 @@ class PesoApiException implements Exception {
     required this.statusCode,
     required this.code,
     required this.message,
+    this.details = const <String, dynamic>{},
   });
 
   final int statusCode;
   final String code;
   final String message;
+
+  /// The rest of the error body (for example missing fields or duplicate
+  /// warnings). Never contains credentials.
+  final Map<String, dynamic> details;
 
   @override
   String toString() => message;
@@ -148,6 +153,7 @@ class PesoApiClient {
           statusCode: response.statusCode,
           code: code,
           message: message,
+          details: payload,
         );
       }
       return payload;
@@ -617,6 +623,29 @@ class PesoApiClient {
     timeout: const Duration(seconds: 60),
   );
 
+  /// PESO Walk-in & LRA Desk details shown to job seekers.
+  static Future<Map<String, dynamic>> publicGetPesoDesk() => _request(
+    'GET',
+    '/api/public/peso-desk',
+    authenticated: false,
+    timeout: const Duration(seconds: 20),
+  );
+
+  static Future<Map<String, dynamic>> adminGetPesoDesk() => _request(
+    'GET',
+    '/api/admin/peso-desk',
+    timeout: const Duration(seconds: 30),
+  );
+
+  static Future<Map<String, dynamic>> adminSavePesoDesk(
+    Map<String, dynamic> desk,
+  ) => _request(
+    'PUT',
+    '/api/admin/peso-desk',
+    body: desk,
+    timeout: const Duration(seconds: 30),
+  );
+
   static Future<Map<String, dynamic>> adminGetLandingSiteContent() => _request(
     'GET',
     '/api/admin/site-content',
@@ -774,6 +803,111 @@ class PesoApiClient {
     },
     timeout: const Duration(seconds: 35),
   );
+
+  // ---- Facebook Job Importer (admin only) --------------------------------
+
+  static Future<Map<String, dynamic>> adminListFacebookImports({
+    String? search,
+    String? status,
+    String? from,
+    String? to,
+  }) => _request(
+    'GET',
+    '/api/admin/facebook-imports',
+    query: <String, String>{
+      if (search != null && search.trim().isNotEmpty) 'q': search.trim(),
+      if (status != null && status.isNotEmpty) 'status': status,
+      if (from != null && from.isNotEmpty) 'from': from,
+      if (to != null && to.isNotEmpty) 'to': to,
+    },
+    timeout: const Duration(seconds: 30),
+  );
+
+  static Future<Map<String, dynamic>> adminCheckFacebookLink(String url) =>
+      _request(
+        'POST',
+        '/api/admin/facebook-imports/check-link',
+        body: <String, dynamic>{'sourceUrl': url.trim()},
+        timeout: const Duration(seconds: 20),
+      );
+
+  /// Reads a post with the server's AI reader (or creates a blank draft when
+  /// [manual] is true). The posters (up to 5) are sent once and are not stored.
+  static Future<Map<String, dynamic>> adminCreateFacebookImport({
+    required String sourceUrl,
+    String pageName = '',
+    String postText = '',
+    List<Map<String, String>> images = const [],
+    bool manual = false,
+    bool recropLogo = false,
+  }) => _request(
+    'POST',
+    '/api/admin/facebook-imports',
+    body: <String, dynamic>{
+      'sourceUrl': sourceUrl.trim(),
+      'pageName': pageName.trim(),
+      'postText': postText,
+      if (images.isNotEmpty) 'images': images,
+      if (manual) 'mode': 'manual',
+      if (recropLogo) 'recropLogo': true,
+    },
+    timeout: const Duration(seconds: 150),
+  );
+
+  static Future<Map<String, dynamic>> adminUpdateFacebookImport(
+    String id,
+    Map<String, dynamic> fields,
+  ) => _request(
+    'PATCH',
+    '/api/admin/facebook-imports/${Uri.encodeComponent(id)}',
+    body: <String, dynamic>{'fields': fields},
+  );
+
+  static Future<Map<String, dynamic>> adminApproveFacebookImport(
+    String id, {
+    Map<String, dynamic>? fields,
+    bool confirmDuplicate = false,
+    bool? useLogo,
+    String? logoId,
+  }) => _request(
+    'POST',
+    '/api/admin/facebook-imports/${Uri.encodeComponent(id)}/approve',
+    body: <String, dynamic>{
+      'fields': ?fields,
+      if (confirmDuplicate) 'confirmDuplicate': true,
+      'useLogo': ?useLogo,
+      'logoId': ?logoId,
+    },
+  );
+
+  /// Replaces ([action] 'upload' with [image]), suggests the saved logo
+  /// ('saved') or removes ('remove') a draft's company logo. The server checks
+  /// and re-encodes every uploaded image.
+  static Future<Map<String, dynamic>> adminSetFacebookImportLogo(
+    String id, {
+    required String action,
+    Map<String, String>? image,
+  }) => _request(
+    'POST',
+    '/api/admin/facebook-imports/${Uri.encodeComponent(id)}/logo',
+    body: <String, dynamic>{'action': action, 'image': ?image},
+  );
+
+  static Future<Map<String, dynamic>> adminRejectFacebookImport(
+    String id, {
+    String reason = '',
+  }) => _request(
+    'POST',
+    '/api/admin/facebook-imports/${Uri.encodeComponent(id)}/reject',
+    body: <String, dynamic>{'reason': reason.trim()},
+  );
+
+  static Future<Map<String, dynamic>> adminArchiveFacebookImport(String id) =>
+      _request(
+        'POST',
+        '/api/admin/facebook-imports/${Uri.encodeComponent(id)}/archive',
+        body: const <String, dynamic>{},
+      );
 
   static Future<Map<String, dynamic>> adminSetJobStatus(
     String jobId, {

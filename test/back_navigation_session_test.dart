@@ -17,14 +17,12 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: UserProfile()));
     await tester.pump(const Duration(milliseconds: 600));
 
-    await tester.tap(find.byTooltip('Open dashboard navigation'));
-    await tester.pump(const Duration(milliseconds: 350));
-    await tester.pump(const Duration(milliseconds: 350));
-    final profileItem = find.byWidgetPredicate(
-      (widget) => widget is PopupMenuItem<int> && widget.value == 1,
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const Key('jobseeker-mobile-navigation')),
+        matching: find.text('AI Profile'),
+      ),
     );
-    expect(profileItem, findsOneWidget);
-    await tester.tap(profileItem);
     await tester.pump(const Duration(milliseconds: 650));
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.byType(UserAccountTab), findsOneWidget);

@@ -1,4 +1,4 @@
-package com.example.peso_prototype
+package com.pesomontalban.jobkonek
 
 import io.flutter.embedding.android.FlutterActivity
 

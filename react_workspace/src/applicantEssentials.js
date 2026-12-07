@@ -52,3 +52,22 @@ export function validateApplicantEssentials(data = {}, { nsrp = true } = {}) {
   }
   return missing;
 }
+
+/**
+ * Career answers the applicant already gave in the other editor (resume ↔
+ * NSRP), sent by Flutter so they are not asked twice. Unknown values are
+ * dropped rather than guessed.
+ */
+export function knownEssentialsFrom(raw) {
+  const data = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const skillsStage = skillsChoices.includes(data.skillsStage) ? data.skillsStage : '';
+  return {
+    education: educationChoices.includes(data.education) ? data.education : '',
+    experience: experienceChoices.includes(data.experience) ? data.experience : '',
+    skillsStage,
+    skills: skillsStage === skillsChoices[0] ? nonempty(data.skills).slice(0, 5000) : '',
+  };
+}
+
+export const hasKnownEssentials = known =>
+  Boolean(known.education || known.experience || known.skillsStage);

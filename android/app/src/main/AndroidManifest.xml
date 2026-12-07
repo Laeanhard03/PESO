@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Release builds need this to reach Firebase and the PESO API. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="PESO JobKonek"
         android:name="${applicationName}"

@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../peso_services/peso_api_client.dart';
 import 'profile_pdf_view.dart';
+import '../Reusable_Designs/peso_theme.dart';
 
 /// Owner-authenticated PDF/image preview with no popups or signed file URL.
 class ProfileDocumentDialog extends StatefulWidget {
@@ -32,7 +33,7 @@ class _ProfileDocumentDialogState extends State<ProfileDocumentDialog> {
   String? _loadError;
   bool _busy = true;
   bool _replacing = false;
-  Color get _green => const Color(0xFF236349);
+  Color get _green => const Color(0xFF006D37);
   String get _fileName =>
       widget.artifact['fileName']?.toString() ?? 'document.pdf';
   String get _category => widget.artifact['category']?.toString() ?? '';
@@ -188,9 +189,9 @@ class _ProfileDocumentDialogState extends State<ProfileDocumentDialog> {
                           _fileName,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Color(0xFF687E70),
-                            fontSize: 12,
+                          style: TextStyle(
+                            color: context.pesoTextSecondary,
+                            fontSize: 12.5,
                           ),
                         ),
                       ],
@@ -207,7 +208,7 @@ class _ProfileDocumentDialogState extends State<ProfileDocumentDialog> {
             const Divider(height: 1),
             Expanded(
               child: Container(
-                color: const Color(0xFFF3F6F4),
+                color: context.pesoInputSurface,
                 child: _busy
                     ? const Center(child: CircularProgressIndicator())
                     : _loadError != null
@@ -255,7 +256,9 @@ class _ProfileDocumentDialogState extends State<ProfileDocumentDialog> {
                       icon: const Icon(Icons.edit_note),
                       label: const Text('Edit NSRP form'),
                     ),
-                  if (widget.onReplacePdf != null && _category.startsWith('resume') && _isPdf)
+                  if (widget.onReplacePdf != null &&
+                      _category.startsWith('resume') &&
+                      _isPdf)
                     OutlinedButton.icon(
                       onPressed: _busy || _bytes == null
                           ? null
@@ -265,15 +268,23 @@ class _ProfileDocumentDialogState extends State<ProfileDocumentDialog> {
                     ),
                   if (_isPdf && widget.onReplacePdf == null)
                     OutlinedButton.icon(
-                      onPressed: _busy || _bytes == null ? null : () async {
-                        final bytes = _bytes;
-                        if (bytes == null) return;
-                        final opened = await ProfilePdfDownload.openForPrint(bytes);
-                        if (!opened && mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                            content: Text('Use the PDF viewer print control or download the PDF to print.')));
-                        }
-                      },
+                      onPressed: _busy || _bytes == null
+                          ? null
+                          : () async {
+                              final bytes = _bytes;
+                              if (bytes == null) return;
+                              final opened =
+                                  await ProfilePdfDownload.openForPrint(bytes);
+                              if (!opened && mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'Use the PDF viewer print control or download the PDF to print.',
+                                    ),
+                                  ),
+                                );
+                              }
+                            },
                       icon: const Icon(Icons.print_outlined),
                       label: const Text('Print PDF'),
                     ),
@@ -282,23 +293,24 @@ class _ProfileDocumentDialogState extends State<ProfileDocumentDialog> {
                     icon: const Icon(Icons.download_outlined),
                     label: const Text('Download PDF'),
                   ),
-                  if (widget.onReplacePdf != null) FilledButton.icon(
-                    style: FilledButton.styleFrom(backgroundColor: _green),
-                    onPressed: _replacing ? null : _replace,
-                    icon: _replacing
-                        ? const SizedBox(
-                            width: 17,
-                            height: 17,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Icon(Icons.upload_file_outlined),
-                    label: Text(
-                      _replacing ? 'Saving...' : 'Upload revised PDF',
+                  if (widget.onReplacePdf != null)
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(backgroundColor: _green),
+                      onPressed: _replacing ? null : _replace,
+                      icon: _replacing
+                          ? const SizedBox(
+                              width: 17,
+                              height: 17,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.upload_file_outlined),
+                      label: Text(
+                        _replacing ? 'Saving...' : 'Upload revised PDF',
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),

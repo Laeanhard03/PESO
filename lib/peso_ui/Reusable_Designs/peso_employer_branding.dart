@@ -1,6 +1,20 @@
 import 'package:flutter/material.dart';
 
+import '../../peso_services/peso_api_client.dart';
 import 'peso_theme.dart';
+
+/// The logo to show for a job: the saved logo URL, else a company logo
+/// confirmed by an admin in the Facebook Job Importer (served by the PESO API).
+/// Empty when there is none, so the card falls back to initials.
+String pesoJobLogoUrl(Map<String, dynamic> job) {
+  final saved = job['logoUrl']?.toString().trim() ?? '';
+  if (saved.isNotEmpty) return saved;
+  final path = job['companyLogoPath']?.toString().trim() ?? '';
+  if (!RegExp(r'^/api/public/company-logos/[a-fA-F0-9]{24}$').hasMatch(path)) {
+    return '';
+  }
+  return '${PesoApiClient.baseUrl}$path';
+}
 
 /// Official, locally bundled employer marks used when a saved job has no logo URL.
 /// A saved employer-provided URL always takes precedence in the UI.

@@ -88,7 +88,7 @@ class _SiteEntryNoticeDialogState extends State<SiteEntryNoticeDialog> {
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
-                color: const Color(0xFF174B37),
+                color: const Color(0xFF00552A),
                 child: Row(
                   children: [
                     const Icon(
@@ -237,7 +237,7 @@ class _SiteEntryNoticeDialogState extends State<SiteEntryNoticeDialog> {
                       child: FilledButton(
                         key: const Key('site-notice-accept'),
                         style: FilledButton.styleFrom(
-                          backgroundColor: const Color(0xFF174B37),
+                          backgroundColor: const Color(0xFF00552A),
                           foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(vertical: 13),
                           shape: RoundedRectangleBorder(
@@ -290,13 +290,13 @@ class CookieConsentBanner extends StatelessWidget {
       children: [
         Row(
           children: [
-            Icon(Icons.cookie_outlined, color: Color(0xFF174B37), size: 22),
+            Icon(Icons.cookie_outlined, color: Color(0xFF00552A), size: 22),
             SizedBox(width: 8),
             Expanded(
               child: Text(
                 'Cookies & browser storage',
                 style: TextStyle(
-                  color: Color(0xFF17352B),
+                  color: Color(0xFF0F2A1E),
                   fontWeight: FontWeight.w800,
                   fontSize: 15,
                 ),
@@ -308,7 +308,7 @@ class CookieConsentBanner extends StatelessWidget {
         Text(
           'We use essential storage for sign-in and saved choices. Optional analytics and advertising cookies are off in this prototype.',
           style: TextStyle(
-            color: Color(0xFF52675D),
+            color: Color(0xFF4A5E54),
             fontSize: 12,
             height: 1.35,
           ),
@@ -325,7 +325,7 @@ class CookieConsentBanner extends StatelessWidget {
         padding: EdgeInsets.zero,
         visualDensity: VisualDensity.compact,
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        textStyle: const TextStyle(fontSize: 12),
+        textStyle: const TextStyle(fontFamily: 'Inter', fontSize: 12),
       ),
       child: const Text('Privacy details'),
     );
@@ -337,13 +337,13 @@ class CookieConsentBanner extends StatelessWidget {
             key: const Key('cookie-essential-only'),
             onPressed: onEssentialOnly,
             style: OutlinedButton.styleFrom(
-              foregroundColor: const Color(0xFF174B37),
+              foregroundColor: const Color(0xFF00552A),
               side: const BorderSide(color: Color(0xFFB8CFC1)),
               minimumSize: const Size(0, 40),
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
               visualDensity: VisualDensity.compact,
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              textStyle: const TextStyle(fontSize: 12),
+              textStyle: const TextStyle(fontFamily: 'Inter', fontSize: 12),
             ),
             child: const Text('Essential only', maxLines: 1, softWrap: false),
           ),
@@ -354,13 +354,13 @@ class CookieConsentBanner extends StatelessWidget {
             key: const Key('cookie-accept-all'),
             onPressed: onAcceptAll,
             style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFF174B37),
+              backgroundColor: const Color(0xFF00552A),
               foregroundColor: Colors.white,
               minimumSize: const Size(0, 40),
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
               visualDensity: VisualDensity.compact,
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              textStyle: const TextStyle(fontSize: 12),
+              textStyle: const TextStyle(fontFamily: 'Inter', fontSize: 12),
             ),
             child: const Text('Accept all', maxLines: 1, softWrap: false),
           ),

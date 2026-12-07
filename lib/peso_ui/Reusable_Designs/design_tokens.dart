@@ -11,31 +11,54 @@ class PesoTokens {
   // COLOR PALETTE
   // ============================================================
 
-  /// Primary brand green — DOLE/PESO official green.
-  static const Color brandGreen = Color(0xFF236349);
+  /// Brand typeface, bundled in pubspec.yaml (lib/assets/fonts).
+  static const String fontFamily = 'Inter';
 
-  /// Darker green for active states and emphasis.
-  static const Color brandGreenDark = Color(0xFF174B37);
+  /// Primary brand green (JobKonek #006D37): main actions, active nav.
+  static const Color brandGreen = Color(0xFF006D37);
 
-  /// Lighter green for backgrounds and hover states.
-  static const Color brandGreenLight = Color(0xFFE7F1EB);
+  /// Darker green for pressed/active states and dark hero surfaces.
+  static const Color brandGreenDark = Color(0xFF00552A);
 
-  /// Very light green for subtle accents.
-  static const Color brandGreenPale = Color(0xFFF0F6F2);
+  /// Deepest brand green, for photo duotones behind white text.
+  static const Color brandGreenDeep = Color(0xFF00321A);
+
+  /// Lighter green for selected backgrounds and hover states.
+  static const Color brandGreenLight = Color(0xFFE3F3E9);
+
+  /// Very light green for subtle section tints.
+  static const Color brandGreenPale = Color(0xFFF1F8F4);
+
+  /// Secondary green (#2ECC71): positive states, progress, match highlights.
+  /// Use on dark surfaces or as a fill; it is too light for text on white.
+  static const Color brandGreenBright = Color(0xFF2ECC71);
+
+  /// Gold accent (#D6A441): meaningful highlights only (e.g. "New", top match).
+  static const Color accentGold = Color(0xFFD6A441);
+
+  /// Gold that meets 4.5:1 contrast for small text on light surfaces.
+  static const Color accentGoldText = Color(0xFF8A6218);
+
+  /// Soft gold tint for badges behind [accentGoldText].
+  static const Color accentGoldSoft = Color(0xFFFBF3E2);
 
   /// Neutral text colors.
-  static const Color textPrimary = Color(0xFF17352B);
-  static const Color textSecondary = Color(0xFF52675D);
-  static const Color textMuted = Color(0xFF667B70);
+  static const Color textPrimary = Color(0xFF0F2A1E);
+  static const Color textSecondary = Color(0xFF4A5E54);
+  static const Color textMuted = Color(0xFF63766C);
   static const Color textOnGreen = Colors.white;
 
   /// Surface colors.
   static const Color surfaceWhite = Colors.white;
-  static const Color surfaceNeutral = Color(0xFFF5F7F5);
-  static const Color surfaceDark = Color(0xFF17352B);
+  static const Color surfaceNeutral = Color(0xFFF8FAFB);
+  static const Color surfaceDark = Color(0xFF0F2A1E);
+
+  /// Hairline borders for cards, inputs and dividers.
+  static const Color borderSubtle = Color(0xFFE2E8E5);
+  static const Color borderStrong = Color(0xFFC9D5CF);
 
   /// Status colors.
-  static const Color successGreen = Color(0xFF236349);
+  static const Color successGreen = Color(0xFF006D37);
   static const Color warningAmber = Color(0xFFF59E0B);
   static const Color errorRed = Color(0xFFDC2626);
   static const Color infoBlue = Color(0xFF2563EB);
@@ -58,11 +81,11 @@ class PesoTokens {
   static const double space24 = 96;
 
   /// Semantic spacing aliases.
-  static const double spacingXS = space1;   // 4
-  static const double spacingSM = space2;   // 8
-  static const double spacingMD = space4;   // 16
-  static const double spacingLG = space6;   // 24
-  static const double spacingXL = space8;   // 32
+  static const double spacingXS = space1; // 4
+  static const double spacingSM = space2; // 8
+  static const double spacingMD = space4; // 16
+  static const double spacingLG = space6; // 24
+  static const double spacingXL = space8; // 32
   static const double spacing2XL = space10; // 40
   static const double spacing3XL = space12; // 48
   static const double spacing4XL = space16; // 64
@@ -79,9 +102,9 @@ class PesoTokens {
   static const double radiusFull = 9999;
 
   /// Semantic radius aliases.
-  static const double radiusCard = radiusLG;      // 16
-  static const double radiusButton = radiusMD;  // pill
-  static const double radiusInput = radiusMD;     // 12
+  static const double radiusCard = radiusLG; // 16
+  static const double radiusButton = radiusMD; // pill
+  static const double radiusInput = radiusMD; // 12
   static const double radiusContainer = radiusXL; // 20
 
   // ============================================================
@@ -130,53 +153,63 @@ class PesoTokens {
 
   /// Display / Hero headlines.
   static const TextStyle displayLarge = TextStyle(
-    fontSize: 64,
-    fontWeight: FontWeight.w900,
+    fontFamily: fontFamily,
+    fontSize: 60,
+    fontWeight: FontWeight.w800,
     height: 1.05,
-    letterSpacing: -1.5,
+    letterSpacing: -1.8,
     color: textPrimary,
   );
 
   static const TextStyle displayMedium = TextStyle(
-    fontSize: 48,
-    fontWeight: FontWeight.w900,
+    fontFamily: fontFamily,
+    fontSize: 46,
+    fontWeight: FontWeight.w800,
     height: 1.1,
-    letterSpacing: -1,
+    letterSpacing: -1.2,
     color: textPrimary,
   );
 
   static const TextStyle displaySmall = TextStyle(
+    fontFamily: fontFamily,
     fontSize: 36,
-    fontWeight: FontWeight.w800,
+    fontWeight: FontWeight.w700,
     height: 1.15,
-    letterSpacing: -0.5,
+    letterSpacing: -0.8,
     color: textPrimary,
   );
 
   /// Section headlines.
   static const TextStyle headlineLarge = TextStyle(
+    fontFamily: fontFamily,
     fontSize: 32,
-    fontWeight: FontWeight.w800,
+    fontWeight: FontWeight.w700,
     height: 1.2,
+    letterSpacing: -0.6,
     color: textPrimary,
   );
 
   static const TextStyle headlineMedium = TextStyle(
+    fontFamily: fontFamily,
     fontSize: 28,
     fontWeight: FontWeight.w700,
     height: 1.25,
+    letterSpacing: -0.4,
     color: textPrimary,
   );
 
   static const TextStyle headlineSmall = TextStyle(
+    fontFamily: fontFamily,
     fontSize: 24,
     fontWeight: FontWeight.w700,
     height: 1.3,
+    letterSpacing: -0.3,
     color: textPrimary,
   );
 
   /// Body text.
   static const TextStyle bodyLarge = TextStyle(
+    fontFamily: fontFamily,
     fontSize: 18,
     fontWeight: FontWeight.w400,
     height: 1.6,
@@ -184,6 +217,7 @@ class PesoTokens {
   );
 
   static const TextStyle bodyMedium = TextStyle(
+    fontFamily: fontFamily,
     fontSize: 16,
     fontWeight: FontWeight.w400,
     height: 1.5,
@@ -191,6 +225,7 @@ class PesoTokens {
   );
 
   static const TextStyle bodySmall = TextStyle(
+    fontFamily: fontFamily,
     fontSize: 14,
     fontWeight: FontWeight.w400,
     height: 1.5,
@@ -199,6 +234,7 @@ class PesoTokens {
 
   /// Label / UI text.
   static const TextStyle labelLarge = TextStyle(
+    fontFamily: fontFamily,
     fontSize: 14,
     fontWeight: FontWeight.w600,
     height: 1.4,
@@ -207,6 +243,7 @@ class PesoTokens {
   );
 
   static const TextStyle labelMedium = TextStyle(
+    fontFamily: fontFamily,
     fontSize: 12,
     fontWeight: FontWeight.w600,
     height: 1.4,
@@ -215,6 +252,7 @@ class PesoTokens {
   );
 
   static const TextStyle labelSmall = TextStyle(
+    fontFamily: fontFamily,
     fontSize: 11,
     fontWeight: FontWeight.w600,
     height: 1.4,
@@ -224,6 +262,7 @@ class PesoTokens {
 
   /// Navigation / button text.
   static const TextStyle navLabel = TextStyle(
+    fontFamily: fontFamily,
     fontSize: 14,
     fontWeight: FontWeight.w500,
     height: 1.4,
@@ -231,6 +270,7 @@ class PesoTokens {
   );
 
   static const TextStyle navLabelActive = TextStyle(
+    fontFamily: fontFamily,
     fontSize: 14,
     fontWeight: FontWeight.w700,
     height: 1.4,
@@ -238,6 +278,7 @@ class PesoTokens {
   );
 
   static const TextStyle buttonLarge = TextStyle(
+    fontFamily: fontFamily,
     fontSize: 18,
     fontWeight: FontWeight.w700,
     height: 1.3,
@@ -245,6 +286,7 @@ class PesoTokens {
   );
 
   static const TextStyle buttonMedium = TextStyle(
+    fontFamily: fontFamily,
     fontSize: 16,
     fontWeight: FontWeight.w600,
     height: 1.3,
@@ -302,10 +344,10 @@ class PesoTokens {
   static const double heroMinHeightCompact = 560;
 
   /// Logo sizes.
-  static const double logoSizeLarge = 72;     // Hero / desktop header
-  static const double logoSizeMedium = 56;    // Desktop header / footer
-  static const double logoSizeSmall = 48;     // Mobile header / cards
-  static const double logoSizeHero = 88;      // Prominent hero icon
+  static const double logoSizeLarge = 72; // Hero / desktop header
+  static const double logoSizeMedium = 56; // Desktop header / footer
+  static const double logoSizeSmall = 48; // Mobile header / cards
+  static const double logoSizeHero = 88; // Prominent hero icon
 
   // ============================================================
   // HELPER METHODS
@@ -313,18 +355,25 @@ class PesoTokens {
 
   static EdgeInsets horizontalPadding(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
-    if (width < breakpointCompact) return const EdgeInsets.symmetric(horizontal: space4);
-    if (width < breakpointDesktop) return const EdgeInsets.symmetric(horizontal: space6);
+    if (width < breakpointCompact) {
+      return const EdgeInsets.symmetric(horizontal: space4);
+    }
+    if (width < breakpointDesktop) {
+      return const EdgeInsets.symmetric(horizontal: space6);
+    }
     return const EdgeInsets.symmetric(horizontal: space10);
   }
 
   static EdgeInsets pagePadding(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
     if (width < breakpointCompact) return const EdgeInsets.all(space4);
-    if (width < breakpointDesktop) return const EdgeInsets.symmetric(horizontal: space6, vertical: space8);
+    if (width < breakpointDesktop) {
+      return const EdgeInsets.symmetric(horizontal: space6, vertical: space8);
+    }
     return const EdgeInsets.symmetric(horizontal: space10, vertical: space10);
   }
 }
+
 /// Immutable instance facade used by reusable widgets; constants live in PesoTokens.
 class PesoDesignTokens {
   const PesoDesignTokens();
@@ -333,6 +382,8 @@ class PesoDesignTokens {
   final Color brandGreenDark = PesoTokens.brandGreenDark;
   final Color brandGreenLight = PesoTokens.brandGreenLight;
   final Color brandGreenPale = PesoTokens.brandGreenPale;
+  final Color brandGreenBright = PesoTokens.brandGreenBright;
+  final Color accentGold = PesoTokens.accentGold;
   final Color textPrimary = PesoTokens.textPrimary;
   final Color textSecondary = PesoTokens.textSecondary;
   final Color textMuted = PesoTokens.textMuted;
@@ -429,6 +480,8 @@ class PesoDesignTokens {
   final double logoSizeSmall = PesoTokens.logoSizeSmall;
   final double logoSizeHero = PesoTokens.logoSizeHero;
 
-  EdgeInsets horizontalPadding(BuildContext context) => PesoTokens.horizontalPadding(context);
-  EdgeInsets pagePadding(BuildContext context) => PesoTokens.pagePadding(context);
+  EdgeInsets horizontalPadding(BuildContext context) =>
+      PesoTokens.horizontalPadding(context);
+  EdgeInsets pagePadding(BuildContext context) =>
+      PesoTokens.pagePadding(context);
 }

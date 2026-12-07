@@ -70,7 +70,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Navbar theme toggle switches app themes on desktop and mobile', (
+  testWidgets('Navbar has no theme toggle and follows the chosen theme', (
     tester,
   ) async {
     addTearDown(() => PesoTheme.themeMode.value = ThemeMode.light);
@@ -97,29 +97,35 @@ void main() {
       setSize(tester, width, 850);
       PesoTheme.themeMode.value = ThemeMode.light;
       await tester.pumpWidget(themedApp());
-      final darkModeButton = find.byKey(
-        Key(width < 850 ? 'theme-mode-toggle' : 'theme-mode-dark'),
-      );
-      final lightModeButton = find.byKey(
-        Key(width < 850 ? 'theme-mode-toggle' : 'theme-mode-light'),
-      );
+      // Theme is chosen once in the first-visit prompt or in Settings.
+      for (final key in <String>[
+        'theme-mode-toggle',
+        'theme-mode-dark',
+        'theme-mode-light',
+        'theme-mode-toggle-group',
+      ]) {
+        expect(find.byKey(Key(key)), findsNothing);
+      }
       expect(
         Theme.of(tester.element(find.byKey(const Key('theme-mode-probe'))))
             .brightness,
         Brightness.light,
       );
-      expect(find.byTooltip('Switch to dark mode'), findsOneWidget);
 
-      await tester.tap(darkModeButton);
+      PesoTheme.setMode(ThemeMode.dark);
       await tester.pumpAndSettle();
       expect(
         Theme.of(tester.element(find.byKey(const Key('theme-mode-probe'))))
             .brightness,
         Brightness.dark,
       );
-      expect(find.byTooltip('Switch to light mode'), findsOneWidget);
+      expect(
+        tester.takeException(),
+        isNull,
+        reason: 'Dark navbar overflow at $width',
+      );
 
-      await tester.tap(lightModeButton);
+      PesoTheme.setMode(ThemeMode.light);
       await tester.pumpAndSettle();
       expect(
         Theme.of(tester.element(find.byKey(const Key('theme-mode-probe'))))
@@ -518,18 +524,15 @@ void main() {
     expect(
       find.descendant(
         of: downloadSection,
-        matching: find.text('Get the PESO JobKonek app'),
+        matching: find.text('Use JobKonek on your phone'),
       ),
       findsOneWidget,
     );
-    expect(
-      find.text('For Android phones (Android 8.0 or newer)'),
-      findsOneWidget,
-    );
-    expect(find.text('How to install'), findsOneWidget);
-    expect(find.text('Scan or open the link'), findsOneWidget);
-    expect(find.text('Download PESO-JobKonek.apk'), findsOneWidget);
-    expect(find.text('Install the app'), findsOneWidget);
+    expect(find.text('Works in any phone browser'), findsOneWidget);
+    expect(find.text('How to use it on your phone'), findsOneWidget);
+    expect(find.text('Scan the QR code'), findsOneWidget);
+    expect(find.text('Add it to your home screen'), findsOneWidget);
+    expect(find.text('Sign in anytime'), findsOneWidget);
     expect(
       find.descendant(
         of: downloadSection,
@@ -538,7 +541,11 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Copy link'), findsNothing);
-    expect(find.text('Download for Android'), findsOneWidget);
+    expect(find.text('Open JobKonek website'), findsOneWidget);
+    // No APK is published yet, so the page must not promise one.
+    expect(find.textContaining('.apk'), findsNothing);
+    expect(find.textContaining('Verified municipal build'), findsNothing);
+    expect(find.text('Download for Android'), findsNothing);
     final desktopQrRect = tester.getRect(
       find.byKey(const Key('peso-download-qr-code')),
     );
@@ -568,7 +575,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const Key('peso-download-app')));
     await tester.pumpAndSettle();
-    expect(find.text('Get the PESO JobKonek app'), findsOneWidget);
+    expect(find.text('Use JobKonek on your phone'), findsOneWidget);
     final mobileQrRect = tester.getRect(
       find.byKey(const Key('peso-download-qr-code')),
     );
@@ -638,13 +645,13 @@ void main() {
     expect(find.text('The JobKonek Advantage'), findsOneWidget);
     expect(
       find.text(
-        'Built specifically for Rodriguez, Rizal jobseekers and PESO Montalban coordinators.',
+        'Built specifically for jobseekers of Rodriguez (Montalban), Rizal.',
       ),
       findsOneWidget,
     );
     expect(find.text('01 • SMART MATCH'), findsOneWidget);
     expect(find.text('02 • UPSKILLING'), findsOneWidget);
-    expect(find.text('03 • COMPLIANT'), findsOneWidget);
+    expect(find.text('03 • PESO-READY'), findsOneWidget);
     final firstFeatureIcon = find.byKey(
       const ValueKey<String>('about-feature-icon-0'),
     );
@@ -723,7 +730,7 @@ void main() {
     expect(find.text('About JobKonek'), findsOneWidget);
     await tester.ensureVisible(find.text('The JobKonek Advantage'));
     await tester.pumpAndSettle();
-    expect(find.text('03 • COMPLIANT'), findsOneWidget);
+    expect(find.text('03 • PESO-READY'), findsOneWidget);
     await tester.ensureVisible(
       find.byKey(const ValueKey<String>('developer-card-3')),
     );
