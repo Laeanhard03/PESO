@@ -83,3 +83,5 @@ firestore-debug.log
 /docs/qa_browser/
 /mini_ai/bin/
 /backend/scripts/qa-list-local-browser-accounts.mjs
+.vercel
+.env*
