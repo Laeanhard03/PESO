@@ -1683,6 +1683,7 @@ class _SectionCard extends StatelessWidget {
   final Widget? trailing;
   final Widget child;
   const _SectionCard({
+    super.key,
     this.title,
     this.icon,
     this.iconColor,
@@ -1757,7 +1758,12 @@ class _KpiCard extends StatefulWidget {
   final Color color;
   final String? subtitle;
   final Color? subtitleColor;
+
+  /// When set, the card is a button (Dashboard: filter the applicant table).
+  final VoidCallback? onTap;
+  final bool selected;
   const _KpiCard({
+    super.key,
     required this.label,
     required this.numericValue,
     this.suffix = '',
@@ -1765,6 +1771,8 @@ class _KpiCard extends StatefulWidget {
     required this.color,
     this.subtitle,
     this.subtitleColor,
+    this.onTap,
+    this.selected = false,
   });
 
   @override
@@ -1776,7 +1784,8 @@ class _KpiCardState extends State<_KpiCard> {
 
   @override
   Widget build(BuildContext context) {
-    return MouseRegion(
+    final card = MouseRegion(
+      cursor: widget.onTap == null ? MouseCursor.defer : SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
       child: AnimatedContainer(
@@ -1785,10 +1794,15 @@ class _KpiCardState extends State<_KpiCard> {
         transform: Matrix4.translationValues(0, _hover ? -4 : 0, 0),
         padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: widget.selected ? widget.color.withValues(alpha: 0.06) : Colors.white,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: _hover ? widget.color.withValues(alpha: 0.35) : _C.slate200,
+            width: widget.selected ? 2 : 1,
+            color: widget.selected
+                ? widget.color
+                : _hover
+                ? widget.color.withValues(alpha: 0.35)
+                : _C.slate200,
           ),
           boxShadow: [
             BoxShadow(
@@ -1853,6 +1867,17 @@ class _KpiCardState extends State<_KpiCard> {
             ],
           ],
         ),
+      ),
+    );
+    if (widget.onTap == null) return card;
+    return Semantics(
+      button: true,
+      selected: widget.selected,
+      label: '${widget.label}: show these applicants',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: card,
       ),
     );
   }
@@ -2564,6 +2589,42 @@ class _ApplicantAnalyticsSectionState extends State<ApplicantAnalyticsSection> {
   String _barangayFilter = 'All';
   int _visibleApplicantRows = 12;
 
+  /// Set by tapping a Dashboard card: all | matched | low | reviewed.
+  String _statusFilter = 'all';
+  final GlobalKey _applicantTableKey = GlobalKey();
+
+  static const Map<String, String> _statusFilterLabels = {
+    'matched': 'Matched to a job',
+    'low': 'Low qualification',
+    'reviewed': 'Reviewed (counted in the match rate)',
+  };
+
+  bool _matchesStatusFilter(Applicant a) => switch (_statusFilter) {
+    'matched' => a.matchStatus == 'matched',
+    'low' => a.matchStatus == 'not_matched',
+    'reviewed' => a.matchStatus == 'matched' || a.matchStatus == 'not_matched',
+    _ => true,
+  };
+
+  /// Tap a card: show only those applicants and scroll to the table.
+  /// Tapping the same card again shows everyone.
+  void _showStatus(String filter) {
+    setState(() {
+      _statusFilter = _statusFilter == filter ? 'all' : filter;
+      _visibleApplicantRows = 12;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _applicantTableKey.currentContext;
+      if (target != null && target.mounted) {
+        unawaited(Scrollable.ensureVisible(
+          target,
+          duration: const Duration(milliseconds: 400),
+          curve: Curves.easeOut,
+        ));
+      }
+    });
+  }
+
   List<Applicant> get _filtered => _barangayFilter == 'All'
       ? widget.applicants
       : widget.applicants.where((a) => a.barangay == _barangayFilter).toList();
@@ -2644,7 +2705,7 @@ class _ApplicantAnalyticsSectionState extends State<ApplicantAnalyticsSection> {
       );
     }
 
-    final recent = [...filtered]
+    final recent = [...filtered.where(_matchesStatusFilter)]
       ..sort((a, b) => b.registeredDate.compareTo(a.registeredDate));
     final recentTop = recent.take(_visibleApplicantRows).toList();
 
@@ -2661,13 +2722,19 @@ class _ApplicantAnalyticsSectionState extends State<ApplicantAnalyticsSection> {
 
     final kpiCards = [
       _KpiCard(
+        key: const Key('dashboard-kpi-all'),
         label: 'REGISTERED JOB SEEKERS',
         numericValue: filtered.length,
         icon: Icons.groups_outlined,
         color: _C.slate900,
         subtitle: 'Saved MongoDB job-seeker profiles',
+        selected: _statusFilter == 'all',
+        onTap: () => _showStatus('all'),
       ),
       _KpiCard(
+        key: const Key('dashboard-kpi-matched'),
+        selected: _statusFilter == 'matched',
+        onTap: () => _showStatus('matched'),
         label: 'MATCHED TO A JOB',
         numericValue: matched,
         icon: Icons.check_circle_outline,
@@ -2676,6 +2743,9 @@ class _ApplicantAnalyticsSectionState extends State<ApplicantAnalyticsSection> {
         subtitleColor: _C.emerald600,
       ),
       _KpiCard(
+        key: const Key('dashboard-kpi-low'),
+        selected: _statusFilter == 'low',
+        onTap: () => _showStatus('low'),
         label: 'LOW QUALIFICATION',
         numericValue: notMatched,
         icon: Icons.cancel_outlined,
@@ -2683,6 +2753,9 @@ class _ApplicantAnalyticsSectionState extends State<ApplicantAnalyticsSection> {
         subtitle: 'Reviewed but no qualifying job found',
       ),
       _KpiCard(
+        key: const Key('dashboard-kpi-reviewed'),
+        selected: _statusFilter == 'reviewed',
+        onTap: () => _showStatus('reviewed'),
         label: 'MATCH RATE',
         numericValue: matchRate,
         suffix: '%',
@@ -2905,6 +2978,7 @@ class _ApplicantAnalyticsSectionState extends State<ApplicantAnalyticsSection> {
           FadeSlideEntrance(
             delayMs: 540,
             child: _SectionCard(
+              key: _applicantTableKey,
               title: 'Applicant Registrations, Resumes & Matching Records',
               icon: Icons.list_alt_outlined,
               trailing: OutlinedButton.icon(
@@ -2924,7 +2998,37 @@ class _ApplicantAnalyticsSectionState extends State<ApplicantAnalyticsSection> {
               ),
               child: Column(
                 children: [
-                  if (recentTop.isEmpty)
+                  if (_statusFilter != 'all')
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Showing: ${_statusFilterLabels[_statusFilter]} (${recent.length})',
+                              key: const Key('dashboard-status-filter-label'),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: _C.slate700,
+                              ),
+                            ),
+                          ),
+                          TextButton.icon(
+                            key: const Key('dashboard-status-filter-clear'),
+                            onPressed: () => _showStatus('all'),
+                            icon: const Icon(Icons.close, size: 16),
+                            label: const Text('Show all'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (recentTop.isEmpty && _statusFilter != 'all')
+                    const PesoEmptyState(
+                      icon: Icons.filter_alt_off_outlined,
+                      title: 'No applicants in this group',
+                      message: 'Tap "Show all" to see every registered job seeker.',
+                    )
+                  else if (recentTop.isEmpty)
                     const PesoEmptyState(
                       icon: Icons.person_search_outlined,
                       title: 'No applicant records yet',
