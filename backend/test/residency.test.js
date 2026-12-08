@@ -38,3 +38,23 @@ test('document status honors saved content independently of AI',()=>{
  assert.equal(result.resumeSubmitted,true);
  assert.equal(result.formSubmitted,true);
 });
+
+test('a Montalban address on the resume qualifies the applicant (no admin wait)', async () => {
+  const { isVerifiedResident, effectiveResidencyStatus, residencyBasis, resumeShowsMontalban } =
+    await import('../src/residency.js');
+  const fromAi = { residency: { status: 'pending' }, aiProfile: { address: '12 Mabini St., Balite', city: 'Montalban, Rizal' } };
+  assert.equal(isVerifiedResident(fromAi), true);
+  assert.equal(effectiveResidencyStatus(fromAi), 'verified');
+  assert.equal(residencyBasis(fromAi), 'resume');
+  const builder = { resumeData: { fields: [{ section: 'CONTACT', label: 'Address', value: 'Brgy. San Jose, Rodriguez, Rizal' }] } };
+  assert.equal(resumeShowsMontalban(builder), true);
+  // A surname or a work address is not a home address.
+  assert.equal(resumeShowsMontalban({ aiProfile: { fullName: 'Ana Rodriguez', city: 'Marikina' } }), false);
+  assert.equal(resumeShowsMontalban({ resumeData: { fields: [
+    { section: 'WORK EXPERIENCE', label: 'Company', value: 'Montalban Hardware' }] } }), false);
+  assert.equal(isVerifiedResident({ aiProfile: { city: 'Quezon City' } }), false);
+  // An admin's rejection still wins.
+  const rejected = { ...fromAi, residency: { status: 'rejected' } };
+  assert.equal(isVerifiedResident(rejected), false);
+  assert.equal(effectiveResidencyStatus(rejected), 'rejected');
+});

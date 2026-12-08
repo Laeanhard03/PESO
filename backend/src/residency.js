@@ -53,7 +53,45 @@ export function residencyStatus(profile) {
   return RESIDENCY_STATES.includes(status) ? status : 'needs_review';
 }
 
+// "Montalban" or "Rodriguez, Rizal" written in the applicant's own address.
+// "Rodriguez" alone is not enough: it is also a common surname.
+const MONTALBAN_PATTERN = /\bmontalban\b|\brodriguez\s*,?\s*rizal\b/i;
+const ADDRESS_LABEL = /address|location|city|municipal|residen|contact|personal|lives?\b|home/i;
+
+/**
+ * PESO rule (2026-12-08): an applicant whose resume gives a Montalban
+ * (Rodriguez, Rizal) address qualifies as a resident without waiting for an
+ * admin. Read from the AI reading of the resume (home address and city only,
+ * never an employer or school address) and from the address lines of a
+ * Resume Builder resume.
+ */
+export function resumeShowsMontalban(profile) {
+  const ai = profile?.aiProfile && typeof profile.aiProfile === 'object' ? profile.aiProfile : {};
+  if (MONTALBAN_PATTERN.test([ai.address, ai.city].filter(Boolean).join(' '))) return true;
+  const fields = Array.isArray(profile?.resumeData?.fields) ? profile.resumeData.fields : [];
+  return fields.some((field) => field && typeof field === 'object' &&
+    ADDRESS_LABEL.test(String(field.label || '') + ' ' + String(field.section || '')) &&
+    MONTALBAN_PATTERN.test(String(field.value || '')));
+}
+
+/**
+ * The status shown to the applicant and admin: an admin decision wins;
+ * otherwise a Montalban address on the resume makes the applicant verified.
+ */
+export function effectiveResidencyStatus(profile) {
+  const status = residencyStatus(profile);
+  if (status === 'verified' || status === 'rejected') return status;
+  return resumeShowsMontalban(profile) ? 'verified' : status;
+}
+
+export function residencyBasis(profile) {
+  const status = residencyStatus(profile);
+  if (status === 'verified' || status === 'rejected') return 'admin';
+  return resumeShowsMontalban(profile) ? 'resume' : 'none';
+}
+
 export function isVerifiedResident(profile) {
+  if (residencyStatus(profile) !== 'rejected' && resumeShowsMontalban(profile)) return true;
   return residencyStatus(profile) === 'verified' &&
     normalizeMunicipality(profile?.municipality || profile?.residency?.municipality) === 'Rodriguez' &&
     Boolean(normalizeBarangay(profile?.barangay || profile?.residency?.barangay)) &&

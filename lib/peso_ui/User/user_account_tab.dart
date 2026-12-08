@@ -1320,8 +1320,13 @@ class _UserAccountTabState extends State<UserAccountTab> {
             const SizedBox(height: 12),
             PesoNotice(
               tone: PesoTone.info,
-              message:
-                  'Residency status: $residencyStatus. PESO verifies residency separately; a dropdown is not proof.',
+              message: residencyStatus == 'verified'
+                  ? (residency is Map && residency['basis'] == 'resume'
+                        ? 'Residency: verified. Your resume shows a Montalban (Rodriguez, Rizal) address.'
+                        : 'Residency: verified by PESO.')
+                  : residencyStatus == 'rejected'
+                  ? 'Residency: not verified by PESO. Visit the PESO office if this is a mistake.'
+                  : 'Residency: not yet verified. Put your Montalban home address on your resume, or PESO will check it.',
             ),
             const SizedBox(height: 24),
             _fieldRow(

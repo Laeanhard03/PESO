@@ -6,26 +6,18 @@ abstract final class SiteConsentPreferences {
   static const FlutterSecureStorage _storage = FlutterSecureStorage();
 
   static const String _noticeKey = 'peso.site-notice.acknowledgement.v1';
-  static const String _noticeVersion = 'prototype-2026-10-26-v1';
+  static const String _noticeVersion = 'prototype-2026-12-08-v2';
   static const String _cookieKey = 'peso.site-cookie-choice.v1';
 
   static bool _noticeAcknowledgedThisSession = false;
   static String? _cookieChoiceThisSession;
 
-  static Future<bool> hasAcknowledgedNotice() async {
-    if (_noticeAcknowledgedThisSession) return true;
-    try {
-      final stored = await _storage.read(key: _noticeKey);
-      if (stored == _noticeVersion) {
-        _noticeAcknowledgedThisSession = true;
-        return true;
-      }
-    } catch (_) {
-      // If secure browser storage is unavailable, continue with session-only
-      // acknowledgement rather than blocking access to the public page.
-    }
-    return false;
-  }
+  /// The Privacy Notice and Terms appear on every page load, before the theme
+  /// (dark mode) choice and the guide. Accepting only lasts for this page
+  /// session. The "Don't show this again" checkbox is still saved (see
+  /// [isNoticeRemembered]) but no longer hides the notice.
+  static Future<bool> hasAcknowledgedNotice() async =>
+      _noticeAcknowledgedThisSession;
 
   static Future<bool> isNoticeRemembered() async {
     try {

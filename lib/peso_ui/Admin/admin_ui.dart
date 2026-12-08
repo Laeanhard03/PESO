@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'admin_notification_bell.dart';
 
 import 'admin_excel_live_preview.dart';
 import 'admin_pdf_link_ingestion.dart';
@@ -1032,6 +1033,14 @@ class _AdminDashboardState extends State<AdminDashboard> {
                               ),
                               onProfileTap: () =>
                                   setState(() => _activeTab = AdminTab.profile),
+                              notifications: AdminNotificationBell(
+                                onOpen: (item) => setState(
+                                  () => _activeTab =
+                                      item['kind'] == 'registration'
+                                      ? AdminTab.users
+                                      : AdminTab.applications,
+                                ),
+                              ),
                               menuKey: isWide ? null : _adminMenuTourKey,
                               onMenuTap: isWide
                                   ? null
@@ -1469,6 +1478,7 @@ class _TopBar extends StatelessWidget {
   final VoidCallback? onHelpTap;
   final VoidCallback? onProfileTap;
   final GlobalKey? menuKey;
+  final Widget? notifications;
   const _TopBar({
     required this.title,
     required this.subtitle,
@@ -1476,6 +1486,7 @@ class _TopBar extends StatelessWidget {
     this.onHelpTap,
     this.onProfileTap,
     this.menuKey,
+    this.notifications,
   });
 
   @override
@@ -1543,6 +1554,7 @@ class _TopBar extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
+          ?notifications,
           IconButton(
             key: const Key('admin-start-spotlight'),
             tooltip: 'Guide me through Admin',

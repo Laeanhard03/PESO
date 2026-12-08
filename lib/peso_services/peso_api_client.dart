@@ -562,6 +562,19 @@ class PesoApiClient {
   }
 
   /// Recent authoritative application status notifications; owner scoped.
+  /// Notifications with read state and the unread count.
+  static Future<Map<String, dynamic>> getNotifications({int limit = 30}) =>
+      _request(
+        'GET',
+        '/api/notifications',
+        query: <String, String>{'limit': limit.clamp(1, 50).toString()},
+        timeout: const Duration(seconds: 20),
+      );
+
+  /// "Mark all as read" for the signed-in applicant.
+  static Future<Map<String, dynamic>> markNotificationsSeen() =>
+      _request('POST', '/api/notifications/seen', body: const <String, dynamic>{});
+
   static Future<List<Map<String, dynamic>>> listNotifications({
     int limit = 30,
   }) async {
@@ -582,6 +595,40 @@ class PesoApiClient {
   }
 
   /// Lists only applications attached to the currently authenticated Firebase UID.
+  /// Readiness, email preview and status of "Send Application to PESO".
+  static Future<Map<String, dynamic>> getPesoSubmission(String applicationId) =>
+      _request(
+        'GET',
+        '/api/applications/${Uri.encodeComponent(applicationId)}/peso-submission',
+        timeout: const Duration(seconds: 60),
+      );
+
+  /// The server sends the email; this only confirms it. Sent once per job.
+  static Future<Map<String, dynamic>> sendPesoSubmission(String applicationId) =>
+      _request(
+        'POST',
+        '/api/applications/${Uri.encodeComponent(applicationId)}/peso-submission',
+        body: const <String, dynamic>{'confirm': true},
+        timeout: const Duration(seconds: 90),
+      );
+
+  /// Admin bell: new registrations, applications and PESO submissions.
+  static Future<Map<String, dynamic>> adminListNotifications({int limit = 50}) =>
+      _request(
+        'GET',
+        '/api/admin/notifications',
+        query: <String, String>{'limit': limit.toString()},
+      );
+
+  static Future<Map<String, dynamic>> adminMarkNotificationsRead({
+    List<String> ids = const <String>[],
+    bool all = false,
+  }) => _request(
+    'POST',
+    '/api/admin/notifications/read',
+    body: all ? const <String, dynamic>{'all': true} : <String, dynamic>{'ids': ids},
+  );
+
   static Future<Map<String, dynamic>> listMyApplications({
     int limit = 50,
     String? pageToken,

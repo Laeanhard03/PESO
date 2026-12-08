@@ -432,9 +432,14 @@ test('notification records are scoped to the owner and open a saved application'
   assert.equal(mine.status, 200);
   assert.ok(Array.isArray(mine.body.notifications));
   assert.ok(mine.body.notifications.length >= 1);
-  assert.ok(mine.body.notifications.every((notice) =>
-    notice.kind === 'application' && notice.target === 'outcomes' &&
+  const applicationNotices = mine.body.notifications.filter((notice) => notice.kind === 'application');
+  assert.ok(applicationNotices.length >= 1);
+  assert.ok(applicationNotices.every((notice) => notice.target === 'outcomes' &&
     notice.applicationId && notice.id === 'application:' + notice.applicationId));
+  // Other kinds are only the applicant's own residency / PESO sending notices.
+  assert.ok(mine.body.notifications.every((notice) =>
+    ['application', 'peso_submission', 'residency'].includes(notice.kind)));
+  assert.equal(typeof mine.body.unreadCount, 'number');
   assert.ok(mine.body.notifications.every((notice) =>
     notice.message && !notice.message.includes('foreign-job')));
   const anonymous = await request('/api/notifications');

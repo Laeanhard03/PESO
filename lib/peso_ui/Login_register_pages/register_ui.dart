@@ -325,6 +325,13 @@ class _RegisterFormState extends State<RegisterForm> {
   }
 
   String _friendlyError(Object error) {
+    final rawMessage = error.toString();
+    if (rawMessage.contains('missing initial state') ||
+        rawMessage.contains('signInWithRedirect') ||
+        rawMessage.contains('sessionStorage')) {
+      return 'Google sign-in could not complete in this browser. '
+          'Please sign in with your email and password instead.';
+    }
     if (error is FirebaseAuthException) {
       switch (error.code) {
         case 'email-already-in-use':
@@ -338,6 +345,11 @@ class _RegisterFormState extends State<RegisterForm> {
         case 'popup-closed-by-user':
         case 'web-context-cancelled':
           return 'Sign-in was cancelled.';
+        case 'unsupported-platform':
+        case 'operation-not-supported-in-this-environment':
+        case 'web-storage-unsupported':
+          return 'Google sign-in is not available on this device. '
+              'Please use your email and password instead.';
       }
       return error.message ?? 'Registration failed. Please try again.';
     }

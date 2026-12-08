@@ -375,6 +375,19 @@ class _UserVacancyCardState extends State<UserVacancyCard> {
         label: location,
         compact: compactCard,
       ),
+      // How well this job fits the saved NSRP Form 1 and resume (1–100%).
+      if (job['qualificationScore'] is int && !isHistorical) ...[
+        SizedBox(height: compactCard ? 4 : 6),
+        PesoStatusChip(
+          key: ValueKey<String>('vacancy-fit-${job['id'] ?? title}'),
+          label: '${job['qualificationScore']}% fit',
+          tone: (job['qualificationScore'] as int) >= 50
+              ? PesoTone.success
+              : PesoTone.warning,
+          icon: Icons.auto_awesome_rounded,
+          dense: true,
+        ),
+      ],
       if (employmentType.isNotEmpty || (vacancies?.isNotEmpty ?? false)) ...[
         SizedBox(height: compactCard ? 3 : 4),
         _VacancyMeta(

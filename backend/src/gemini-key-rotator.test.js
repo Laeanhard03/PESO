@@ -202,6 +202,32 @@ test('quota exhaustion retries once on the configured fallback model', async () 
   ]);
 });
 
+test('a busy model (503 high demand) falls back to the configured model', async () => {
+  const store = createStore([makeKey('key-a'), makeKey('key-b')]);
+  const models = [];
+  const rotator = createGeminiKeyRotator({
+    store,
+    decryptKey,
+    providerCall: async ({ model }) => {
+      models.push(model);
+      if (model === 'gemini-3.5-flash') throw providerError(503, 'UNAVAILABLE');
+      return { profile: { fullName: 'Lite Model' } };
+    },
+    fallbackModel: 'gemini-3.5-flash-lite',
+    maxAttempts: 1,
+    now: () => 5000,
+    sleep: async () => {},
+  });
+  const result = await rotator.generate({
+    operation: 'profile_extraction',
+    model: 'gemini-3.5-flash',
+    payload: { parts: [] },
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.model, 'gemini-3.5-flash-lite');
+  assert.deepEqual(models, ['gemini-3.5-flash', 'gemini-3.5-flash-lite']);
+});
+
 test('fallback model is not used for a non-quota failure', async () => {
   const store = createStore([makeKey('key-a'), makeKey('key-b')]);
   const models = [];

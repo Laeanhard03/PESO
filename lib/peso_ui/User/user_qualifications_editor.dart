@@ -150,6 +150,8 @@ void markReadinessReportsForRecheck(
     outcome.remove('modelVersion');
     outcome.remove('modelReviewNotes');
     outcome.remove('aiMatchingProblem');
+    // An action plan belongs to the old score; it is rebuilt after a recheck.
+    outcome.remove('actionPlan');
     outcome['aiMatchingStatus'] = 'needs_recheck';
     outcome['message'] =
         '$reason Recheck this job to see a current trained-model review. You can still apply through PESO.';

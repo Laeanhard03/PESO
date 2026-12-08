@@ -348,6 +348,8 @@ void main() {
       );
       await tester.pumpWidget(page());
       expect(find.text('Promising qualification alignment'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('readiness-details-toggle')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('readiness-details-toggle')));
       await tester.pumpAndSettle();
       expect(find.textContaining('77/100'), findsOneWidget);
@@ -425,6 +427,8 @@ void main() {
         ),
       );
       await tester.pumpWidget(page());
+      await tester.ensureVisible(find.byKey(const Key('readiness-details-toggle')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('readiness-details-toggle')));
       await tester.pumpAndSettle();
       expect(
@@ -476,6 +480,8 @@ void main() {
           ),
         ),
       );
+      await tester.ensureVisible(find.byKey(const Key('readiness-details-toggle')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('readiness-details-toggle')));
       await tester.pumpAndSettle();
       expect(

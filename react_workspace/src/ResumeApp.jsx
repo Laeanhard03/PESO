@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef } from "react";
 import { loadHtmlToImage, loadJsPdf, warmUpPdfTools } from "./pdfTools.js";
-import { isSelectInputEvent, sendToFlutter } from './flutterBridge.js';
-import { validateResumePhoto } from './resumePhotoValidation.js';
+import { isEmbeddedInApp, isSelectInputEvent, PREFILL_WAIT_MS, sendToFlutter } from './flutterBridge.js';
+import { resumePhotoProblem, validateResumePhoto } from './resumePhotoValidation.js';
 import { applicantCareerEntries, educationChoices, experienceChoices, hasKnownEssentials, knownEssentialsFrom, skillsChoices, validateApplicantEssentials } from './applicantEssentials.js';
 
 // Registration values inherited from the Flutter shell (URL query string).
@@ -110,6 +110,15 @@ export default function ResumeApp() {
   const pendingRestoreRef = useRef(null);
   const restoringRef = useRef(false);
   const draftFieldsRef = useRef({});
+  // One submit at a time: a second tap while the PDF renders is ignored.
+  const submittingRef = useRef(false);
+  const [submitNotice, setSubmitNotice] = useState({ tone: '', message: '' });
+  // Saved answers arrive from the app shortly after the page opens. Block
+  // the editor until then so a late restore cannot overwrite new typing.
+  const prefillAppliedRef = useRef(false);
+  const [waitingForSaved, setWaitingForSaved] = useState(isEmbeddedInApp);
+  // Text typed in each design, kept when the applicant switches designs.
+  const templateTextsRef = useRef({});
   useEffect(() => {
     draftFieldsRef.current = {
       activeTemplate, photo, careerEducation, experienceStatus, skillsStage, careerSkills,
@@ -158,6 +167,10 @@ export default function ResumeApp() {
         return;
       }
       if (data.event !== 'resume-prefill') return;
+      // Apply saved answers once; a repeated "ready" must not overwrite typing.
+      if (prefillAppliedRef.current) return;
+      prefillAppliedRef.current = true;
+      setWaitingForSaved(false);
       if (typeof data.ownerUid === 'string' && data.ownerUid) ownerUidRef.current = data.ownerUid;
       // Answers already given in the NSRP form are reused, not asked again.
       const known = knownEssentialsFrom(data.knownEssentials);
@@ -235,7 +248,10 @@ export default function ResumeApp() {
     window.addEventListener('online', goOnline);
     sendToFlutter({ status: 'ready', kind: 'resume_builder' });
     warmUpPdfTools();
+    // If the app never answers (offline, signed out), unlock the editor anyway.
+    const unlock = window.setTimeout(() => setWaitingForSaved(false), PREFILL_WAIT_MS);
     return () => {
+      window.clearTimeout(unlock);
       document.removeEventListener('input', schedule);
       document.removeEventListener('change', schedule);
       window.removeEventListener('message', onMessage);
@@ -244,6 +260,59 @@ export default function ResumeApp() {
     };
   // Current controlled values are read through draftFieldsRef after debounce.
   }, []);
+
+  // Switching designs remounts the editable text. Keep what was typed:
+  // reopening a design restores its own text, and the name and contact
+  // details typed in the previous design move to the new one.
+  const pendingSwitchRef = useRef(null);
+  const readTypedKeys = () => {
+    const typed = {};
+    document.querySelectorAll('#resume-node [data-prefill-key]').forEach(node => {
+      const value = String(node.innerText || '').replace(/s+/g, ' ').trim();
+      const sample = String(node.getAttribute('data-template-default') || '').trim();
+      if (value && value !== sample) typed[node.getAttribute('data-prefill-key')] = value;
+    });
+    if (!typed.fullName && (typed.firstName || typed.lastName)) {
+      typed.fullName = [typed.firstName, typed.lastName].filter(Boolean).join(' ');
+    }
+    if (typed.fullName && !typed.firstName && !typed.lastName) {
+      const parts = typed.fullName.split(' ');
+      typed.firstName = parts.length > 1 ? parts.slice(0, -1).join(' ') : parts[0];
+      typed.lastName = parts.length > 1 ? parts[parts.length - 1] : '';
+    }
+    return typed;
+  };
+  const switchTemplate = id => {
+    if (id === activeTemplate || isProcessing) return;
+    templateTextsRef.current[activeTemplate] = Array.from(
+      document.querySelectorAll('#resume-node [contenteditable]'),
+    ).map(node => String(node.innerText || ''));
+    pendingSwitchRef.current = { template: id, typed: readTypedKeys() };
+    if (ownerUidRef.current) {
+      const draft = snapshotDraft();
+      lastDraftRef.current = draft;
+      sendToFlutter({ status: 'draft', kind: 'resume_builder', formData: draft });
+    }
+    setActiveTemplate(id);
+  };
+  useEffect(() => {
+    const pending = pendingSwitchRef.current;
+    if (!pending || pending.template !== activeTemplate) return;
+    pendingSwitchRef.current = null;
+    const nodes = Array.from(document.querySelectorAll('#resume-node [contenteditable]'));
+    const saved = templateTextsRef.current[activeTemplate];
+    if (Array.isArray(saved)) {
+      nodes.forEach((node, index) => {
+        if (typeof saved[index] === 'string') node.textContent = saved[index];
+      });
+    }
+    document.querySelectorAll('#resume-node [data-prefill-key]').forEach(node => {
+      const value = pending.typed[node.getAttribute('data-prefill-key')];
+      if (value) node.textContent = value;
+    });
+    // Let the draft autosave record the moved text.
+    document.dispatchEvent(new Event('input', { bubbles: true }));
+  }, [activeTemplate]);
 
   useEffect(() => {
     const pending = pendingRestoreRef.current;
@@ -327,6 +396,8 @@ export default function ResumeApp() {
 
   // Generate the PDF, extract editable resume content, and return both to Flutter.
   const handleCompleteResume = async () => {
+    if (submittingRef.current || waitingForSaved) return;
+    setSubmitNotice({ tone: '', message: '' });
     // Unedited resume-template examples do not constitute applicant facts.
     const readRealValue = key => {
       const node = document.querySelector(`#resume-node [data-prefill-key="${key}"]`);
@@ -346,12 +417,30 @@ export default function ResumeApp() {
       skills: careerSkills.trim(),
     };
     const missing = validateApplicantEssentials(essentialSnapshot, { nsrp: false });
+    // A resume is not sent without the applicant's own verified photo.
+    const photoMissing = resumePhotoProblem({ photo, status: photoValidation.status, checking: isPhotoChecking });
+    if (photoMissing) missing.unshift(photoMissing);
     if (missing.length) {
       setMissingEssentials(missing);
-      document.getElementById('resume-applicant-essentials')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      // Name and contact are typed on the resume itself: outline those spots.
+      const onResume = { firstName: ['firstName', 'lastName', 'fullName'], email: ['email', 'phone'] };
+      const resumeKeys = missing.flatMap(item => onResume[item.key] || []);
+      const firstOnResume = resumeKeys.length
+        ? document.querySelector(resumeKeys.map(key => '#resume-node [data-prefill-key="' + key + '"]').join(', '))
+        : null;
+      resumeKeys.forEach(key => document.querySelectorAll('#resume-node [data-prefill-key="' + key + '"]')
+        .forEach(node => node.setAttribute('data-validation-error', '')));
+      const onlyResumeFields = missing.every(item => onResume[item.key] || item.key === 'photo');
+      const target = photoMissing
+        ? document.getElementById('resume-photo-controls')
+        : onlyResumeFields && firstOnResume ? firstOnResume : document.getElementById('resume-applicant-essentials');
+      target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
+    document.querySelectorAll('#resume-node [data-validation-error]')
+      .forEach(node => node.removeAttribute('data-validation-error'));
     setMissingEssentials([]);
+    submittingRef.current = true;
     setIsProcessing(true);
     const zoomWrapper = document.getElementById('zoom-wrapper');
     const originalTransform = zoomWrapper?.style.transform ?? '';
@@ -502,9 +591,17 @@ export default function ResumeApp() {
 
       const normalize = (value) => String(value ?? '').replace(/\s+/g, ' ').trim();
       const editables = Array.from(document.querySelectorAll('[contenteditable="true"]'));
+      // Some templates (Richard) lay out PROFILE / WORK EXPERIENCE / EDUCATION
+      // without a <section>: use the nearest heading above the text instead,
+      // so job matching still knows which part of the resume it came from.
+      const headings = Array.from(document.querySelectorAll('#resume-node h3'));
+      const headingAbove = node => headings.filter(heading => heading !== node &&
+        !heading.contains(node) &&
+        (heading.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)).pop();
       const extractedFields = editables.map((node, index) => {
         const section = node.closest('section');
-        const sectionTitle = normalize(section?.querySelector('h3')?.innerText) || 'Resume details';
+        const sectionTitle = normalize(section?.querySelector('h3')?.innerText) ||
+          normalize(node.closest('h3') ? '' : headingAbove(node)?.innerText) || 'Resume details';
         const value = normalize(node.innerText);
         const templateDefault = normalize(node.getAttribute('data-template-default'));
         const parent = node.parentElement;
@@ -560,34 +657,63 @@ export default function ResumeApp() {
         } : null,
       });
 
+      // Messages are shown on the page: Android WebViews do not display
+      // window.alert, so an alert would look like a button that did nothing.
       if (!delivered) {
-        const missingBridgeMessage = resumePdfBase64
-          ? 'The resume PDF was generated, but no Flutter app was detected to save the resume data. Open the resume builder from PESO JobKonek to sync it to your profile.'
-          : 'The resume details were extracted, but no Flutter app was detected to save them. Open the resume builder from PESO JobKonek to sync it to your profile.';
-        alert(pdfWarning ? missingBridgeMessage + '\\n' + pdfWarning : missingBridgeMessage);
+        setSubmitNotice({ tone: 'error', message: 'This resume was not opened from the JobKonek app, so it could not be saved to your profile. Open the resume builder from JobKonek to save it.' });
       } else if (pdfWarning) {
-        alert('Your resume details were sent to PESO JobKonek, but ' +
-          pdfWarning + '. The saved resume fields can still be processed by AI.');
+        setSubmitNotice({ tone: 'warning', message: 'Your resume details were sent to JobKonek, but ' + pdfWarning + '. Your saved details can still be read.' });
       }
     } catch (error) {
       console.error('Resume PDF or data extraction failed:', error);
-      alert('Could not generate your resume. Please check the browser console and try again.');
+      setSubmitNotice({ tone: 'error', message: 'We could not prepare your resume. Your text is still here. Please tap the button again.' });
     } finally {
       sampleWarningNode?.remove();
       if (zoomWrapper) zoomWrapper.style.transform = originalTransform;
+      submittingRef.current = false;
       setIsProcessing(false);
     }
   };
 
+  const clearMissing = key => setMissingEssentials(previous => {
+    const next = previous.filter(item => item.key !== key &&
+      !(key === 'skillsStage' && item.key === 'skills'));
+    return next.length === previous.length ? previous : next;
+  });
+
+  // Typing a name or contact on the resume clears its red outline.
+  useEffect(() => {
+    const onType = event => {
+      const node = event.target?.closest?.('#resume-node [data-prefill-key]');
+      if (!node || !node.hasAttribute('data-validation-error')) return;
+      node.removeAttribute('data-validation-error');
+      const key = node.getAttribute('data-prefill-key');
+      clearMissing(['email', 'phone'].includes(key) ? 'email' : 'firstName');
+    };
+    document.addEventListener('input', onType);
+    return () => document.removeEventListener('input', onType);
+  }, []);
+
   const currentPhoto = photo;
 
   return (
-    <div className="min-h-screen bg-neutral-100 text-neutral-800 flex flex-col font-sans">
-      {/* Top Toolbar */}
-      <header className="print:hidden sticky top-0 z-50 bg-white border-b border-neutral-200 px-6 py-3 flex flex-wrap items-center justify-between shadow-sm gap-4">
+    <div className="min-h-screen bg-neutral-100 text-neutral-800 flex flex-col font-sans pb-32">
+      {waitingForSaved && (
+        <div role="status" aria-live="polite" data-testid="resume-loading-saved"
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-white/80 backdrop-blur-sm">
+          <div className="rounded-2xl bg-white border border-emerald-200 shadow-xl px-6 py-5 text-center">
+            <div className="mx-auto mb-3 h-8 w-8 rounded-full border-4 border-emerald-200 border-t-emerald-700 animate-spin" aria-hidden="true" />
+            <p className="font-bold text-slate-900">Loading your saved details…</p>
+            <p className="text-sm text-slate-600 mt-1">The editor will be ready in a moment.</p>
+          </div>
+        </div>
+      )}
+      {/* Top Toolbar. Sticky only on wide screens: on phones a tall sticky
+          bar would cover half of the resume while typing. */}
+      <header className="print:hidden sm:sticky top-0 z-50 bg-white border-b border-neutral-200 px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between shadow-sm gap-3">
         {/* Template Selectors */}
         <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <span className="text-xs font-bold uppercase tracking-wider text-neutral-400 mr-1">Design:</span>
+          <span className="text-xs font-bold uppercase tracking-wider text-neutral-500 mr-1">Design:</span>
           {[
             { id: "sally", label: "1. Teal Wave" },
             { id: "emily", label: "2. Warm Editorial" },
@@ -596,15 +722,11 @@ export default function ResumeApp() {
           ].map((t) => (
             <button
               key={t.id}
-              onClick={() => {
-                if (ownerUidRef.current) {
-                  const draft = snapshotDraft();
-                  lastDraftRef.current = draft;
-                  sendToFlutter({ status: 'draft', kind: 'resume_builder', formData: draft });
-                }
-                setActiveTemplate(t.id);
-              }}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+              type="button"
+              aria-pressed={activeTemplate === t.id}
+              disabled={isProcessing || waitingForSaved}
+              onClick={() => switchTemplate(t.id)}
+              className={`min-h-11 px-3 rounded-md text-sm font-semibold transition-colors disabled:opacity-60 ${
                 activeTemplate === t.id
                   ? "bg-neutral-900 text-white shadow-sm"
                   : "bg-neutral-100 text-neutral-600 hover:bg-neutral-200"
@@ -618,42 +740,47 @@ export default function ResumeApp() {
         {/* Zoom Controls & Actions */}
         <div className="flex flex-wrap items-center gap-3">
           <span data-testid="resume-draft-status" role="status"
-            className="text-xs font-semibold text-green-900">
+            className="text-sm font-semibold text-green-900">
             Draft: {draftStatus}
             {draftStatus === 'Sync Failed' && (
-              <button className="ml-2 underline" type="button"
+              <button className="ml-2 min-h-11 px-2 underline" type="button"
                 onClick={() => sendToFlutter({ status: 'draft', kind: 'resume_builder',
                   formData: lastDraftRef.current || snapshotDraft() })}>Retry</button>
             )}
           </span>
-          <div className="flex items-center bg-neutral-100 rounded-lg p-1 border border-neutral-200 text-xs">
+          <div className="flex items-center bg-neutral-100 rounded-lg p-1 border border-neutral-200 text-sm" aria-label="Resume zoom controls">
             <button
+              type="button"
               onClick={() => setZoom((prev) => Math.max(0.4, prev - 0.1))}
-              className="px-2.5 py-1 rounded hover:bg-white text-neutral-700 font-bold"
-              title="Zoom Out"
+              className="min-w-11 min-h-10 rounded hover:bg-white text-neutral-700 font-bold text-base"
+              aria-label="Zoom out"
             >
               -
             </button>
             <span className="px-2 font-mono text-neutral-600">{Math.round(zoom * 100)}%</span>
             <button
+              type="button"
               onClick={() => setZoom((prev) => Math.min(1.8, prev + 0.1))}
-              className="px-2.5 py-1 rounded hover:bg-white text-neutral-700 font-bold"
-              title="Zoom In"
+              className="min-w-11 min-h-10 rounded hover:bg-white text-neutral-700 font-bold text-base"
+              aria-label="Zoom in"
             >
               +
             </button>
             <button
+              type="button"
               onClick={() => setZoom(1)}
-              className="px-2 py-1 ml-1 text-neutral-500 hover:text-neutral-900 border-l border-neutral-300"
+              className="min-h-10 px-3 ml-1 text-neutral-600 hover:text-neutral-900 border-l border-neutral-300"
             >
               Reset
             </button>
           </div>
 
           <button
-            onClick={() => fileInputRef.current.click()}
-            disabled={isPhotoChecking || isProcessing}
-            className="px-3 py-1.5 bg-neutral-100 hover:bg-neutral-200 text-neutral-700 text-xs font-semibold rounded-md border border-neutral-300 disabled:opacity-50 disabled:cursor-wait"
+            id="resume-photo-controls"
+            type="button"
+            onClick={() => { clearMissing('photo'); fileInputRef.current?.click(); }}
+            disabled={isPhotoChecking || isProcessing || waitingForSaved}
+            className="min-h-11 px-4 bg-neutral-100 hover:bg-neutral-200 text-neutral-800 text-sm font-semibold rounded-md border border-neutral-300 disabled:opacity-50 disabled:cursor-wait"
           >
             {isPhotoChecking ? 'Checking photo…' : 'Change Photo'}
           </button>
@@ -665,20 +792,6 @@ export default function ResumeApp() {
             className="hidden"
           />
 
-          <button
-            onClick={handleCompleteResume}
-            disabled={isProcessing}
-            className="px-4 py-1.5 bg-green-600 hover:bg-green-700 text-white text-xs font-bold rounded-md shadow transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {isProcessing ? (
-              <span>Preparing PDF & continuing...</span>
-            ) : (
-              <>
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
-                Download PDF & Continue
-              </>
-            )}
-          </button>
         </div>
         <p className="mt-2 w-full text-xs text-slate-500">
           Use a JPG or PNG under 2 MB with one clear face. Photo checks run locally in your browser.
@@ -720,7 +833,7 @@ export default function ResumeApp() {
         <div className="grid sm:grid-cols-2 gap-3 mt-4">
           <label className="text-sm font-semibold">Highest schooling <span className="text-rose-600" aria-hidden="true">*</span>
             <select aria-label="Resume highest education" aria-required="true" aria-invalid={missingEssentials.some(item => item.key === 'education')} style={missingEssentials.some(item => item.key === 'education') ? { borderColor: '#dc2626', boxShadow: '0 0 0 1px #dc2626' } : undefined} value={careerEducation}
-              onChange={event => { setCareerEducation(event.target.value); setMissingEssentials([]); }}
+              onChange={event => { setCareerEducation(event.target.value); clearMissing('education'); }}
               className="mt-1 w-full border border-gray-300 rounded-lg p-3 bg-white">
               <option value="">Choose your education</option>
               {educationChoices.map(v => <option key={v} value={v}>{v}</option>)}
@@ -728,7 +841,7 @@ export default function ResumeApp() {
           </label>
           <label className="text-sm font-semibold">Work experience <span className="text-rose-600" aria-hidden="true">*</span>
             <select aria-label="Resume work experience" aria-required="true" aria-invalid={missingEssentials.some(item => item.key === 'experience')} style={missingEssentials.some(item => item.key === 'experience') ? { borderColor: '#dc2626', boxShadow: '0 0 0 1px #dc2626' } : undefined} value={experienceStatus}
-              onChange={event => { setExperienceStatus(event.target.value); setMissingEssentials([]); }}
+              onChange={event => { setExperienceStatus(event.target.value); clearMissing('experience'); }}
               className="mt-1 w-full border border-gray-300 rounded-lg p-3 bg-white">
               <option value="">Select your situation</option>
               {experienceChoices.map(v => <option key={v} value={v}>{v}</option>)}
@@ -736,7 +849,7 @@ export default function ResumeApp() {
           </label>
           <label className="text-sm font-semibold sm:col-span-2">Skills and training <span className="text-rose-600" aria-hidden="true">*</span>
             <select aria-label="Resume skills stage" aria-required="true" aria-invalid={missingEssentials.some(item => item.key === 'skillsStage')} style={missingEssentials.some(item => item.key === 'skillsStage') ? { borderColor: '#dc2626', boxShadow: '0 0 0 1px #dc2626' } : undefined} value={skillsStage}
-              onChange={event => { setSkillsStage(event.target.value); setMissingEssentials([]); }}
+              onChange={event => { setSkillsStage(event.target.value); clearMissing('skillsStage'); }}
               className="mt-1 w-full border border-gray-300 rounded-lg p-3 bg-white">
               <option value="">Select your situation</option>
               {skillsChoices.map(v => <option key={v} value={v}>{v}</option>)}
@@ -745,7 +858,7 @@ export default function ResumeApp() {
           {skillsStage === skillsChoices[0] && (
             <label className="text-sm font-semibold sm:col-span-2">Skills you can honestly describe <span className="text-rose-600" aria-hidden="true">*</span>
               <textarea aria-label="Resume applicant skills" aria-required="true" aria-invalid={missingEssentials.some(item => item.key === 'skills')} style={missingEssentials.some(item => item.key === 'skills') ? { borderColor: '#dc2626', boxShadow: '0 0 0 1px #dc2626' } : undefined} rows={2} value={careerSkills}
-                onChange={event => { setCareerSkills(event.target.value); setMissingEssentials([]); }}
+                onChange={event => { setCareerSkills(event.target.value); clearMissing('skills'); }}
                 className="mt-1 w-full border border-gray-300 rounded-lg p-3"
                 placeholder="e.g. Customer service, basic carpentry or computer skills" />
             </label>
@@ -777,6 +890,46 @@ export default function ResumeApp() {
           </div>
         </div>
       </main>
+
+      <div className="print:hidden fixed bottom-0 left-0 w-full z-[60] bg-white/95 backdrop-blur border-t border-emerald-200 px-3 py-3 shadow-[0_-6px_20px_rgba(0,50,26,0.12)]">
+        <div className="mx-auto max-w-[900px] flex flex-col gap-2">
+          {submitNotice.message && (
+            <p role="alert" data-testid="resume-submit-notice"
+              className={'text-sm rounded-lg px-3 py-2 border ' + (submitNotice.tone === 'error'
+                ? 'text-rose-800 bg-rose-50 border-rose-200'
+                : 'text-amber-900 bg-amber-50 border-amber-200')}>
+              {submitNotice.message}
+            </p>
+          )}
+          {missingEssentials.length > 0 && (
+            <p className="text-sm text-amber-900">
+              {missingEssentials.length} required {missingEssentials.length === 1 ? 'detail is' : 'details are'} missing. Fields to fix are outlined in red.
+            </p>
+          )}
+          <button
+            type="button"
+            data-testid="resume-complete-button"
+            onClick={handleCompleteResume}
+            disabled={isProcessing || waitingForSaved || isPhotoChecking}
+            aria-busy={isProcessing}
+            className="w-full min-h-14 bg-green-700 hover:bg-green-800 text-white text-lg font-black rounded-xl shadow-lg shadow-green-900/25 flex items-center justify-center gap-3 disabled:opacity-60 disabled:cursor-not-allowed"
+          >
+            {isProcessing ? (
+              <>
+                <span className="h-5 w-5 rounded-full border-[3px] border-white/40 border-t-white animate-spin" aria-hidden="true" />
+                <span>Preparing your resume… please wait</span>
+              </>
+            ) : isPhotoChecking ? (
+              <span>Checking your photo…</span>
+            ) : (
+              <>
+                <svg className="w-6 h-6" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                Save Resume &amp; Continue
+              </>
+            )}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

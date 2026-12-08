@@ -4,6 +4,7 @@ import '../Reusable_Designs/peso_components.dart';
 import '../Reusable_Designs/peso_theme.dart';
 import 'user_job_feed_tab.dart'; // Imports FadeSlideEntrance
 import 'readiness_report_card.dart';
+import 'peso_submission_sheet.dart';
 
 class UserOutcomesTab extends StatelessWidget {
   final List<Map<String, dynamic>> assessmentOutcomes;
@@ -21,8 +22,14 @@ class UserOutcomesTab extends StatelessWidget {
   final VoidCallback? onEditPersonalInfo;
   final ValueChanged<Map<String, dynamic>>? onRecheckReadiness;
   final ValueChanged<Map<String, dynamic>?>? onContactPeso;
+
+  /// Opens "Send Application to PESO" for one saved application.
+  final ValueChanged<Map<String, dynamic>>? onSendToPeso;
   final String? submittingReportId;
   final bool showApplicationTracker;
+
+  final ValueChanged<Map<String, dynamic>>? onAnswerAppeal;
+  final String? appealReportId;
 
   /// "Chat PESO" buttons and the direct concern card are hidden by default
   /// (product decision, 2026-12-06). The code is kept so it can be turned
@@ -47,8 +54,11 @@ class UserOutcomesTab extends StatelessWidget {
     this.onEditPersonalInfo,
     this.onRecheckReadiness,
     this.onContactPeso,
+    this.onSendToPeso,
     this.submittingReportId,
     this.showPesoChat = false,
+    this.onAnswerAppeal,
+    this.appealReportId,
   });
 
   Color _surface(BuildContext context, [Color light = Colors.white]) =>
@@ -255,7 +265,7 @@ class UserOutcomesTab extends StatelessWidget {
                   padding: const EdgeInsets.only(left: 12),
                   child: Text(
                     translate(
-                      'Track each application: Saved, Under review, or Completed. Saved applications are sent to PESO Montalban in the IT Admin\'s application report.',
+                      'Track each application: Saved, Under review, or Completed. Use "Send Application to PESO" on each one to email your Resume and PESO Form to PESO Montalban.',
                     ),
                     style: TextStyle(
                       color: _secondaryText(context),
@@ -341,6 +351,12 @@ class UserOutcomesTab extends StatelessWidget {
       onRecheck: onRecheckReadiness == null
           ? null
           : () => onRecheckReadiness!(outcome),
+      onAnswerAppeal: onAnswerAppeal == null
+          ? null
+          : () => onAnswerAppeal!(outcome),
+      appealBusy:
+          appealReportId != null &&
+          appealReportId == outcome['createdAt']?.toString(),
     ),
   );
 
@@ -1170,7 +1186,9 @@ class UserOutcomesTab extends StatelessWidget {
     final progress = stage < 0 ? 0.0 : (stage + 1) / 3;
     final statusMessage = switch (statusValue.trim().toLowerCase()) {
       'pending' ||
-      'submitted' => 'Saved to your account. Waiting for the next PESO report.',
+      'submitted' => pesoSubmissionStatusOf(row) == 'sent'
+          ? 'Sent to PESO Montalban. Wait for PESO to contact you.'
+          : 'Saved to your account. Send it to PESO below.',
       'under_review' ||
       'in_review' ||
       'reviewing' ||
@@ -1303,6 +1321,14 @@ class UserOutcomesTab extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Divider(height: 1, color: context.pesoBorder),
+          const SizedBox(height: 8),
+          PesoSubmissionRow(
+            application: row,
+            compact: compact,
+            onOpen: onSendToPeso == null || id.isEmpty
+                ? null
+                : () => onSendToPeso!(row),
+          ),
           const SizedBox(height: 8),
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,

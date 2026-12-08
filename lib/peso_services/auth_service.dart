@@ -2,7 +2,10 @@ import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugPrint, defaultTargetPlatform, kIsWeb;
+import 'package:flutter/services.dart' show PlatformException;
+import 'package:google_sign_in/google_sign_in.dart';
 
 import 'firebase_setup.dart';
 import 'peso_api_client.dart';
@@ -79,16 +82,67 @@ class AuthService {
     return true;
   }
 
+  /// Google OAuth client used as the ID-token audience on Android/iOS. This is
+  /// the project's Web client, so Firebase can verify the returned ID token.
+  static final GoogleSignIn _googleSignIn = GoogleSignIn(
+    scopes: const <String>['email'],
+    serverClientId: '626631929262-drib1kvsb5ctgnvpk4h1qjkhbna1am9g.apps.googleusercontent.com',
+  );
+
   static Future<UserCredential> signInWithGoogle() async {
     final provider = GoogleAuthProvider()
       ..addScope('email')
       ..setCustomParameters({'prompt': 'select_account'});
 
-    final credential = kIsWeb
-        ? await _auth.signInWithPopup(provider)
-        : await _auth.signInWithProvider(provider);
+    // Web keeps the popup flow.
+    if (kIsWeb) {
+      return _auth.signInWithPopup(provider);
+    }
 
-    return credential;
+    // Android/iOS use the native Google Sign-In plugin. This shares the same
+    // Google account (and therefore the same Firebase UID and data) as the
+    // website, and avoids the browser sessionStorage "missing initial state"
+    // error from signInWithProvider.
+    if (defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS) {
+      GoogleSignInAccount? googleUser;
+      try {
+        googleUser = await _googleSignIn.signIn();
+      } on PlatformException catch (error) {
+        final raw = '${error.code} ${error.message ?? ''}';
+        if (raw.contains('ApiException: 10') ||
+            raw.contains('DEVELOPER_ERROR') ||
+            raw.contains('sign_in_failed')) {
+          throw StateError(
+            'Google sign-in is not set up for this app yet. Add this app\'s '
+            'SHA-1 fingerprint in Firebase, enable Google sign-in, then '
+            'reinstall the app.',
+          );
+        }
+        throw StateError(
+          error.message ?? 'Google sign-in failed. Please try again.',
+        );
+      }
+      if (googleUser == null) {
+        throw StateError('Sign-in was cancelled.');
+      }
+      final googleAuth = await googleUser.authentication;
+      final idToken = googleAuth.idToken;
+      if (idToken == null || idToken.isEmpty) {
+        throw StateError(
+          'Google did not return a sign-in token. Add this app\'s SHA-1 '
+          'fingerprint in Firebase and enable Google sign-in.',
+        );
+      }
+      final credential = GoogleAuthProvider.credential(
+        idToken: idToken,
+        accessToken: googleAuth.accessToken,
+      );
+      return _auth.signInWithCredential(credential);
+    }
+
+    // Fallback for other native platforms.
+    return _auth.signInWithProvider(provider);
   }
 
   static Future<void> sendPasswordReset(String email) async {
@@ -109,15 +163,22 @@ class AuthService {
       throw StateError('Sign in with an email/password account first.');
     }
     if (currentPassword.isEmpty || newPassword.length < 8) {
-      throw ArgumentError('Provide your current password and a new password of at least 8 characters.');
+      throw ArgumentError(
+        'Provide your current password and a new password of at least 8 characters.',
+      );
     }
-    final hasPasswordProvider = user.providerData.any((provider) =>
-        provider.providerId == 'password');
+    final hasPasswordProvider = user.providerData.any(
+      (provider) => provider.providerId == 'password',
+    );
     if (!hasPasswordProvider) {
-      throw StateError('This account uses external sign-in. Change its password through that provider.');
+      throw StateError(
+        'This account uses external sign-in. Change its password through that provider.',
+      );
     }
     final credential = EmailAuthProvider.credential(
-      email: user.email!, password: currentPassword);
+      email: user.email!,
+      password: currentPassword,
+    );
     await user.reauthenticateWithCredential(credential);
     await user.updatePassword(newPassword);
     await user.getIdToken(true);
@@ -169,7 +230,9 @@ class AuthService {
       if (profile is Map) {
         try {
           await OnboardingDraftSync.live.rememberProfile(
-              user.uid, Map<String, dynamic>.from(profile));
+            user.uid,
+            Map<String, dynamic>.from(profile),
+          );
           unawaited(OnboardingDraftSync.live.resumeAfterSignIn(user.uid));
         } catch (_) {
           // Local encrypted storage failure never invalidates Firebase login.
@@ -320,12 +383,16 @@ class AuthService {
       throw StateError('Sign in before saving resume and NSRP form data.');
     }
     final uid = await PesoAuthSession.currentUid();
-    if (uid == null) throw StateError('You must be signed in to save your forms.');
-    await OnboardingDraftSync.live.save(uid: uid, data: <String, dynamic>{
-      'resumeData': ?resumeData,
-      'pesoFormData': ?pesoFormData,
-      'onboardingText': ?onboardingText,
-    });
+    if (uid == null)
+      throw StateError('You must be signed in to save your forms.');
+    await OnboardingDraftSync.live.save(
+      uid: uid,
+      data: <String, dynamic>{
+        'resumeData': ?resumeData,
+        'pesoFormData': ?pesoFormData,
+        'onboardingText': ?onboardingText,
+      },
+    );
   }
 
   static Future<void> saveAiProfile(Map<String, dynamic> aiProfile) async {
@@ -352,8 +419,10 @@ class AuthService {
     if (value.isEmpty || value.length > 80) return false;
     // Allow Unicode letters/marks plus ordinary multi-part Filipino names,
     // spaces, periods, apostrophes, and hyphens; reject digits and symbols.
-    return RegExp(r"^[\p{L}\p{M}][\p{L}\p{M} .'-]*$", unicode: true)
-        .hasMatch(value);
+    return RegExp(
+      r"^[\p{L}\p{M}][\p{L}\p{M} .'-]*$",
+      unicode: true,
+    ).hasMatch(value);
   }
 
   static String? _normalizedPhilippineMobileNumber(String raw) {

@@ -7,6 +7,7 @@ import '../Reusable_Designs/peso_images.dart';
 import '../Reusable_Designs/peso_employer_branding.dart';
 import '../../peso_models/job_posting.dart';
 import '../../peso_logic/job_listing_localization.dart';
+import '../../peso_logic/qualification_decision.dart';
 import 'notice_role_selector.dart';
 import '../Reusable_Designs/responsive_layout.dart';
 import '../Reusable_Designs/animated_entrance.dart';
@@ -223,19 +224,37 @@ class UserJobFeedTab extends StatelessWidget {
     final suggestedJobs = availableJobs
         .where((job) => job['suggestedForInterest'] == true)
         .toList(growable: false);
-    final featuredJobs =
-        (suggestedJobs.isNotEmpty ? suggestedJobs : availableJobs)
-            .take(4)
-            .toList(growable: false);
+    // Once the jobs are scored against the saved NSRP Form and resume,
+    // "Match" lists the jobs named in the applicant's preferred occupation
+    // first, then the work of the part VII skills they ticked, then any other
+    // job at 50% and up. "Job Vacancies" below lists everything else.
+    final scored = searchQuery.trim().isEmpty &&
+        availableJobs.any((job) => job['qualificationScore'] is int);
+    int scoreOf(Map<String, dynamic> job) =>
+        job['qualificationScore'] is int ? job['qualificationScore'] as int : -1;
+    final matchedJobs = scored
+        ? (availableJobs.where(jobIsInMatchFeed).toList()
+            ..sort((a, b) {
+              final group = matchFeedGroup(a).compareTo(matchFeedGroup(b));
+              return group != 0 ? group : scoreOf(b).compareTo(scoreOf(a));
+            }))
+        : const <Map<String, dynamic>>[];
+    final featuredJobs = scored
+        ? matchedJobs
+        : (suggestedJobs.isNotEmpty ? suggestedJobs : availableJobs)
+              .take(4)
+              .toList(growable: false);
     final featuredIds = featuredJobs
         .map((job) => job['id'] ?? job['title'])
         .toSet();
     final gridJobs = availableJobs
         .where((job) => !featuredIds.contains(job['id'] ?? job['title']))
         .toList(growable: false);
-    final vacancyJobs = (gridJobs.isNotEmpty ? gridJobs : availableJobs)
-        .take(9)
-        .toList(growable: false);
+    final vacancyJobs = scored
+        ? gridJobs.take(9).toList(growable: false)
+        : (gridJobs.isNotEmpty ? gridJobs : availableJobs)
+              .take(9)
+              .toList(growable: false);
     return SingleChildScrollView(
       padding: EdgeInsets.all(compact ? 16 : (medium ? 24 : 50)),
       child: ColoredBox(
@@ -695,6 +714,29 @@ class UserJobFeedTab extends StatelessWidget {
                       ),
                     ),
                   ),
+                if (scored) ...[
+                  Text(
+                    key: const Key('job-feed-match-heading'),
+                    matchedJobs.isEmpty
+                        ? 'No job matches your preferred occupation, checked '
+                              'skills or a 50% score yet. See the job '
+                              'vacancies below.'
+                        : 'Match — ${matchedJobs.length} '
+                              'job${matchedJobs.length == 1 ? '' : 's'} for your '
+                              'preferred occupation, checked skills or 50% '
+                              'and up',
+                    style: TextStyle(
+                      color: matchedJobs.isEmpty
+                          ? colors.onSurfaceVariant
+                          : colors.onSurface,
+                      fontSize: matchedJobs.isEmpty ? 13 : 16,
+                      fontWeight: matchedJobs.isEmpty
+                          ? FontWeight.w600
+                          : FontWeight.w900,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
                 if (featuredJobs.isNotEmpty) ...[
                   FadeSlideEntrance(
                     delay: 200,
@@ -726,7 +768,8 @@ class UserJobFeedTab extends StatelessWidget {
                               final logoAsset =
                                   PesoEmployerBranding.logoAssetForJob(job);
                               final isSelected = selectedJob == job;
-                              final rawMatch = job['match'];
+                              final rawMatch =
+                                  job['qualificationScore'] ?? job['match'];
                               final matchScore =
                                   rawMatch is num &&
                                       rawMatch >= 0 &&
@@ -738,6 +781,10 @@ class UserJobFeedTab extends StatelessWidget {
                                   job['isHistoricalListing'] == true;
                               final featuredStatus = isHistorical
                                   ? 'Historical listing'
+                                  : matchFeedGroup(job) == 0
+                                  ? 'Preferred job'
+                                  : matchFeedGroup(job) == 1
+                                  ? 'Checked skill'
                                   : matchScore > 0
                                   ? isTopMatch
                                         ? 'Top match'
@@ -2367,4 +2414,22 @@ class _FeaturedOpportunitiesCarouselState
       ],
     );
   }
+}
+
+/// Whether a scored job belongs under "Match" in the Job Feed: it is the
+/// applicant's preferred occupation, the work of a part VII skill they
+/// ticked, or 50% and up. Older scores without the flag use the 50% rule.
+bool jobIsInMatchFeed(Map<String, dynamic> job) {
+  final score = job['qualificationScore'];
+  if (score is! int) return false;
+  final flag = job['inMatchFeed'];
+  return flag is bool ? flag : score >= preVettedScore;
+}
+
+/// Order inside "Match": 0 preferred occupation, 1 ticked skill, 2 other.
+int matchFeedGroup(Map<String, dynamic> job) {
+  bool named(Object? value) => value is List && value.isNotEmpty;
+  if (named(job['matchPreferredOccupations'])) return 0;
+  if (named(job['matchCheckedSkills'])) return 1;
+  return 2;
 }

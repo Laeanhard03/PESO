@@ -1,0 +1,267 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../../peso_services/peso_api_client.dart';
+
+typedef AdminNotificationLoader = Future<Map<String, dynamic>> Function();
+typedef AdminNotificationMarker =
+    Future<Map<String, dynamic>> Function({List<String> ids, bool all});
+
+/// Bell in the Admin top bar: new registrations, new applications and
+/// applications sent to PESO. Unread count, list, mark as read, history.
+class AdminNotificationBell extends StatefulWidget {
+  const AdminNotificationBell({
+    super.key,
+    this.onOpen,
+    this.loader,
+    this.marker,
+    this.refreshEvery = const Duration(seconds: 60),
+  });
+
+  /// Called with the tapped notification so Admin can open the right page.
+  final ValueChanged<Map<String, dynamic>>? onOpen;
+  final AdminNotificationLoader? loader;
+  final AdminNotificationMarker? marker;
+  final Duration refreshEvery;
+
+  @override
+  State<AdminNotificationBell> createState() => _AdminNotificationBellState();
+}
+
+class _AdminNotificationBellState extends State<AdminNotificationBell> {
+  List<Map<String, dynamic>> _items = const [];
+  int _unread = 0;
+  Timer? _timer;
+  bool _loading = false;
+  String? _error;
+
+  AdminNotificationLoader get _load =>
+      widget.loader ?? () => PesoApiClient.adminListNotifications();
+  AdminNotificationMarker get _mark =>
+      widget.marker ?? PesoApiClient.adminMarkNotificationsRead;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_refresh());
+    _timer = Timer.periodic(widget.refreshEvery, (_) => unawaited(_refresh()));
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    if (_loading) return;
+    _loading = true;
+    try {
+      final data = await _load();
+      if (!mounted) return;
+      final raw = data['notifications'];
+      setState(() {
+        _items = raw is List
+            ? raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+            : const [];
+        _unread = (data['unreadCount'] as num?)?.toInt() ?? 0;
+        _error = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _error = error is PesoApiException
+          ? error.message
+          : 'Notifications could not be loaded.');
+    } finally {
+      _loading = false;
+    }
+  }
+
+  Future<void> _markRead({List<String> ids = const [], bool all = false}) async {
+    try {
+      final result = await _mark(ids: ids, all: all);
+      if (!mounted) return;
+      setState(() {
+        _unread = (result['unreadCount'] as num?)?.toInt() ?? _unread;
+        _items = [
+          for (final item in _items)
+            all || ids.contains(item['id']) ? {...item, 'read': true} : item,
+        ];
+      });
+    } catch (_) {
+      // The bell keeps the item unread; the next refresh shows the truth.
+    }
+  }
+
+  Future<void> _openPanel() async {
+    await _refresh();
+    if (!mounted) return;
+    final wide = MediaQuery.sizeOf(context).width >= 600;
+    final panel = StatefulBuilder(
+      builder: (context, setPanel) {
+        Future<void> run(Future<void> Function() action) async {
+          await action();
+          setPanel(() {});
+        }
+
+        return _NotificationPanel(
+          items: _items,
+          unread: _unread,
+          error: _error,
+          onRefresh: () => run(_refresh),
+          onMarkAll: _unread == 0 ? null : () => run(() => _markRead(all: true)),
+          onTap: (item) async {
+            final id = item['id']?.toString() ?? '';
+            if (item['read'] != true && id.isNotEmpty) {
+              await _markRead(ids: [id]);
+            }
+            if (!context.mounted) return;
+            Navigator.of(context).pop();
+            widget.onOpen?.call(item);
+          },
+        );
+      },
+    );
+    await showDialog<void>(
+      context: context,
+      builder: (_) => wide
+          ? Align(
+              alignment: Alignment.topRight,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 72, right: 16),
+                child: Material(
+                  elevation: 8,
+                  borderRadius: BorderRadius.circular(14),
+                  clipBehavior: Clip.antiAlias,
+                  child: SizedBox(width: 400, height: 520, child: panel),
+                ),
+              ),
+            )
+          : Dialog.fullscreen(child: panel),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final label = _unread > 99 ? '99+' : '$_unread';
+    return IconButton(
+      key: const Key('admin-notification-bell'),
+      tooltip: _unread == 0 ? 'Notifications' : '$_unread unread notifications',
+      onPressed: _openPanel,
+      icon: Badge(
+        isLabelVisible: _unread > 0,
+        label: Text(label, key: const Key('admin-notification-count')),
+        child: const Icon(Icons.notifications_none_rounded),
+      ),
+    );
+  }
+}
+
+class _NotificationPanel extends StatelessWidget {
+  const _NotificationPanel({
+    required this.items,
+    required this.unread,
+    required this.error,
+    required this.onRefresh,
+    required this.onMarkAll,
+    required this.onTap,
+  });
+
+  final List<Map<String, dynamic>> items;
+  final int unread;
+  final String? error;
+  final VoidCallback onRefresh;
+  final VoidCallback? onMarkAll;
+  final ValueChanged<Map<String, dynamic>> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        title: Text(unread == 0 ? 'Notifications' : 'Notifications ($unread new)'),
+        actions: [
+          TextButton(
+            key: const Key('admin-notifications-mark-all'),
+            onPressed: onMarkAll,
+            child: const Text('Mark all as read'),
+          ),
+          IconButton(
+            tooltip: 'Close',
+            onPressed: () => Navigator.of(context).pop(),
+            icon: const Icon(Icons.close_rounded),
+          ),
+        ],
+      ),
+      body: RefreshIndicator(
+        onRefresh: () async => onRefresh(),
+        child: items.isEmpty
+            ? ListView(
+                children: [
+                  const SizedBox(height: 80),
+                  Icon(
+                    error == null
+                        ? Icons.notifications_off_outlined
+                        : Icons.cloud_off_rounded,
+                    size: 40,
+                    color: Colors.grey,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    error ?? 'No notifications yet.',
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              )
+            : ListView.separated(
+                itemCount: items.length,
+                separatorBuilder: (_, _) => const Divider(height: 1),
+                itemBuilder: (context, index) {
+                  final item = items[index];
+                  final read = item['read'] == true;
+                  final (icon, color) = switch (item['kind']) {
+                    'registration' => (Icons.person_add_alt_1_rounded, const Color(0xFF1F7A9C)),
+                    'peso_submission' => (Icons.mark_email_read_outlined, const Color(0xFF006D37)),
+                    _ => (Icons.work_outline_rounded, const Color(0xFFB7791F)),
+                  };
+                  return ListTile(
+                    key: ValueKey('admin-notification-${item['id']}'),
+                    tileColor: read ? null : const Color(0xFFF0F8F3),
+                    leading: CircleAvatar(
+                      backgroundColor: color.withValues(alpha: 0.12),
+                      child: Icon(icon, color: color, size: 20),
+                    ),
+                    title: Text(
+                      item['title']?.toString() ?? '',
+                      style: TextStyle(
+                        fontWeight: read ? FontWeight.w500 : FontWeight.w800,
+                      ),
+                    ),
+                    subtitle: Text(
+                      '${item['message'] ?? ''}\n${adminNotificationAge(item['createdAt'])}',
+                    ),
+                    isThreeLine: true,
+                    trailing: read
+                        ? null
+                        : const Icon(Icons.circle, size: 10, color: Color(0xFF006D37)),
+                    onTap: () => onTap(item),
+                  );
+                },
+              ),
+      ),
+    );
+  }
+}
+
+/// "Just now", "5 min ago", "3 h ago", "2 days ago", or the date.
+String adminNotificationAge(Object? value, {DateTime? now}) {
+  final date = DateTime.tryParse(value?.toString() ?? '')?.toLocal();
+  if (date == null) return '';
+  final diff = (now ?? DateTime.now()).difference(date);
+  if (diff.inMinutes < 1) return 'Just now';
+  if (diff.inMinutes < 60) return '${diff.inMinutes} min ago';
+  if (diff.inHours < 24) return '${diff.inHours} h ago';
+  if (diff.inDays < 7) return '${diff.inDays} day${diff.inDays == 1 ? '' : 's'} ago';
+  return '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+}

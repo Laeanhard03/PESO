@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Readable } from 'node:stream';
@@ -41,9 +42,11 @@ import { fetchStoredJobPage, ensureJobFeedIndexes } from './src/job-feed-service
 import { validateAdminPdfUrl, inspectAdminPdfUrl } from './src/pdf-link-policy.js';
 import { hasStructuredResume, renderStructuredResume } from './src/resume-preview.js';
 import { RODRIGUEZ_BARANGAYS, normalizeMunicipality, normalizeBarangay,
-  validateResidency, residencyStatus, isVerifiedResident, normalizeSex,
+  validateResidency, residencyStatus, effectiveResidencyStatus, residencyBasis, isVerifiedResident, normalizeSex,
   normalizeDateOfBirth, ageFromBirthDate, documentSummary } from './src/residency.js';
 import { installAdminApplicantDocumentRoutes } from './src/admin-applicant-documents.js';
+import { installPesoSubmissionRoutes, publicSubmission } from './src/peso-application-submission.js';
+import { createAdminNotifier, installAdminNotificationRoutes } from './src/admin-notifications.js';
 
 
 import {
@@ -74,6 +77,8 @@ const PROJECT_ID = process.env.FIREBASE_PROJECT_ID || 'capstone-4th-year-peso-ai
 const DB_NAME = process.env.MONGODB_DB_NAME || 'peso_jobkonek';
 const BOOTSTRAP_ADMIN_EMAIL = (process.env.INITIAL_ADMIN_EMAIL || 'admin@example.invalid').trim().toLowerCase();
 const BUCKET_NAME = 'profileArtifacts';
+
+const adminNotifier = createAdminNotifier({ db: () => state.db, log: (...args) => logSafeError(...args) });
 
 const state = {
   mongoClient: null,
@@ -490,8 +495,8 @@ async function requireVerifiedResidency(req, res, next) {
     const profile = await usersCollection().findOne({ uid: req.user.uid });
     if (!isVerifiedResident(profile)) {
       return res.status(403).json({ ok: false, error: 'residency_verification_required',
-        residencyStatus: residencyStatus(profile),
-        message: 'PESO must verify Montalban residency before this service is available.' });
+        residencyStatus: effectiveResidencyStatus(profile),
+        message: 'Only Montalban (Rodriguez, Rizal) residents can apply. Put your Montalban home address on your resume, or ask PESO to verify your residency.' });
     }
     return next();
   } catch (error) { return next(error); }
@@ -524,6 +529,19 @@ function currentGeminiModel() {
 }
 
 /**
+ * Reading a resume runs on its own, faster model. Measured on 2026-12-08 with
+ * the same request: gemini-3.8-flash took over 30 s (often minutes, "high
+ * demand"), gemini-3.5-flash about 5 s, gemini-3.5-flash-lite about 1 s.
+ * When the profile model is busy or out of quota, the lighter model is used.
+ */
+function currentProfileModel() {
+  return String(process.env.GEMINI_PROFILE_MODEL || 'gemini-3.5-flash').trim();
+}
+function currentProfileFallbackModel() {
+  return String(process.env.GEMINI_PROFILE_FALLBACK_MODEL || 'gemini-3.5-flash-lite').trim();
+}
+
+/**
  * The document reader can run on its own model: a long compilation needs a few
  * large requests, and the free tier is capped per model. Unset means "same model
  * as the rest of the app".
@@ -547,9 +565,15 @@ function getFirebaseAdminAuth() {
     const serviceAccountB64 = String(
       process.env.FIREBASE_ADMIN_SERVICE_ACCOUNT_B64 || '',
     ).trim();
+    // Local development: a private backend/service-account.json (git-ignored)
+    // is enough, so deleting a user in Admin also deletes the Firebase login.
+    const localServiceAccount = path.join(__dirname, 'service-account.json');
     const serviceAccountJson = serviceAccountB64
       ? Buffer.from(serviceAccountB64, 'base64').toString('utf8')
-      : String(process.env.FIREBASE_ADMIN_SERVICE_ACCOUNT_JSON || '').trim();
+      : String(process.env.FIREBASE_ADMIN_SERVICE_ACCOUNT_JSON || '').trim() ||
+        (!process.env.GOOGLE_APPLICATION_CREDENTIALS && existsSync(localServiceAccount)
+          ? readFileSync(localServiceAccount, 'utf8').trim()
+          : '');
     if (serviceAccountJson) {
       let serviceAccount;
       try {
@@ -787,19 +811,26 @@ async function ensureProfile(identity, requested = {}) {
   }
 
   const profile = profileFromIdentity(identity, requested);
-  await users.updateOne(
+  const created = await users.updateOne(
     { uid: identity.uid },
     { $setOnInsert: profile },
     { upsert: true },
   );
   existing = await users.findOne({ uid: identity.uid });
+  if (created?.upsertedCount && existing?.role !== 'admin') {
+    const name = String(existing?.displayName || [existing?.firstName, existing?.lastName]
+      .filter(Boolean).join(' ') || 'A new job seeker').trim();
+    await adminNotifier.notify({ kind: 'registration', key: 'registration:' + identity.uid,
+      title: 'New job seeker registered', message: name + ' created a JobKonek account.',
+      uid: identity.uid });
+  }
   return existing;
 }
 
 function profileResponse(res, profile) {
   const safe = normalizeProfileForClient(profile);
   if (safe) {
-    safe.residency = { status: residencyStatus(profile),
+    safe.residency = { status: effectiveResidencyStatus(profile), basis: residencyBasis(profile),
       revision: Number(profile?.residency?.revision || 0),
       ...(profile?.residency?.reviewedAt ? { reviewedAt: profile.residency.reviewedAt } : {}) };
     const savedDob = normalizeDateOfBirth(safe.dateOfBirth ||
@@ -959,6 +990,40 @@ app.post('/api/jobs/:id/translation', requireAuth, requireMongo, async (req, res
 // Read-only career recommendations. The applicant's saved NSRP/resume is the
 // source of features; no post-evaluation MRQ, per-job Gemini call or status
 // update is allowed to overwrite an individually evaluated job.
+// A job at this Go match % or higher is "pre-vetted" (same rule as the app).
+const PRE_VETTED_SCORE = 50;
+
+/**
+ * The applicant's match result as the admin sees it, from one ranking of all
+ * active jobs against the saved NSRP Form 1 and resume. "matched" when the
+ * applicant's Job Feed "Match" list has a job (a preferred occupation, a
+ * ticked part VII skill, or 50% and up), otherwise "low_qualification".
+ */
+function matchSummaryFrom(result) {
+  if (result?.status !== 'ready' || !Array.isArray(result.results)) return null;
+  const scored = result.results
+    .map(row => ({ jobId: String(row.jobId || ''), title: String(row.title || '').slice(0, 160),
+      company: String(row.company || '').slice(0, 160),
+      score: Math.max(1, Math.min(100, Math.round(Number(row.score) || 0))),
+      inMatchFeed: row.inMatchFeed === true || Number(row.score) >= PRE_VETTED_SCORE,
+      reasons: [
+        ...(row.matchReasons?.preferredOccupations || []).map(name => 'Preferred occupation: ' + name),
+        ...(row.matchReasons?.checkedSkills || []).map(name => 'Checked skill: ' + name),
+      ].slice(0, 4) }))
+    .filter(row => row.jobId)
+    .sort((a, b) => b.score - a.score);
+  const matched = scored.filter(row => row.inMatchFeed)
+    .map(({ inMatchFeed: _unused, ...row }) => row);
+  return {
+    matchStatus: matched.length ? 'matched' : 'low_qualification',
+    matchedJobsCount: matched.length,
+    matchedJobs: matched.slice(0, 10),
+    bestMatchScore: scored[0]?.score ?? null,
+    bestMatchTitle: scored[0]?.title ?? '',
+    matchCheckedAt: new Date(),
+  };
+}
+
 app.get('/api/ai/job-recommendations', requireAuth, requireMongo, async (req, res, next) => {
   try {
     const profile = await usersCollection().findOne({ uid: req.user.uid }) || {};
@@ -966,6 +1031,11 @@ app.get('/api/ai/job-recommendations', requireAuth, requireMongo, async (req, re
       .find({ status: 'active' }).sort({ createdAt: -1 })
       .limit(PUBLIC_JOB_FEED_LIMIT).toArray();
     const result = await evaluateProfileAgainstJobs({ profile, jobs });
+    // Keep the admin's view in step with what the applicant's Match feed shows.
+    const summary = profile.uid ? matchSummaryFrom(result) : null;
+    if (summary) {
+      await usersCollection().updateOne({ uid: req.user.uid }, { $set: summary });
+    }
     res.setHeader('Cache-Control', 'no-store');
     return res.json(result);
   } catch (error) { return next(error); }
@@ -1394,7 +1464,7 @@ app.get('/api/account/residency', requireAuth, requireMongo, async (req, res, ne
     const profile = await ensureProfile(req.user);
     return res.json({ ok: true, municipality: profile.municipality || '',
       barangay: profile.barangay || '', address: profile.address || '',
-      verification: { status: residencyStatus(profile),
+      verification: { status: effectiveResidencyStatus(profile), basis: residencyBasis(profile),
         revision: Number(profile?.residency?.revision || 0) } });
   } catch (error) { return next(error); }
 });
@@ -1645,6 +1715,9 @@ app.patch('/api/profile/onboarding', requireAuth, requireMongo, async (req, res,
     }
     const invalidatesMatch = ['resumeData', 'pesoFormData', 'onboardingText']
       .some(field => Object.hasOwn(changes, field));
+    // The form or resume changed: the old match result no longer applies
+    // until the app checks the jobs again (right after this save).
+    if (invalidatesMatch && body.draft !== true) changes.matchStatus = 'pending';
     const writeResult = await usersCollection().updateOne(
       { uid: req.user.uid, ...(expected === undefined ? {} :
         { onboardingRevision: revision === 0 ? { $in: [0, null] } : revision }) },
@@ -1743,6 +1816,41 @@ function jobApplicationsCollection() {
   return state.db.collection('jobApplications');
 }
 
+// The match % in the PESO email is the one the applicant's Match feed shows:
+// the saved ranking when this job is in it, otherwise the same full ranking.
+async function applicationMatchScore({ profile, job }) {
+  const jobId = String(job?._id || '');
+  const saved = (Array.isArray(profile?.matchedJobs) ? profile.matchedJobs : [])
+    .find((row) => String(row?.jobId || '') === jobId);
+  if (saved && Number.isFinite(Number(saved.score))) return Math.round(Number(saved.score));
+  const jobs = await state.db.collection('jobPostings')
+    .find({ status: 'active' }).sort({ createdAt: -1 })
+    .limit(PUBLIC_JOB_FEED_LIMIT).toArray();
+  if (!jobs.some((item) => String(item._id) === jobId)) jobs.push(job);
+  const result = await evaluateProfileAgainstJobs({ profile, jobs });
+  const row = (result?.results || []).find((item) => String(item.jobId || '') === jobId);
+  return row && Number.isFinite(Number(row.score))
+    ? Math.max(1, Math.min(100, Math.round(Number(row.score)))) : null;
+}
+
+// Admin bell: new registrations, applications and PESO submissions.
+installAdminNotificationRoutes({ app, requireAuth, requireAdmin, requireMongo, notifier: adminNotifier });
+
+// Job seekers send their own application to PESO; admins only monitor it.
+installPesoSubmissionRoutes({
+  app, requireAuth, requireMongo, state, usersCollection,
+  applicationsCollection: jobApplicationsCollection,
+  mailer: nodemailer,
+  matchScoreFor: (input) => (state.matchScoreOverride || applicationMatchScore)(input),
+  log: logSafeError,
+  onSent: ({ record, applicant, jobTitle }) => adminNotifier.notify({
+    kind: 'peso_submission', key: 'peso_submission:' + String(record._id),
+    title: 'Application sent to PESO',
+    message: (applicant.fullName || 'An applicant') + ' sent their application for ' + jobTitle + '.',
+    uid: record.uid, applicationId: String(record._id), jobId: String(record.jobId || ''),
+  }),
+});
+
 /** Keep only short, named screening answers — never arbitrary nested payloads. */
 function sanitizeApplicationAnswers(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
@@ -1772,12 +1880,68 @@ function publicJobApplication(record, { includeApplicant = false } = {}) {
     answers: sanitizeApplicationAnswers(record?.answers),
     status: String(record?.status || 'submitted'),
     submittedAt,
+    pesoSubmission: publicSubmission(record),
     ...(includeApplicant ? {
       applicantUid: String(record?.uid || ''),
       applicantName: String(record?.applicantName || ''),
       applicantEmail: String(record?.email || ''),
     } : {}),
   };
+}
+
+// The applicant's notifications, built from their own saved records only:
+// application status, sending to PESO, and residency. Nothing is invented.
+function applicantNotifications({ rows = [], profile = null } = {}) {
+  const iso = (value) => (value instanceof Date ? value.toISOString() : (value || null));
+  const labels = {
+    submitted: 'Application saved',
+    under_review: 'Application under review',
+    matched: 'Qualified for PESO referral',
+    accepted: 'You were hired',
+    rejected: 'Not selected for this job',
+    action_required: 'PESO needs more information',
+  };
+  const items = [];
+  for (const row of rows) {
+    const status = String(row.status || 'submitted');
+    const job = String(row.jobTitle || 'Saved job').slice(0, 160);
+    const employer = String(row.employer || '').slice(0, 120);
+    const where = employer ? job + ' — ' + employer : job;
+    items.push({
+      id: 'application:' + String(row._id ?? ''), kind: 'application', tone: status === 'rejected'
+        ? 'danger' : status === 'action_required' ? 'warning'
+        : ['matched', 'accepted'].includes(status) ? 'success' : 'info',
+      title: labels[status] || 'Application update', message: where,
+      status, applicationId: String(row._id ?? ''), jobId: String(row.jobId || ''),
+      target: 'outcomes', createdAt: iso(status === 'submitted' ? row.submittedAt || row.updatedAt
+        : row.statusUpdatedAt || row.updatedAt || row.submittedAt),
+    });
+    const sending = publicSubmission(row);
+    if (sending.status === 'sent' || sending.status === 'failed') {
+      items.push({
+        id: 'peso:' + String(row._id ?? ''), kind: 'peso_submission',
+        tone: sending.status === 'sent' ? 'success' : 'danger',
+        title: sending.status === 'sent' ? 'Sent to PESO Montalban' : 'Not sent to PESO — try again',
+        message: sending.status === 'sent'
+          ? 'Your Resume and PESO Form for ' + job + ' were emailed to PESO.'
+          : 'Your application for ' + job + ' was not sent. Open Outcomes to try again.',
+        status: sending.status, applicationId: String(row._id ?? ''), jobId: String(row.jobId || ''),
+        target: 'outcomes', createdAt: sending.sentAt || sending.attemptedAt,
+      });
+    }
+  }
+  if (profile && effectiveResidencyStatus(profile) === 'verified') {
+    items.push({
+      id: 'residency:verified', kind: 'residency', tone: 'success',
+      title: 'Montalban residency verified',
+      message: residencyBasis(profile) === 'resume'
+        ? 'Your resume shows a Montalban address. You can apply for jobs.'
+        : 'PESO verified your residency. You can apply for jobs.',
+      target: 'account',
+      createdAt: iso(profile.residency?.reviewedAt || profile.aiProfileUpdatedAt || profile.createdAt),
+    });
+  }
+  return items.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
 }
 
 // Notifications are derived from the applicant's actual saved applications.
@@ -1787,34 +1951,27 @@ app.get('/api/notifications', requireAuth, requireMongo, async (req, res, next) 
   try {
     const requested = Number.parseInt(String(req.query.limit || '30'), 10);
     const limit = Number.isFinite(requested) ? Math.max(1, Math.min(50, requested)) : 30;
-    const rows = await jobApplicationsCollection()
-      .find({ uid: req.user.uid })
-      .sort({ updatedAt: -1, _id: -1 })
-      .limit(limit).toArray();
-    const labels = {
-      submitted: 'Application submitted',
-      under_review: 'Application under review',
-      matched: 'Qualified for PESO referral',
-      accepted: 'Application accepted',
-      rejected: 'Application declined',
-      action_required: 'Action needed for application',
-    };
-    const notifications = rows.map((row) => {
-      const status = String(row.status || 'submitted');
-      const date = row.updatedAt || row.submittedAt || null;
-      return {
-        id: 'application:' + String(row._id ?? ''),
-        kind: 'application',
-        title: labels[status] || 'Application update',
-        message: String(row.jobTitle || 'Saved job').slice(0, 160) + ' — ' +
-          String(row.employer || 'PESO').slice(0, 120),
-        status, applicationId: String(row._id ?? ''),
-        jobId: String(row.jobId || ''), target: 'outcomes',
-        createdAt: date instanceof Date ? date.toISOString() : date,
-      };
-    });
+    const [rows, profile] = await Promise.all([
+      jobApplicationsCollection().find({ uid: req.user.uid })
+        .sort({ updatedAt: -1, _id: -1 }).limit(limit).toArray(),
+      usersCollection().findOne({ uid: req.user.uid }),
+    ]);
+    const notifications = applicantNotifications({ rows, profile });
+    const seenAt = profile?.notificationsSeenAt ? new Date(profile.notificationsSeenAt).getTime() : 0;
+    for (const item of notifications) {
+      item.read = Boolean(item.createdAt) && new Date(item.createdAt).getTime() <= seenAt;
+    }
     res.set('Cache-Control', 'no-store');
-    return res.json({ ok: true, notifications });
+    return res.json({ ok: true, notifications: notifications.slice(0, limit),
+      unreadCount: notifications.filter((item) => !item.read).length });
+  } catch (error) { return next(error); }
+});
+
+// "Mark all as read" for the applicant's own notifications.
+app.post('/api/notifications/seen', requireAuth, requireMongo, async (req, res, next) => {
+  try {
+    await usersCollection().updateOne({ uid: req.user.uid }, { $set: { notificationsSeenAt: new Date() } });
+    return res.json({ ok: true, unreadCount: 0 });
   } catch (error) { return next(error); }
 });
 
@@ -1925,6 +2082,11 @@ app.post('/api/applications', requireAuth, requireMongo, requireVerifiedResidenc
     }
     try {
       await applications.insertOne({ ...record, submittedAt: now });
+      await adminNotifier.notify({ kind: 'application', key: 'application:' + String(applicationId),
+        title: 'New job application',
+        message: (record.applicantName || record.email || 'A job seeker') + ' applied for ' +
+          (record.jobTitle || 'a job') + '.',
+        uid: req.user.uid, applicationId: String(applicationId), jobId });
     } catch (error) {
       if (error?.code === 11000) {
         const saved = await applications.findOne({ uid: req.user.uid, jobKey });
@@ -1992,7 +2154,7 @@ app.patch('/api/admin/applications/:id/status', requireAuth, requireAdmin, requi
     }
     const result = await jobApplicationsCollection().updateOne(
       { _id: objectId },
-      { $set: { status, updatedAt: new Date() } },
+      { $set: { status, updatedAt: new Date(), statusUpdatedAt: new Date() } },
     );
     if (!result.matchedCount) {
       return res.status(404).json({ ok: false, error: 'application_not_found', message: 'Application not found.' });
@@ -2211,8 +2373,10 @@ function accountFromProfile(profile) {
     firebaseAuthAccountExists: data.firebaseAuthAccountExists === true,
     firebaseDisabled: data.firebaseDisabled === true,
     createdAt: data.createdAt || null, lastSignInAt: data.lastLoginAt || null,
+    lastActiveAt: data.lastActiveAt || data.lastLoginAt || null,
     municipality: String(data.municipality || ''), barangay: String(data.barangay || ''),
-    address: String(data.address || ''), residencyStatus: residencyStatus(data),
+    address: String(data.address || ''), residencyStatus: effectiveResidencyStatus(data),
+    residencyBasis: residencyBasis(data),
     residencyRevision: Number(data.residency?.revision || 0),
     location: String(data.location || ''), educationLevel: String(data.educationLevel || ''),
     employmentStatus: String(data.employmentStatus || ''), professionalTitle: String(data.professionalTitle || ''),
@@ -2222,12 +2386,63 @@ function accountFromProfile(profile) {
       Boolean(data.resumeFileName || resumeData.fileName),
     formSubmitted: data.formSubmitted === true ||
       Object.keys(formData).some(key => !['pendingDraft', 'draftOnly', 'draftUpdatedAt'].includes(key)),
-    matchStatus: ['matched', 'not_matched', 'pending'].includes(data.matchStatus) ? data.matchStatus : 'pending',
+    matchStatus: ['matched', 'low_qualification', 'pending'].includes(data.matchStatus) ? data.matchStatus
+      : data.matchStatus === 'not_matched' ? 'low_qualification' : 'pending',
+    matchedJobs: Array.isArray(data.matchedJobs) ? data.matchedJobs.slice(0, 10).map(job => ({
+      title: String(job?.title || ''), company: String(job?.company || ''),
+      score: Number.isFinite(Number(job?.score)) ? Number(job.score) : null,
+      reasons: Array.isArray(job?.reasons) ? job.reasons.map(String).slice(0, 4) : [] })) : [],
+    bestMatchScore: Number.isFinite(Number(data.bestMatchScore)) && data.bestMatchScore !== null
+      ? Number(data.bestMatchScore) : null,
+    bestMatchTitle: String(data.bestMatchTitle || ''),
+    matchCheckedAt: data.matchCheckedAt || null,
     matchedJobsCount: Number.isFinite(Number(data.matchedJobsCount)) ? Number(data.matchedJobsCount) :
       Array.isArray(matchedJobs) ? matchedJobs.length : matchedJobs && typeof matchedJobs === 'object' ? Object.keys(matchedJobs).length : 0,
     yearsExperience: Number(data.yearsExperience || data.aiProfile?.yearsExperience || 0) || 0,
     resumeFileName: String(data.resumeFileName || resumeData.fileName || ''),
+    // The job the applicant is aiming for (NSRP preferred occupation).
+    targetJob: String(formData.applicantEssentials?.preferredOccupation ||
+      data.preferredOccupation || '').trim().slice(0, 200),
+    appliedJobs: Array.isArray(data.appliedJobs) ? data.appliedJobs : [],
+    appliedJobsCount: Number.isFinite(Number(data.appliedJobsCount)) ? Number(data.appliedJobsCount) : 0,
   };
+}
+
+/**
+ * Adds each account's job applications (newest first, up to 5 titles plus
+ * the total) so the admin sees what each user applied for.
+ */
+async function withAppliedJobs(users) {
+  const uids = users.map(user => user.uid).filter(Boolean);
+  if (!uids.length) return users;
+  let rows;
+  try {
+    rows = await jobApplicationsCollection()
+      .find({ uid: { $in: uids } }, { projection: { uid: 1, jobTitle: 1, employer: 1, status: 1, matchScore: 1, submittedAt: 1 } })
+      .sort({ submittedAt: -1 }).limit(5000).toArray();
+  } catch (error) {
+    // The user list must still load if applications cannot be read.
+    logSafeError('[Admin users] Applications unavailable for the user list', error);
+    return users;
+  }
+  const byUid = new Map();
+  for (const row of rows) {
+    const list = byUid.get(String(row.uid)) || [];
+    list.push(row);
+    byUid.set(String(row.uid), list);
+  }
+  return users.map(user => {
+    const list = byUid.get(user.uid) || [];
+    return {
+      ...user,
+      appliedJobsCount: list.length,
+      appliedJobs: list.slice(0, 5).map(row => {
+        const app = publicJobApplication(row);
+        return { jobTitle: app.jobTitle, employer: app.employer, status: app.status,
+          matchScore: app.matchScore, submittedAt: app.submittedAt };
+      }),
+    };
+  });
 }
 
 // Firebase ID tokens authenticate requests; MongoDB resolves PESO roles.
@@ -2264,7 +2479,7 @@ app.get('/api/admin/users', requireAuth, requireAdmin, requireMongo, async (req,
       return res.json({
         ok: true,
         mongoDbConnected: true,
-        users: rows.slice(0, limit).map(accountFromProfile),
+        users: await withAppliedJobs(rows.slice(0, limit).map(accountFromProfile)),
         nextPageToken: more ? String(offset + limit) : null,
         source: 'mongodb',
         authProviderMutationsAvailable: false,
@@ -2314,6 +2529,10 @@ app.get('/api/admin/users', requireAuth, requireAdmin, requireMongo, async (req,
         emailVerified: authUser.emailVerified === true,
         createdAt: profile?.createdAt || authUser.metadata?.creationTime || null,
         lastLoginAt: authUser.metadata?.lastSignInTime || profile?.lastLoginAt || null,
+        // Firebase refreshes the session token about once an hour while the
+        // app is open, so this shows recent use even without a new sign-in.
+        lastActiveAt: authUser.metadata?.lastRefreshTime ||
+          authUser.metadata?.lastSignInTime || profile?.lastLoginAt || null,
         deletionPending,
         profileMissing: !profile,
         firebaseAuthAccountExists: true,
@@ -2350,7 +2569,7 @@ app.get('/api/admin/users', requireAuth, requireAdmin, requireMongo, async (req,
     return res.json({
       ok: true,
       mongoDbConnected: true,
-      users: pageRows,
+      users: await withAppliedJobs(pageRows),
       nextPageToken: more ? String(offset + limit) : null,
       source: 'firebase_auth+mongodb',
       authProviderMutationsAvailable: true,
@@ -2806,6 +3025,43 @@ app.get('/api/artifacts/:id/download', requireMongo, async (req, res, next) => {
   }
 });
 
+/**
+ * Reading a resume while the applicant waits. The main profile model is tried
+ * first; if it has not answered after PROFILE_HEDGE_MS (default 6 s) the
+ * lighter model is asked too and the first good answer is used. A busy model
+ * ("high demand") falls back right away inside the rotator.
+ */
+async function generateProfileFast(parts) {
+  const model = currentProfileModel();
+  const fallback = currentProfileFallbackModel();
+  const request = (name, withFallback) => createGeminiRequestRotator({
+    fallbackModel: withFallback ? fallback : '',
+  }).rotator.generate({ operation: 'profile_extraction', model: name, payload: { parts } })
+    .catch(() => ({ ok: false, statusCode: 502, code: 'gemini_extraction_failed' }));
+  const primary = request(model, true);
+  if (!fallback || fallback === model) return primary;
+  const hedgeMs = Math.max(1000, Number(process.env.PROFILE_HEDGE_MS) || 6000);
+  let timer;
+  const waited = await Promise.race([
+    primary.then((result) => ({ done: true, result })),
+    new Promise((resolve) => { timer = setTimeout(() => resolve({ done: false }), hedgeMs); }),
+  ]);
+  clearTimeout(timer);
+  if (waited.done) return waited.result;
+  const hedge = request(fallback, false);
+  return new Promise((resolve) => {
+    let left = 2;
+    let primaryResult = null;
+    const settle = (result, isPrimary) => {
+      if (isPrimary) primaryResult = result;
+      if (result?.ok) { left = -1; resolve(result); return; }
+      if (--left === 0) resolve(primaryResult || result);
+    };
+    primary.then((result) => settle(result, true));
+    hedge.then((result) => settle(result, false));
+  });
+}
+
 app.post('/api/ai/profile', requireAuth, requireMongo, async (req, res, next) => {
   try {
     const rawText = typeof req.body?.rawText === 'string'
@@ -2824,7 +3080,21 @@ app.post('/api/ai/profile', requireAuth, requireMongo, async (req, res, next) =>
         'Return only a valid JSON object with keys: fullName (string), professionalTitle (string), email (string), phoneNumber (string), ' +
         'skills (array, max 10), bilingualBio (string with concise English/Tagalog summaries), yearsExperience (integer), ' +
         'education (array of strings), employmentHistory (array of strings), certifications (array of strings), ' +
-        'occupationCategories (array, maximum 5, of {field, iscoMajorGroup, evidenceQuote}). ' +
+        'occupationCategories (array, maximum 5, of {field, iscoMajorGroup, evidenceQuote}), ' +
+        'address (string: the home address of the applicant exactly as written, only if stated), ' +
+        'city (string: the municipality or city of that home address, only if stated), ' +
+        'dateOfBirth (string YYYY-MM-DD, only when a complete birth date is written), ' +
+        'placeOfBirth (string, only if written), ' +
+        'sex ("Male" or "Female", ONLY when the source has an explicit Sex or Gender label) with ' +
+        'sexSourceQuote (the verbatim labelled line, for example "Sex: Female"), ' +
+        'religion (string, only if the source states it), ' +
+        'firstName, middleName, lastName (strings: the applicant name split exactly as written on the resume; ' +
+        'middleName only when a middle name or middle initial is written), ' +
+        'height (string exactly as written, for example "160 cm" or "5 ft 4 in", only if stated), ' +
+        'civilStatus (one of "Single", "Married", "Separated", "Widowed", "Live-in", only if the source states it). ' +
+        'Never infer height or civil status from a photo, title (Mrs./Ms.), spouse, children or age. ' +
+        'Never take an address from an employer, school or reference. ' +
+        'Never infer birth date, sex or religion from a name, photo, age, school, pronoun or title; omit them when not written. ' +
         'Categorize the applicant only NOW from the resume/NSRP. Categories are broad work domains, not qualifications. ' +
         'Each occupationCategories field MUST be one of these known domains: ' +
         Object.keys(CAREER_FIELDS).join(', ') + '. ' +
@@ -2855,8 +3125,10 @@ app.post('/api/ai/profile', requireAuth, requireMongo, async (req, res, next) =>
       });
     }
 
-    const { rotator } = createGeminiRequestRotator();
-    const rotated = await rotator.generate({ operation: 'profile_extraction', model: currentGeminiModel(), payload: { parts } });
+    // The PDF sex-label check does not depend on Gemini: run it at the same time.
+    const sexEvidencePromise = verifyUploadedResumeSex(artifacts, decodeArtifactBase64)
+      .catch(() => null);
+    const rotated = await generateProfileFast(parts);
     if (!rotated.ok) {
       if (Number.isInteger(rotated.retryAfterSeconds)) res.setHeader('Retry-After', String(rotated.retryAfterSeconds));
       return res.status(rotated.statusCode || 502).json({
@@ -2875,8 +3147,7 @@ app.post('/api/ai/profile', requireAuth, requireMongo, async (req, res, next) =>
     profile.skills = skills;
     // Verify the literal sex label in a text-bearing uploaded PDF. Gemini may
     // not infer sex from names or photos; unknown values remain unset.
-    const verifiedSexEvidence = await verifyUploadedResumeSex(
-      artifacts, decodeArtifactBase64);
+    const verifiedSexEvidence = await sexEvidencePromise;
     if (verifiedSexEvidence) profile.verifiedSexEvidence = verifiedSexEvidence;
     else delete profile.verifiedSexEvidence;
     // Use only source-supported extraction facts for automatic matching. A
@@ -2896,7 +3167,12 @@ app.post('/api/ai/profile', requireAuth, requireMongo, async (req, res, next) =>
       .trim() || String(existing?.displayName || '').trim();
     // The extracted name is display-only resume data; the account's identity
     // (uid, displayName, firstName, lastName, email) is never updated by Gemini.
-    if (!String(profile.fullName || '').trim()) profile.fullName = accountName.slice(0, 250);
+    if (!String(profile.fullName || '').trim()) {
+      profile.fullName = accountName.slice(0, 250);
+      // Tell the app this name came from the account, not from the resume,
+      // so it is not shown as "read from your resume" in the NSRP form.
+      profile.fullNameFromAccount = true;
+    }
     profile.email = String(req.user.email || existing?.email || '').trim().slice(0, 250);
     if (!persist) {
       // Resume absorption preview: hand the extracted profile back to the app
@@ -2934,6 +3210,7 @@ app.post('/api/ai/profile', requireAuth, requireMongo, async (req, res, next) =>
       await users.updateOne({ uid: req.user.uid }, { $set: {
         latestAiJobMatch: { modelVersion: matching.modelVersion || null, updatedAt: new Date(),
           jobId: null, results: matching.status === 'ready' ? matching.results.slice(0, 30) : [], status: matching.status },
+        ...(matchSummaryFrom(matching) || {}),
       } });
     } catch {
       jobMatching = { status: 'unavailable' };

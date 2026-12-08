@@ -14,6 +14,7 @@ import '../../peso_logic/peso_ai_engine.dart';
 import '../../peso_logic/onboarding_ai_evidence.dart';
 import '../../peso_logic/job_interest_recommendations.dart';
 import '../../peso_logic/historical_job_openings.dart';
+import '../../peso_logic/qualification_decision.dart';
 import '../../peso_models/profile_artifact.dart';
 import '../../peso_services/profile_artifact_service.dart';
 import '../../peso_services/peso_api_client.dart';
@@ -25,6 +26,7 @@ import 'package:firebase_core/firebase_core.dart';
 import '../../peso_models/job_posting.dart';
 import '../../peso_models/peso_desk.dart';
 import '../Reusable_Designs/peso_images.dart';
+import '../Reusable_Designs/resume_ai_autofill.dart';
 import '../Reusable_Designs/design_tokens.dart';
 import '../Reusable_Designs/peso_theme.dart';
 import '../Reusable_Designs/theme_preferences.dart';
@@ -36,6 +38,8 @@ import 'user_job_feed_tab.dart';
 import 'user_ai_profile_tab.dart';
 import 'user_vacancies_tab.dart';
 import 'user_outcomes_tab.dart';
+import 'peso_submission_sheet.dart';
+import 'user_notifications_sheet.dart';
 import '../Reusable_Designs/spotlight_tour.dart';
 import 'user_settings_tab.dart';
 import 'user_account_tab.dart';
@@ -109,6 +113,14 @@ class _UserProfileState extends State<UserProfile> {
   bool _aiUnavailable = false;
   bool _retryingAi = false;
   bool _regeneratingNsrp = false;
+  // True while the resume builder or NSRP form page is open, so a double tap
+  // on "Create resume" / "Edit NSRP" cannot open the same page twice.
+  bool _workspaceOpen = false;
+  // True while a picked resume/PDF uploads, so it cannot be sent twice.
+  bool _uploadingDocument = false;
+  // The applicant said no to AI reading of the resume (RA 10173 consent):
+  // the resume is then left out of later AI extraction too.
+  bool _resumeAiDeclined = false;
   Map<String, dynamic> _accountProfile = <String, dynamic>{};
   Map<String, dynamic> _accountDocuments = <String, dynamic>{};
   bool _onboardingModalShown = false;
@@ -175,7 +187,10 @@ class _UserProfileState extends State<UserProfile> {
   String? _jobLoadError;
   bool _refreshingCareerRecommendations = false;
   DateTime? _lastCareerRecommendationAttempt;
+  // Report whose MRQ appeal is being saved (one at a time).
+  String? _appealReportId;
   Map<String, dynamic>? _careerRecommendations;
+  bool _careerRecommendationsStale = false;
 
   Map<String, dynamic>? _selectedJob;
   bool _hasManuallySelectedJob = false;
@@ -183,6 +198,7 @@ class _UserProfileState extends State<UserProfile> {
   List<Map<String, dynamic>> _myApplications = const [];
   bool _applicationsLoading = true;
   String? _applicationsError;
+  int _unreadNotifications = 0;
   String? _focusedApplicationId;
 
   final Color _primary = const Color(0xFF006D37);
@@ -779,6 +795,7 @@ class _UserProfileState extends State<UserProfile> {
 
   Future<void> _loadMyApplications() async {
     if (!mounted) return;
+    unawaited(_refreshNotificationCount());
     setState(() {
       _applicationsLoading = true;
       _applicationsError = null;
@@ -814,10 +831,32 @@ class _UserProfileState extends State<UserProfile> {
     }
   }
 
+  /// Unread count for the bell badge. Best effort: a failure keeps the old count.
+  Future<void> _refreshNotificationCount() async {
+    try {
+      final result = await PesoApiClient.getNotifications(limit: 30);
+      if (!mounted) return;
+      setState(() =>
+          _unreadNotifications = (result['unreadCount'] as num?)?.toInt() ?? 0);
+    } catch (_) {}
+  }
+
+  Widget _notificationIcon(IconData icon, {double? size}) => Badge(
+    key: const Key('user-notification-badge'),
+    isLabelVisible: _unreadNotifications > 0,
+    label: Text(_unreadNotifications > 99 ? '99+' : '$_unreadNotifications'),
+    child: Icon(icon, size: size),
+  );
+
   Future<void> _openNotifications() async {
     List<Map<String, dynamic>> notices;
     try {
-      notices = await PesoApiClient.listNotifications();
+      final result = await PesoApiClient.getNotifications();
+      final rows = result['notifications'];
+      notices = rows is List
+          ? rows.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+          : <Map<String, dynamic>>[];
+      _unreadNotifications = (result['unreadCount'] as num?)?.toInt() ?? 0;
     } catch (_) {
       if (!mounted) return;
       AppToast.warning(
@@ -827,6 +866,27 @@ class _UserProfileState extends State<UserProfile> {
       return;
     }
     if (!mounted) return;
+    setState(() {});
+    void goTo(Map<String, dynamic>? notice) {
+      if (!mounted) return;
+      setState(() {
+        if (notice?['target'] == 'account') {
+          _selectedIndex = 4;
+        } else {
+          _focusedApplicationId = notice?['applicationId']?.toString();
+          _selectedIndex = 2;
+        }
+      });
+      if (notice?['target'] != 'account') unawaited(_loadMyApplications());
+    }
+
+    Future<void> markAllRead() async {
+      try {
+        await PesoApiClient.markNotificationsSeen();
+        if (mounted) setState(() => _unreadNotifications = 0);
+      } catch (_) {}
+    }
+
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -834,99 +894,46 @@ class _UserProfileState extends State<UserProfile> {
       builder: (sheetContext) => SafeArea(
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.76,
+            maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.8,
+            maxWidth: 640,
           ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'PESO application notifications',
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                const Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'Updates shown here come from your saved PESO applications.',
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Flexible(
-                  child: notices.isEmpty
-                      ? const Center(
-                          child: Text(
-                            'No submitted applications or updates yet.',
-                          ),
-                        )
-                      : ListView.builder(
-                          shrinkWrap: true,
-                          itemCount: notices.length,
-                          itemBuilder: (_, index) {
-                            final notice = notices[index];
-                            final id =
-                                notice['applicationId']?.toString() ?? '';
-                            return ListTile(
-                              key: ValueKey('notification-application-$id'),
-                              leading: const Icon(
-                                Icons.assignment_turned_in_outlined,
-                              ),
-                              title: Text(
-                                notice['title']?.toString() ??
-                                    'Application update',
-                              ),
-                              subtitle: Text(
-                                notice['message']?.toString() ?? '',
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              trailing: const Icon(Icons.chevron_right_rounded),
-                              onTap: id.isEmpty
-                                  ? null
-                                  : () {
-                                      Navigator.pop(sheetContext);
-                                      if (!mounted) return;
-                                      setState(() {
-                                        _focusedApplicationId = id;
-                                        _selectedIndex = 2;
-                                      });
-                                      unawaited(_loadMyApplications());
-                                    },
-                            );
-                          },
-                        ),
-                ),
-                const SizedBox(height: 8),
-                TextButton(
-                  onPressed: () {
-                    Navigator.pop(sheetContext);
-                    if (!mounted) return;
-                    setState(() {
-                      _selectedIndex = 2;
-                      _focusedApplicationId = null;
-                    });
-                    unawaited(_loadMyApplications());
-                  },
-                  child: const Text('View all applications in Outcomes'),
-                ),
-              ],
+          child: StatefulBuilder(
+            builder: (sheetContext, setSheet) => UserNotificationsSheet(
+              notifications: notices,
+              onMarkAllRead: () async {
+                await markAllRead();
+                setSheet(() {
+                  notices = [for (final n in notices) {...n, 'read': true}];
+                });
+              },
+              onOpen: (notice) {
+                Navigator.pop(sheetContext);
+                goTo(notice);
+              },
+              onViewAll: () {
+                Navigator.pop(sheetContext);
+                goTo(null);
+              },
             ),
           ),
         ),
       ),
     );
+    // Opening the list counts as seeing it.
+    if (_unreadNotifications > 0) unawaited(markAllRead());
   }
 
   /// Refresh recommendations against all saved, active job postings after both
   /// profile and job feed have loaded. This uses only saved source evidence
   /// and the existing Go Mini-AI endpoint; no unverified Gemini claims or MRQ.
   Future<void> _refreshCareerRecommendations() async {
-    if (_refreshingCareerRecommendations ||
-        !mounted ||
+    if (_refreshingCareerRecommendations) {
+      // A check against the older form is still running: run again after it
+      // so the Match feed follows the latest saved NSRP Form and resume.
+      _careerRecommendationsStale = true;
+      return;
+    }
+    if (!mounted ||
         _availableJobs.isEmpty ||
         _availableJobs.any((job) => job['isHistoricalListing'] == true) ||
         (_pesoFormData.isEmpty &&
@@ -967,6 +974,11 @@ class _UserProfileState extends State<UserProfile> {
       debugPrint('[JOBS] Mini-AI recommendations could not be refreshed.');
     } finally {
       _refreshingCareerRecommendations = false;
+      if (_careerRecommendationsStale && mounted) {
+        _careerRecommendationsStale = false;
+        _lastCareerRecommendationAttempt = null;
+        unawaited(_refreshCareerRecommendations());
+      }
     }
   }
 
@@ -1092,10 +1104,66 @@ class _UserProfileState extends State<UserProfile> {
     if (choice == 'build') await _openResumeBuilder();
     if (choice == 'upload') {
       final saved = await _replacePdf('resume_upload');
-      if (saved && mounted && _accountDocuments['formSubmitted'] != true) {
-        await _editOfficialNsrp();
+      if (saved && mounted && await _shouldFillNsrpFromResume() && mounted) {
+        final uploaded = _pendingResumeExtraction;
+        final read = await readResumeForNsrpAutofill(
+          context,
+          artifacts: uploaded == null
+              ? const <ProfileArtifactInput>[]
+              : <ProfileArtifactInput>[uploaded],
+          source: 'resume_upload',
+        );
+        _resumeAiDeclined = !read.consented;
+        if (!read.consented && uploaded != null) {
+          _pendingResumeExtraction = uploaded.withoutAi();
+        }
+        if (mounted) await _editOfficialNsrp(aiAutofill: read.autofill);
       }
     }
+  }
+
+  /// "Send Application to PESO" from Outcomes. The server checks and sends;
+  /// a missing Resume or PESO Form opens its editor.
+  Future<void> _sendToPeso(Map<String, dynamic> application) async {
+    final changed = await showPesoSubmissionSheet(
+      context,
+      application: application,
+      onFixResume: () => unawaited(_chooseResumePath()),
+      onFixNsrp: () => unawaited(_editOfficialNsrp()),
+      onFixAccount: () => setState(() => _selectedIndex = 3),
+    );
+    if (changed && mounted) await _loadMyApplications();
+  }
+
+  /// A new resume can fill the NSRP Form. The first time this always
+  /// happens; when a form is already saved the applicant chooses. Saved
+  /// answers stay as they are: only empty fields get the resume's details.
+  Future<bool> _shouldFillNsrpFromResume() async {
+    if (_accountDocuments['formSubmitted'] != true) return true;
+    if (!mounted) return false;
+    final answer = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Use this resume on your NSRP Form?'),
+        content: const Text(
+          'The AI can read your new resume and fill in the empty parts of '
+          'your NSRP Form 1. Your saved answers stay the same, and you check '
+          'everything before saving.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Not now'),
+          ),
+          FilledButton(
+            key: const Key('resume-fill-nsrp-yes'),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Yes, fill my form'),
+          ),
+        ],
+      ),
+    );
+    return answer == true;
   }
 
   Future<void> _restartResumeNsrpFlow() async {
@@ -1137,6 +1205,16 @@ class _UserProfileState extends State<UserProfile> {
   }
 
   Future<void> _openResumeBuilder() async {
+    if (_workspaceOpen) return;
+    _workspaceOpen = true;
+    try {
+      await _pushResumeBuilder();
+    } finally {
+      _workspaceOpen = false;
+    }
+  }
+
+  Future<void> _pushResumeBuilder() async {
     await Navigator.push<void>(
       context,
       MaterialPageRoute(
@@ -1160,6 +1238,7 @@ class _UserProfileState extends State<UserProfile> {
   Future<void> _saveBuiltResume(Map<String, dynamic> payload) async {
     final rawData = payload['resumeData'];
     if (rawData is! Map) return;
+    AppToast.info(context, 'Saving your resume…');
     try {
       await PesoApiClient.saveOnboarding(<String, dynamic>{
         'resumeData': Map<String, dynamic>.from(rawData),
@@ -1184,9 +1263,23 @@ class _UserProfileState extends State<UserProfile> {
       }
       await _loadAccountProfile();
       if (!mounted) return;
+      _matchAgainstUpdatedProfile(
+        'Your resume was updated. Check this job again.',
+      );
       AppToast.success(context, 'Your resume was saved.');
-      if (_accountDocuments['formSubmitted'] != true) {
-        await _editOfficialNsrp();
+      if (await _shouldFillNsrpFromResume() && mounted) {
+        final resumeText = (payload['aiText'] ?? payload['data'] ?? '')
+            .toString()
+            .trim();
+        final read = await readResumeForNsrpAutofill(
+          context,
+          rawText: resumeText.isEmpty
+              ? ''
+              : '--- RESUME BUILDER ---\n$resumeText',
+          source: 'resume_builder',
+        );
+        _resumeAiDeclined = !read.consented;
+        if (mounted) await _editOfficialNsrp(aiAutofill: read.autofill);
       } else {
         setState(() => _selectedIndex = 1);
         unawaited(_retryAiExtraction());
@@ -1333,12 +1426,151 @@ class _UserProfileState extends State<UserProfile> {
     }
   }
 
+  /// The saved NSRP Form or resume changed: older scores no longer apply.
+  /// Mark them for a recheck and rank the jobs again right away (the normal
+  /// two-minute pause between rankings is skipped for this).
+  void _matchAgainstUpdatedProfile(String reason) {
+    setState(() {
+      markReadinessReportsForRecheck(_assessmentOutcomes, reason: reason);
+    });
+    unawaited(_persistOutcomes());
+    _lastCareerRecommendationAttempt = null;
+    unawaited(_refreshCareerRecommendations());
+  }
+
+  /// Adds the Go % score (from the latest ranking of all active jobs against
+  /// the saved NSRP Form and resume) to each job, so the Job Feed can list
+  /// jobs at 50% and up under "Match" and the rest under "Job Vacancies".
+  List<Map<String, dynamic>> _withQualificationScores(
+    List<Map<String, dynamic>> jobs,
+  ) {
+    final saved = _accountProfile['latestAiJobMatch'];
+    final ranking =
+        _careerRecommendations ??
+        (saved is Map && saved['jobId'] == null ? saved : null);
+    final matches = <String, Map<String, dynamic>>{
+      for (final match in qualificationMatches(ranking, limit: 1 << 20))
+        match['jobId'] as String: match,
+    };
+    if (matches.isEmpty) return jobs;
+    return jobs.map((job) {
+      final match = matches[job['id']?.toString()];
+      if (match == null || job['isHistoricalListing'] == true) return job;
+      return <String, dynamic>{
+        ...job,
+        'qualificationScore': match['score'],
+        'inMatchFeed': match['inMatchFeed'],
+        'matchPreferredOccupations': match['preferredOccupations'],
+        'matchCheckedSkills': match['checkedSkills'],
+      };
+    }).toList();
+  }
+
+  /// Below 50%: the applicant answers the 10 MRQ questions as an appeal.
+  /// The Go score is not changed; the appeal result is saved separately and,
+  /// when it does not pass, an AI action plan is added to the report.
+  Future<void> _answerMrqAppeal(Map<String, dynamic> report) async {
+    if (_appealReportId != null) return;
+    final jobId = report['jobId']?.toString() ?? '';
+    final jobs = _availableJobs
+        .where((job) => job['id']?.toString() == jobId)
+        .toList();
+    if (jobId.isEmpty || jobs.isEmpty) {
+      AppToast.info(
+        context,
+        'This job is no longer in the active feed. Check the latest openings.',
+      );
+      return;
+    }
+    final screening = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (_) => JobReadinessDialog(job: jobs.first, primary: _primary),
+    );
+    if (!mounted || screening == null) return;
+    final responses = screening['answers'];
+    if (responses is! Map || responses.length < 10) {
+      AppToast.warning(context, 'Answer all 10 MRQ questions to appeal.');
+      return;
+    }
+    final requestId = report['createdAt']?.toString() ?? jobId;
+    final answers = Map<String, String>.from(responses);
+    setState(() {
+      _appealReportId = requestId;
+      report['answers'] = answers;
+      report['questionnaireStatus'] = 'completed';
+      report['mrqGuidance'] = <String, dynamic>{
+        'strengths': screening['strengths'],
+        'improvements': screening['improvements'],
+        'nextSteps': screening['nextSteps'],
+      };
+      report['mrqAppeal'] = <String, dynamic>{
+        'answeredAt': DateTime.now().toUtc().toIso8601String(),
+        'passed': mrqAppealPasses(answers),
+      };
+      report.remove('actionPlan');
+    });
+    try {
+      if (qualificationStageFor(report) == QualificationStage.actionPlan) {
+        report['actionPlan'] = buildQualificationActionPlan(
+          report,
+          feedback: await _feedbackForActionPlan(report, jobId),
+        );
+      }
+      await _persistOutcomes();
+      if (!mounted) return;
+      if (qualificationStageFor(report) == QualificationStage.appealPassed) {
+        AppToast.success(
+          context,
+          'Appeal passed: you are pre-vetted for this job. PESO will confirm.',
+        );
+      } else {
+        AppToast.info(
+          context,
+          'Your appeal did not meet the rule yet. Your AI action plan is ready.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _appealReportId = null);
+    }
+  }
+
+  /// The Gemini explanation of the saved Go result, used to write the action
+  /// plan. Falls back to the saved explanation; never blocks the plan.
+  Future<Map<String, dynamic>?> _feedbackForActionPlan(
+    Map<String, dynamic> report,
+    String jobId,
+  ) async {
+    final saved = report['jobFeedback'];
+    final savedFeedback = saved is Map
+        ? Map<String, dynamic>.from(saved)
+        : null;
+    if (savedFeedback?['feedback'] is Map &&
+        (savedFeedback!['feedback'] as Map)['explanationSource'] == 'gemini') {
+      return savedFeedback;
+    }
+    try {
+      final fresh = await PesoApiClient.explainJobMatch(
+        jobId: jobId,
+      ).timeout(const Duration(seconds: 25));
+      if (fresh['feedback'] is Map) {
+        report['jobFeedback'] = <String, dynamic>{
+          'feedback': fresh['feedback'],
+          'recommendations': fresh['recommendations'] ?? const [],
+        };
+        return Map<String, dynamic>.from(report['jobFeedback'] as Map);
+      }
+    } catch (_) {
+      debugPrint('[QUALIFICATION] AI explanation unavailable for action plan.');
+    }
+    return savedFeedback;
+  }
+
   Future<void> _retryAiExtraction() async {
     if (_retryingAi) return;
     setState(() => _retryingAi = true);
     try {
       final safeText = buildOnboardingAiEvidence(
-        resumeData: _resumeData,
+        resumeData: _resumeAiDeclined ? const <String, dynamic>{} : _resumeData,
         pesoFormData: _pesoFormData,
         onboardingText:
             widget.initialOnboardingText ??
@@ -1365,6 +1597,9 @@ class _UserProfileState extends State<UserProfile> {
         _bioController.text = extracted['bilingualBio']?.toString() ?? '';
       });
       _pendingResumeExtraction = null;
+      // New verified facts were saved: rank the jobs again with them.
+      _lastCareerRecommendationAttempt = null;
+      unawaited(_refreshCareerRecommendations());
       AppToast.success(context, 'AI extraction was completed.');
     } catch (error) {
       debugPrint('[PROFILE] AI retry unavailable (${error.runtimeType}).');
@@ -1379,13 +1614,23 @@ class _UserProfileState extends State<UserProfile> {
     }
   }
 
-  Future<void> _editOfficialNsrp() async {
-    if (_regeneratingNsrp) return;
+  Future<void> _editOfficialNsrp({Map<String, dynamic>? aiAutofill}) async {
+    if (_regeneratingNsrp || _workspaceOpen) return;
+    _workspaceOpen = true;
+    try {
+      await _pushOfficialNsrp(aiAutofill: aiAutofill);
+    } finally {
+      _workspaceOpen = false;
+    }
+  }
+
+  Future<void> _pushOfficialNsrp({Map<String, dynamic>? aiAutofill}) async {
     await Navigator.push<void>(
       context,
       MaterialPageRoute(
         builder: (_) => PesoRegistrationWizard(
           savedFormData: _pesoFormData,
+          aiAutofill: aiAutofill,
           knownEssentials: _essentialsOf(_resumeData),
           initialValues: <String, String>{
             'firstName': _accountProfile['firstName']?.toString() ?? '',
@@ -1405,6 +1650,7 @@ class _UserProfileState extends State<UserProfile> {
   }
 
   Future<void> _saveRegeneratedNsrp(Map<String, dynamic> payload) async {
+    AppToast.info(context, 'Saving your NSRP Form 1…');
     try {
       final form = payload['formData'];
       final artifact = ProfileArtifactInput.fromBridgePayload(
@@ -1433,6 +1679,9 @@ class _UserProfileState extends State<UserProfile> {
       );
       await _loadAccountProfile();
       if (mounted) {
+        _matchAgainstUpdatedProfile(
+          'Your NSRP Form 1 was updated. Check this job again.',
+        );
         AppToast.success(context, 'Updated NSRP Form 1 and PDF saved.');
         setState(() => _selectedIndex = 1);
         unawaited(_retryAiExtraction());
@@ -1482,6 +1731,7 @@ class _UserProfileState extends State<UserProfile> {
         withData: true,
       );
       if (picked == null || picked.files.isEmpty) return false;
+      if (_uploadingDocument) return false;
       final file = picked.files.single;
       final bytes = file.bytes;
       final validPdf =
@@ -1519,6 +1769,8 @@ class _UserProfileState extends State<UserProfile> {
       final newCategory = category == 'nsrp_form'
           ? 'nsrp_form'
           : 'resume_upload';
+      _uploadingDocument = true;
+      if (mounted) AppToast.info(context, 'Uploading ${file.name}…');
       await PesoApiClient.uploadArtifact(
         fileName: file.name,
         category: newCategory,
@@ -1578,6 +1830,8 @@ class _UserProfileState extends State<UserProfile> {
         AppToast.error(context, 'Could not save the PDF. Try again.');
       }
       return false;
+    } finally {
+      _uploadingDocument = false;
     }
   }
 
@@ -1975,7 +2229,7 @@ class _UserProfileState extends State<UserProfile> {
               IconButton(
                 tooltip: 'PESO application notifications',
                 visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.notifications_outlined),
+                icon: _notificationIcon(Icons.notifications_outlined),
                 onPressed: () => unawaited(_openNotifications()),
               ),
             // Tabs live in the bottom navigation bar; this menu only holds
@@ -2133,7 +2387,7 @@ class _UserProfileState extends State<UserProfile> {
               ),
               SizedBox(width: compactDesktop ? 2 : 8),
               IconButton(
-                icon: const Icon(Icons.notifications_none, size: 26),
+                icon: _notificationIcon(Icons.notifications_none, size: 26),
                 color: _textLight,
                 tooltip: 'View PESO application notifications',
                 onPressed: () => unawaited(_openNotifications()),
@@ -2502,7 +2756,7 @@ class _UserProfileState extends State<UserProfile> {
       eventsLoading: _eventsLoading,
       eventsLoadError: _eventsLoadError,
       onRetryEvents: () => unawaited(_loadPublicEvents()),
-      availableJobs: _filteredAvailableJobs(),
+      availableJobs: _withQualificationScores(_filteredAvailableJobs()),
       jobsLoading: _jobsLoading,
       jobLoadError: _jobLoadError,
       onRetryJobs: () => unawaited(_loadJobPostings()),
@@ -2593,6 +2847,7 @@ class _UserProfileState extends State<UserProfile> {
       case 2:
         return UserOutcomesTab(
           assessmentOutcomes: _assessmentOutcomes,
+          showApplicationTracker: true,
           applications: _myApplications,
           applicationsLoading: _applicationsLoading,
           applicationsError: _applicationsError,
@@ -2603,7 +2858,10 @@ class _UserProfileState extends State<UserProfile> {
           onEditPersonalInfo: () => setState(() => _selectedIndex = 4),
           onRecheckReadiness: _recheckSavedReadiness,
           onContactPeso: (application) => unawaited(_contactPeso(application)),
+          onSendToPeso: (application) => unawaited(_sendToPeso(application)),
           submittingReportId: _submittingReportId,
+          onAnswerAppeal: (report) => unawaited(_answerMrqAppeal(report)),
+          appealReportId: _appealReportId,
           translate: _translate,
           primary: _primary,
           textDark: _textDark,
@@ -2973,6 +3231,7 @@ class _UserProfileState extends State<UserProfile> {
           .toList();
     }
     report.remove('modelReviewNotes');
+    report.remove('actionPlan');
     for (final key in ['strengths', 'improvements']) {
       if (report[key] is List) {
         report[key] = (report[key] as List).where((item) {
@@ -3137,6 +3396,13 @@ class _UserProfileState extends State<UserProfile> {
       return;
     }
     await _runJobMatch(report, job);
+    if (!mounted) return;
+    if (qualificationStageFor(report) == QualificationStage.actionPlan) {
+      report['actionPlan'] = buildQualificationActionPlan(
+        report,
+        feedback: await _feedbackForActionPlan(report, jobId),
+      );
+    }
     if (!mounted) return;
     setState(() => _selectedIndex = 2);
     await _persistOutcomes();

@@ -68,3 +68,11 @@ test('does not initialize face detection for unsupported or oversized files', as
   assert.equal(result.valid, false);
   assert.equal(initialized, false);
 });
+
+test('a resume is not sent without a verified photo', async () => {
+  const { resumePhotoProblem } = await import('./resumePhotoValidation.js');
+  assert.equal(resumePhotoProblem({ photo: null, status: 'idle' })?.key, 'photo');
+  assert.equal(resumePhotoProblem({ photo: 'data:image/png;base64,x', status: 'error' })?.key, 'photo');
+  assert.match(resumePhotoProblem({ photo: null, status: 'checking', checking: true }).label, /Wait/);
+  assert.equal(resumePhotoProblem({ photo: 'data:image/png;base64,x', status: 'success' }), null);
+});

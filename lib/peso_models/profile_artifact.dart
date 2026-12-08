@@ -9,6 +9,7 @@ class ProfileArtifactInput {
     required this.category,
     required this.mimeType,
     required this.bytes,
+    this.aiAllowed = true,
   });
 
   final String fileName;
@@ -16,10 +17,22 @@ class ProfileArtifactInput {
   final String mimeType;
   final Uint8List bytes;
 
+  /// False when the applicant declined the RA 10173 consent for AI reading.
+  final bool aiAllowed;
+
   /// Only an original uploaded resume is sent as file bytes to Gemini.
   /// Resume-builder templates contain example content, so send only their
   /// changed field text. NSRP PDFs may contain government identifiers.
-  bool get includeInAi => category == 'resume_upload';
+  bool get includeInAi => aiAllowed && category == 'resume_upload';
+
+  /// The same file, never sent to the AI (consent was declined).
+  ProfileArtifactInput withoutAi() => ProfileArtifactInput(
+    fileName: fileName,
+    category: category,
+    mimeType: mimeType,
+    bytes: bytes,
+    aiAllowed: false,
+  );
 
   static ProfileArtifactInput? fromBridgePayload(Object? rawPayload) {
     if (rawPayload is! Map) return null;

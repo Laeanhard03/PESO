@@ -541,7 +541,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Copy link'), findsNothing);
-    expect(find.text('Open JobKonek website'), findsOneWidget);
+    expect(find.text('Download Android app'), findsOneWidget);
     // No APK is published yet, so the page must not promise one.
     expect(find.textContaining('.apk'), findsNothing);
     expect(find.textContaining('Verified municipal build'), findsNothing);

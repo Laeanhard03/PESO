@@ -151,7 +151,6 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
     try {
       _progressController.forward(from: 0);
       _startThoughtCycle();
-      await Future<void>.delayed(const Duration(milliseconds: 450));
 
       // Persist React's structured source data first so a temporary Gemini
       // outage cannot make a completed resume or NSRP form disappear.

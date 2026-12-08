@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../peso_services/react_message_bridge.dart';
+import '../../peso_services/workspace_webview_setup.dart';
 
 class ResumeBuilderWizard extends StatefulWidget {
   final ValueChanged<Map<String, dynamic>> onComplete;
@@ -41,6 +42,9 @@ class _ResumeBuilderWizardState extends State<ResumeBuilderWizard> {
   Timer? _draftRetryTimer;
   String? _lastSyncedDraftAt;
   bool _builderFinished = false;
+  // The page may say "ready" twice (React StrictMode in development). Only
+  // one restore runs, so saved answers are not applied twice.
+  bool _restoreStarted = false;
   Map<String, dynamic>? _nextDraft;
   final Color _primary = const Color(0xFF2E7D32);
 
@@ -75,6 +79,12 @@ class _ResumeBuilderWizardState extends State<ResumeBuilderWizard> {
           onMessageReceived: (JavaScriptMessage message) =>
               _handleBridgePayload(message.message),
         );
+      unawaited(
+        configureWorkspaceWebView(
+          _controller,
+          contextOf: () => mounted ? context : null,
+        ),
+      );
     }
 
     _controller.loadRequest(_buildWorkspaceUri());
@@ -121,11 +131,26 @@ class _ResumeBuilderWizardState extends State<ResumeBuilderWizard> {
   }
 
   Future<void> _restoreDraft() async {
+    if (_restoreStarted) return;
+    _restoreStarted = true;
     final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
-    if (uid.isEmpty) return;
+    if (uid.isEmpty) {
+      // Still answer the page so it unlocks right away (no saved drafts).
+      _postToWorkspace({
+        'event': 'resume-prefill',
+        'ownerUid': '',
+        'formData': <String, dynamic>{},
+        'knownEssentials': widget.knownEssentials,
+      });
+      return;
+    }
     var remote = <String, dynamic>{};
     try {
-      final response = await PesoApiClient.getProfile();
+      // The editor waits for this answer, so a slow server must not keep
+      // it locked: fall back to the encrypted draft on this device.
+      final response = await PesoApiClient.getProfile().timeout(
+        const Duration(seconds: 4),
+      );
       final profile = response['profile'];
       if (profile is Map && profile['resumeData'] is Map) {
         final data = profile['resumeData'] as Map;
@@ -136,7 +161,12 @@ class _ResumeBuilderWizardState extends State<ResumeBuilderWizard> {
     } catch (_) {
       // An offline device may still have an encrypted draft.
     }
-    final local = await ApplicantDraftService.read(uid, 'resume');
+    Map<String, dynamic>? local;
+    try {
+      local = await ApplicantDraftService.read(uid, 'resume');
+    } catch (error) {
+      debugPrint('[RESUME] Local draft unavailable ($error).');
+    }
     final chosen = ApplicantDraftService.newest(remote, local);
     if (!mounted || _builderFinished) return;
     _postToWorkspace({
@@ -208,7 +238,10 @@ class _ResumeBuilderWizardState extends State<ResumeBuilderWizard> {
       } else if (decoded is Map && decoded['status'] == 'draft' &&
           decoded['kind'] == 'resume_builder' && decoded['formData'] is Map) {
         _queueDraft(Map<String, dynamic>.from(decoded['formData'] as Map));
-      } else if (decoded is Map && decoded['status'] == 'completed') {
+      } else if (decoded is Map && decoded['status'] == 'completed' &&
+          decoded['kind'] == 'resume_builder') {
+        // A second "completed" (double tap) must not save or pop twice.
+        if (_builderFinished) return;
         _builderFinished = true;
         _nextDraft = null;
         // Do not discard the encrypted draft until the backend confirms that

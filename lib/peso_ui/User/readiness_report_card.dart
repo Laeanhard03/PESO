@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../Reusable_Designs/peso_theme.dart';
+import 'qualification_decision_panel.dart';
 
 class _ReadinessTag extends StatelessWidget {
   const _ReadinessTag({
@@ -158,6 +159,8 @@ class ReadinessReportCard extends StatefulWidget {
     this.onEditQualifications,
     this.onEditPersonalInfo,
     this.onRecheck,
+    this.onAnswerAppeal,
+    this.appealBusy = false,
     this.submitting = false,
   });
 
@@ -166,6 +169,10 @@ class ReadinessReportCard extends StatefulWidget {
   final VoidCallback? onEditQualifications;
   final VoidCallback? onEditPersonalInfo;
   final VoidCallback? onRecheck;
+
+  /// Opens the 10 MRQ questions as an appeal when the match is below 50%.
+  final VoidCallback? onAnswerAppeal;
+  final bool appealBusy;
   final bool submitting;
 
   @override
@@ -1329,6 +1336,11 @@ class _ReadinessReportCardState extends State<ReadinessReportCard> {
           ),
           const SizedBox(height: 11),
           _qualificationBanner(data, compact: compact),
+          QualificationDecisionPanel(
+            report: data,
+            onAnswerAppeal: widget.onAnswerAppeal,
+            appealBusy: widget.appealBusy,
+          ),
           const SizedBox(height: 10),
           _readinessDetailsDrawer(
             compact: compact,

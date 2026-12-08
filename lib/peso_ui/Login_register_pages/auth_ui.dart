@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
@@ -21,7 +20,6 @@ import '../../peso_services/peso_role_policy.dart';
 import 'package:file_picker/file_picker.dart';
 
 import '../../peso_models/profile_artifact.dart';
-import '../../peso_logic/peso_ai_engine.dart';
 
 // UI Imports from other directories
 import '../Landingpage/landingpage_ui.dart';
@@ -29,6 +27,7 @@ import '../Reusable_Designs/reusable_ui.dart';
 import '../Reusable_Designs/pesoform_ui.dart';
 import '../Reusable_Designs/resumebuilder_ui.dart';
 import '../Reusable_Designs/ai_processing_ui.dart';
+import '../Reusable_Designs/resume_ai_autofill.dart';
 import '../Reusable_Designs/peso_components.dart';
 import '../Reusable_Designs/peso_theme.dart';
 
@@ -60,6 +59,9 @@ class _AuthPageState extends State<AuthPage> {
   late AuthView _currentView;
 
   String _selectedResumeType = 'upload'; // 'upload' or 'build'
+  // True while "Continue" opens the file picker or the next step, so a
+  // second tap cannot start the same flow twice.
+  bool _onboardingBusy = false;
 
   /// Values captured by the register form (or resolved from the signed-in
   /// account) that the resume builder, the AI extractor, and the NSRP form
@@ -71,6 +73,10 @@ class _AuthPageState extends State<AuthPage> {
   bool _verificationBusy = false;
   bool _verificationEmailSent = false;
   String? _verificationEmailError;
+  bool _sendingVerification = false;
+  // Firebase limits how often a verification email can be sent.
+  DateTime? _lastVerificationSentAt;
+  static const _verificationResendWait = Duration(seconds: 60);
 
   @override
   void initState() {
@@ -81,7 +87,11 @@ class _AuthPageState extends State<AuthPage> {
     if (widget.resumePendingVerification) {
       _verificationEmail = FirebaseAuth.instance.currentUser?.email ?? '';
       _verificationForRegistration = false;
-      _verificationEmailSent = true;
+      // Nothing was sent yet on this screen: send a fresh link now.
+      _verificationEmailSent = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_resendVerificationEmail(automatic: true));
+      });
     }
 
     _scrollController.addListener(() {
@@ -120,62 +130,22 @@ class _AuthPageState extends State<AuthPage> {
     }
   }
 
-  /// Sends the uploaded resume to Gemini before onboarding finishes so the
-  /// extracted values can be inherited by the NSRP form. Uses `persist: false`,
-  /// so nothing is stored until the final AI processing pass.
-  Future<Map<String, dynamic>> _previewResumeExtraction(
-    List<ProfileArtifactInput> artifacts,
-  ) async {
-    final rootNavigator = Navigator.of(context, rootNavigator: true);
-    // Gemini does not report byte-level progress. Ease an estimated bar toward
-    // 90%, then show 100% only after extraction genuinely returns successfully.
-    final progress = ValueNotifier<double>(0.08);
-    final ticker = Timer.periodic(const Duration(milliseconds: 350), (_) {
-      if (progress.value < 0.9) {
-        progress.value = (progress.value + (0.9 - progress.value) * 0.025)
-            .clamp(0.08, 0.9);
-      }
-    });
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => _ResumeAnalysisDialog(progress: progress),
-    );
+  /// Stores the original owner-scoped resume bytes before the non-persisting
+  /// AI preview. Returns false when the upload did not go through.
+  Future<bool> _storeUploadedResume(ProfileArtifactInput uploaded) async {
     try {
-      // Store original owner-scoped bytes before non-persisting Gemini preview.
-      final stored = await ProfileArtifactService.saveArtifacts(artifacts);
-      if (stored.warnings.isNotEmpty ||
-          stored.records.length != artifacts.length) {
-        if (mounted) {
-          AppToast.warning(
-            context,
-            'Your resume could not be uploaded yet. Continue with NSRP and retry the resume when online.',
-          );
-        }
-        return <String, dynamic>{};
-      }
-      final extracted = await PesoAIEngine.generateProfile(
-        artifacts: artifacts,
-        persist: false,
-      );
-      ticker.cancel();
-      progress.value = 1;
-      await Future<void>.delayed(const Duration(milliseconds: 550));
-      return extracted;
+      final stored = await ProfileArtifactService.saveArtifacts([uploaded]);
+      if (stored.warnings.isEmpty && stored.records.length == 1) return true;
     } catch (error) {
-      debugPrint('[ONBOARDING] Resume scan unavailable ($error).');
-      if (mounted) {
-        AppToast.warning(
-          context,
-          'Resume scan is unavailable right now. Continue with the form; your document can be processed after onboarding.',
-        );
-      }
-      return <String, dynamic>{};
-    } finally {
-      ticker.cancel();
-      if (mounted && rootNavigator.canPop()) rootNavigator.pop();
-      progress.dispose();
+      debugPrint('[ONBOARDING] Resume upload unavailable ($error).');
     }
+    if (mounted) {
+      AppToast.warning(
+        context,
+        'Your resume could not be uploaded yet. Continue with NSRP and retry the resume when online.',
+      );
+    }
+    return false;
   }
 
   /// Resume-extracted names and contacts are unverified suggestions.
@@ -189,13 +159,73 @@ class _AuthPageState extends State<AuthPage> {
   }
 
   Future<void> _completeOnboarding() async {
+    if (_onboardingBusy) return;
+    setState(() => _onboardingBusy = true);
+    try {
+      await _runOnboardingStep();
+    } finally {
+      if (mounted) setState(() => _onboardingBusy = false);
+    }
+  }
+
+  /// Checks the picked resume before anything is uploaded or read by AI.
+  /// Returns a message for the applicant, or null when the file is usable.
+  String? _resumeFileProblem(PlatformFile file) {
+    final bytes = file.bytes;
+    if (bytes == null || bytes.isEmpty) {
+      return 'That file is empty or could not be opened. Choose another file.';
+    }
+    if (bytes.length > ProfileArtifactService.maxArtifactBytes) {
+      return 'That file is too large. Choose a PDF, JPG or PNG under 20 MB.';
+    }
+    final isPdf = bytes.length >= 5 &&
+        bytes[0] == 0x25 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x44 &&
+        bytes[3] == 0x46;
+    final isPng = bytes.length >= 4 &&
+        bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4e &&
+        bytes[3] == 0x47;
+    final isJpg = bytes.length >= 3 &&
+        bytes[0] == 0xff &&
+        bytes[1] == 0xd8 &&
+        bytes[2] == 0xff;
+    if (!isPdf && !isPng && !isJpg) {
+      return 'That file is not a real PDF, JPG or PNG (it may be damaged). Choose another file.';
+    }
+    return null;
+  }
+
+  Future<void> _runOnboardingStep() async {
     final navigator = Navigator.of(context);
+    // Open the file picker FIRST, while the tap is still "fresh". Browsers
+    // only open a file chooser right after a tap; waiting for the network
+    // first (the identity lookup below) made the first tap do nothing, so
+    // applicants had to tap "Continue" again.
+    PlatformFile? pickedResume;
+    if (_selectedResumeType == 'upload') {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'],
+        withData: true,
+      );
+      if (result == null || result.files.isEmpty) return;
+      pickedResume = result.files.single;
+      final problem = _resumeFileProblem(pickedResume);
+      if (problem != null) {
+        if (mounted) AppToast.warning(context, problem);
+        return;
+      }
+    }
     final identity = await _resolveRegistrationIdentity();
+    if (!mounted) return;
     if (_selectedResumeType == 'build') {
       final artifacts = <ProfileArtifactInput>[];
       navigator.pushReplacement(
         MaterialPageRoute(
-          builder: (context) => ResumeBuilderWizard(
+          builder: (builderContext) => ResumeBuilderWizard(
             initialValues: identity,
             onComplete: (builderPayload) {
               final resumeData = _asStringMap(builderPayload['resumeData']);
@@ -204,11 +234,51 @@ class _AuthPageState extends State<AuthPage> {
                 builderPayload['artifact'],
               );
               if (resumeArtifact != null) artifacts.add(resumeArtifact);
+              unawaited(
+                _continueAfterBuiltResume(
+                  builderContext: builderContext,
+                  navigator: navigator,
+                  identity: identity,
+                  artifacts: artifacts,
+                  resumeData: resumeData,
+                  resumeText: resumeText,
+                ),
+              );
+            },
+          ),
+        ),
+      );
+    } else if (pickedResume != null) {
+      await _continueWithUploadedResume(
+        navigator: navigator,
+        identity: identity,
+        platformFile: pickedResume,
+      );
+    }
+  }
 
-              navigator.pushReplacement(
+  /// Resume builder finished: with consent, the AI reads the finished resume
+  /// text and its findings pre-fill the NSRP form.
+  Future<void> _continueAfterBuiltResume({
+    required BuildContext builderContext,
+    required NavigatorState navigator,
+    required Map<String, String> identity,
+    required List<ProfileArtifactInput> artifacts,
+    required Map<String, dynamic> resumeData,
+    required String resumeText,
+  }) async {
+    final read = await readResumeForNsrpAutofill(
+      builderContext,
+      rawText: resumeText.isEmpty ? '' : '--- RESUME BUILDER ---\n$resumeText',
+      source: 'resume_builder',
+    );
+    // Declined consent: the resume text is not sent to the AI later either.
+    final aiResumeText = read.consented ? resumeText : '';
+    navigator.pushReplacement(
                 MaterialPageRoute(
                   builder: (context) => PesoRegistrationWizard(
                     initialValues: identity,
+                    aiAutofill: read.autofill,
                     verifiedResumeSex: explicitResumeSex(resumeText),
                     // Education/experience/skills were just answered in the
                     // resume builder; do not ask for them again.
@@ -227,8 +297,8 @@ class _AuthPageState extends State<AuthPage> {
                       if (pesoArtifact != null) artifacts.add(pesoArtifact);
 
                       final supplementalText = <String>[
-                        if (resumeText.isNotEmpty)
-                          '--- RESUME BUILDER ---\n$resumeText',
+                        if (aiResumeText.isNotEmpty)
+                          '--- RESUME BUILDER ---\n$aiResumeText',
                         if (pesoText.isNotEmpty)
                           '--- NSRP FORM (sensitive ID numbers removed) ---\n$pesoText',
                       ].join('\n\n');
@@ -249,32 +319,38 @@ class _AuthPageState extends State<AuthPage> {
                   ),
                 ),
               );
-            },
-          ),
-        ),
-      );
-    } else if (_selectedResumeType == 'upload') {
-      final result = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'],
-        withData: true,
-      );
+  }
 
-      if (result == null || result.files.single.bytes == null) return;
-      final platformFile = result.files.single;
+  /// Uploaded resume: with consent, the AI reads the file and its findings
+  /// pre-fill the NSRP form.
+  Future<void> _continueWithUploadedResume({
+    required NavigatorState navigator,
+    required Map<String, String> identity,
+    required PlatformFile platformFile,
+  }) async {
       final extension = (platformFile.extension ?? 'pdf').toLowerCase();
-      final artifacts = <ProfileArtifactInput>[
-        ProfileArtifactInput(
-          fileName: platformFile.name,
-          category: 'resume_upload',
-          mimeType: _mimeTypeForExtension(extension),
-          bytes: platformFile.bytes!,
-        ),
-      ];
+      final uploaded = ProfileArtifactInput(
+        fileName: platformFile.name,
+        category: 'resume_upload',
+        mimeType: _mimeTypeForExtension(extension),
+        bytes: platformFile.bytes!,
+      );
 
-      // Read/scan the uploaded resume through the Gemini key pool first, then
-      // transfer whatever values it extracted into the NSRP form below.
-      final extractedProfile = await _previewResumeExtraction(artifacts);
+      // With the applicant's consent (RA 10173), read the uploaded resume
+      // through the existing Gemini reader and turn what it found into
+      // suggestions for the NSRP form. Nothing is saved to the profile yet.
+      final read = await readResumeForNsrpAutofill(
+        context,
+        artifacts: <ProfileArtifactInput>[uploaded],
+        source: 'resume_upload',
+        beforeRead: () => _storeUploadedResume(uploaded),
+      );
+      if (!mounted) return;
+      // Declined consent: the file is still saved, but never sent to the AI.
+      final artifacts = <ProfileArtifactInput>[
+        read.consented ? uploaded : uploaded.withoutAi(),
+      ];
+      final extractedProfile = read.extracted;
       final nsrpIdentity = _nsrpIdentityFromExtraction(
         extractedProfile,
         identity,
@@ -285,6 +361,7 @@ class _AuthPageState extends State<AuthPage> {
           MaterialPageRoute(
             builder: (context) => PesoRegistrationWizard(
               initialValues: nsrpIdentity,
+              aiAutofill: read.autofill,
               verifiedResumeSex: verifiedResumeSex(extractedProfile),
               onComplete: (pesoPayload) {
                 final pesoFormData = _asStringMap(pesoPayload['formData']);
@@ -315,7 +392,6 @@ class _AuthPageState extends State<AuthPage> {
           ),
         );
       }
-    }
   }
 
   void _requireRegistrationVerification(
@@ -341,29 +417,72 @@ class _AuthPageState extends State<AuthPage> {
       _verificationEmailError = null;
       _currentView = AuthView.emailVerification;
     });
+    // Signing in with an unverified address used to show this screen without
+    // sending anything. Send the link right away.
+    unawaited(_resendVerificationEmail(automatic: true));
   }
 
-  Future<void> _resendVerificationEmail() async {
+  static String _verificationSendProblem(Object error) {
+    final code = error is FirebaseAuthException ? error.code : '';
+    return switch (code) {
+      'too-many-requests' =>
+        'Too many verification emails were sent. Wait a few minutes, then '
+            'tap "Resend verification email".',
+      'network-request-failed' =>
+        'No internet connection. Check your connection and try again.',
+      'user-token-expired' || 'requires-recent-login' || 'user-not-found' =>
+        'Your sign-in expired. Use a different account, then sign in again.',
+      _ => 'Please try again in a moment.',
+    };
+  }
+
+  Future<void> _resendVerificationEmail({bool automatic = false}) async {
+    if (_sendingVerification) return;
+    final last = _lastVerificationSentAt;
+    if (last != null &&
+        DateTime.now().difference(last) < _verificationResendWait) {
+      if (!automatic && mounted) {
+        final wait =
+            _verificationResendWait.inSeconds -
+            DateTime.now().difference(last).inSeconds;
+        AppToast.info(
+          context,
+          'A link was just sent. Check your inbox and Spam folder, or wait '
+          '$wait seconds to send another.',
+        );
+      }
+      return;
+    }
+    setState(() => _sendingVerification = true);
     try {
       await AuthService.sendEmailVerification();
+      _lastVerificationSentAt = DateTime.now();
       if (mounted) {
         setState(() {
           _verificationEmailSent = true;
           _verificationEmailError = null;
         });
-        AppToast.success(context, 'A new verification email has been sent.');
+        AppToast.success(
+          context,
+          'Verification email sent to $_verificationEmail. Check your inbox '
+          'and Spam folder.',
+        );
       }
     } catch (error) {
+      debugPrint('[AUTH] Verification email failed: $error');
       if (mounted) {
+        final problem = _verificationSendProblem(error);
         setState(() {
           _verificationEmailSent = false;
-          _verificationEmailError = error.toString();
+          _verificationEmailError = problem;
         });
         AppToast.error(
           context,
-          'Could not send the verification email: $error',
+          'Could not send the verification email. $problem',
         );
       }
+    } finally {
+      if (mounted) setState(() => _sendingVerification = false);
     }
   }
 
@@ -980,6 +1099,14 @@ class _AuthPageState extends State<AuthPage> {
               : 'Open the verification link in your inbox, then come back here. If you need a new link, use the resend button below.',
           style: PesoType.body(context),
         ),
+        const SizedBox(height: 12),
+        const PesoNotice(
+          tone: PesoTone.info,
+          message:
+              'Not in your inbox? Check Spam, Junk, Promotions or Updates. '
+              'The email comes from noreply@capstone-4th-year-peso-ai.firebaseapp.com '
+              'and can take a few minutes.',
+        ),
         const SizedBox(height: 24),
         PesoButton(
           label: 'I verified my email',
@@ -991,9 +1118,15 @@ class _AuthPageState extends State<AuthPage> {
         ),
         const SizedBox(height: 8),
         PesoButton(
-          label: 'Resend verification email',
+          key: const Key('resend-verification-email'),
+          label: _sendingVerification
+              ? 'Sending…'
+              : 'Resend verification email',
           variant: PesoButtonVariant.secondary,
-          onPressed: _verificationBusy ? null : _resendVerificationEmail,
+          loading: _sendingVerification,
+          onPressed: _verificationBusy || _sendingVerification
+              ? null
+              : () => _resendVerificationEmail(),
           expand: true,
         ),
         const SizedBox(height: 4),
@@ -1091,9 +1224,16 @@ class _AuthPageState extends State<AuthPage> {
         ),
         const SizedBox(height: 28),
         PesoButton(
-          label: 'Continue',
-          icon: Icons.arrow_forward_rounded,
-          onPressed: _completeOnboarding,
+          label: _onboardingBusy
+              ? 'Please wait…'
+              : (_selectedResumeType == 'upload'
+                    ? 'Choose my resume file'
+                    : 'Open the resume builder'),
+          icon: _selectedResumeType == 'upload'
+              ? Icons.upload_file_rounded
+              : Icons.arrow_forward_rounded,
+          loading: _onboardingBusy,
+          onPressed: _onboardingBusy ? null : _completeOnboarding,
           expand: true,
           large: true,
         ),
@@ -1128,7 +1268,9 @@ class _AuthPageState extends State<AuthPage> {
           type: MaterialType.transparency,
           child: InkWell(
             borderRadius: radius,
-            onTap: () => setState(() => _selectedResumeType = type),
+            onTap: _onboardingBusy
+                ? null
+                : () => setState(() => _selectedResumeType = type),
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
@@ -1741,109 +1883,6 @@ class _AuthVideoBackgroundState extends State<_AuthVideoBackground>
               width: size.width,
               height: size.height,
               child: VideoPlayer(_controller),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Scanning feedback follows the actual Gemini request. The slowly advancing
-/// bar is an *estimate* until the API reports completion (100%). This avoids
-/// claiming precise upload or inference progress the Gemini API does not give.
-class _ResumeAnalysisDialog extends StatelessWidget {
-  const _ResumeAnalysisDialog({required this.progress});
-
-  final ValueListenable<double> progress;
-
-  @override
-  Widget build(BuildContext context) {
-    return PopScope(
-      canPop: false,
-      child: Dialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 22),
-        backgroundColor: context.pesoSurface,
-        surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(PesoTokens.radiusXL),
-        ),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Padding(
-            padding: const EdgeInsets.all(28),
-            child: ValueListenableBuilder<double>(
-              valueListenable: progress,
-              builder: (context, value, _) {
-                final complete = value >= 1.0;
-                return Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    PesoIconBadge(
-                      icon: complete
-                          ? Icons.check_circle_rounded
-                          : Icons.document_scanner_rounded,
-                      size: 64,
-                    ),
-                    const SizedBox(height: 20),
-                    Text(
-                      complete
-                          ? 'Resume scan completed'
-                          : 'Reading your resume',
-                      style: PesoType.pageTitle(context, compact: true),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      complete
-                          ? 'Your extracted information is ready for review in the NSRP form.'
-                          : 'Securely extracting information for your applicant profile.',
-                      style: PesoType.body(context),
-                    ),
-                    const SizedBox(height: 23),
-                    TweenAnimationBuilder<double>(
-                      tween: Tween<double>(end: value),
-                      duration: const Duration(milliseconds: 450),
-                      curve: Curves.easeOutCubic,
-                      builder: (context, animated, _) => ClipRRect(
-                        borderRadius: BorderRadius.circular(20),
-                        child: LinearProgressIndicator(
-                          value: animated,
-                          minHeight: 11,
-                          backgroundColor: context.pesoSoftGreen,
-                          color: context.pesoAccent,
-                          semanticsLabel: complete
-                              ? 'Resume scan complete'
-                              : 'Resume scan in progress',
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Text(
-                          complete ? 'Complete' : 'Analyzing document',
-                          style: PesoType.label(context)
-                              .copyWith(color: context.pesoAccent),
-                        ),
-                        const Spacer(),
-                        Text(
-                          complete ? '100%' : 'Working…',
-                          style: PesoType.label(context)
-                              .copyWith(color: context.pesoTextSecondary),
-                        ),
-                      ],
-                    ),
-                    if (!complete) ...[
-                      const SizedBox(height: 12),
-                      Text(
-                        'Progress is estimated until the AI service responds. Please keep this page open.',
-                        style: PesoType.caption(context),
-                      ),
-                    ],
-                  ],
-                );
-              },
             ),
           ),
         ),

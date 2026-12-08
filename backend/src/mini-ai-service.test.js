@@ -315,3 +315,29 @@ test('legacy NSRP work and skill facts create occupation fields without another 
   assert.deepEqual(applicant.licenses, []);
   assert.equal(applicant.skills.includes('Unverified nurse license'), false);
 });
+
+test('NSRP part VII ticked skills are passed to the Go model as skills', async () => {
+  const { nsrpOtherSkills } = await import('./mini-ai-service.js');
+  // New saves list the ticked boxes by name; older saves only have entries.
+  assert.deepEqual(nsrpOtherSkills({ otherSkills: ['DRIVER', 'Others:'] }), ['DRIVER']);
+  assert.deepEqual(nsrpOtherSkills({ entries: [
+    { label: 'ELECTRICIAN', type: 'checkbox', value: 'Selected', checked: true },
+    { label: 'PLUMBING', type: 'checkbox', value: '', checked: false },
+  ] }), ['ELECTRICIAN']);
+  const applicant = normalizeApplicantProfile({ pesoFormData: {
+    otherSkills: ['DRIVER', 'CARPENTRY WORK'],
+    applicantEssentials: { education: 'High School Graduate', experience: 'No previous work experience',
+      skillsStage: 'Still learning or no skills to list yet', skills: '' },
+  } });
+  assert.ok(applicant.skills.includes('Driver'));
+  assert.ok(applicant.skills.includes('Carpentry'));
+});
+
+test('preferred occupations come from the NSRP lines; "open to opportunities" is no preference', async () => {
+  const { preferredOccupations } = await import('./mini-ai-service.js');
+  assert.deepEqual(preferredOccupations({ pesoFormData: {
+    entries: [{ label: 'Preferred occupation', value: 'Office Clerk' }, { label: 'Preferred occupation', value: 'Cashier' }],
+    applicantEssentials: { preferredOccupation: 'Office Clerk' },
+  } }), ['Office Clerk', 'Cashier']);
+  assert.deepEqual(preferredOccupations({ pesoFormData: { applicantEssentials: { preferredOccupation: 'Open to opportunities' } } }), []);
+});

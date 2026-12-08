@@ -491,11 +491,15 @@ export function createGeminiKeyRotator({
    * per model. When the pool ends in a quota/exhaustion result, retry once with
    * the configured fallback model so one exhausted model does not take the
    * whole app (registration, matching, document Q&A) down for the day.
+   * A model that answers "high demand" (HTTP 5xx) is treated the same way:
+   * measured 2026-12-08, gemini-3.5-flash returned 503 after 2–13 s while
+   * gemini-3.5-flash-lite answered in under a second.
    */
   function exhaustionResult(result) {
     return result?.code === 'gemini_rate_limited' ||
       result?.code === 'gemini_pool_exhausted' ||
-      result?.code === 'gemini_no_eligible_key';
+      result?.code === 'gemini_no_eligible_key' ||
+      result?.code === 'gemini_temporarily_unavailable';
   }
 
   async function generate(request) {

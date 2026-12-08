@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../peso_logic/account_activity.dart';
 import '../../peso_services/app_toast.dart';
 
 import '../../peso_services/peso_api_client.dart';
@@ -181,14 +182,12 @@ class _AdminUserManagementSectionState
           'barangay': _text(user['barangay']).isNotEmpty
               ? _text(user['barangay'])
               : _text(user['location']),
-          'targetJob': _text(app['professionalTitle']).isNotEmpty
-              ? _text(app['professionalTitle'])
-              : _text(app['jobTitle']),
+          'targetJob': _targetJob(user, fallback: app),
           'registeredDate': _text(app['createdAt']).isNotEmpty
               ? _text(app['createdAt'])
               : _text(user['createdAt']),
           'yearsExperience': _text(user['yearsExperience']),
-          'matchStatus': _text(app['matchStatus']),
+          'matchStatus': _matchStatusOf(user),
         };
       } else {
         // No application found for this user
@@ -196,10 +195,10 @@ class _AdminUserManagementSectionState
           'barangay': _text(user['barangay']).isNotEmpty
               ? _text(user['barangay'])
               : _text(user['location']),
-          'targetJob': _text(user['professionalTitle']),
+          'targetJob': _targetJob(user),
           'registeredDate': _text(user['createdAt']),
           'yearsExperience': _text(user['yearsExperience']),
-          'matchStatus': 'pending',
+          'matchStatus': _matchStatusOf(user),
         };
       }
     }
@@ -254,15 +253,53 @@ class _AdminUserManagementSectionState
 
   List<Map<String, dynamic>> get _filtered {
     final query = _searchController.text.trim().toLowerCase();
-    if (query.isEmpty) return List.of(_users);
     return _users
         .where(
           (user) =>
+              _matchFilter == null || _matchStatusOf(user) == _matchFilter,
+        )
+        .where(
+          (user) =>
+              query.isEmpty ||
               _displayName(user).toLowerCase().contains(query) ||
               _text(user['email']).toLowerCase().contains(query) ||
               _text(user['uid']).toLowerCase().contains(query),
         )
         .toList();
+  }
+
+  /// Shown status filter: null = all, or 'matched' / 'low_qualification' /
+  /// 'pending'.
+  String? _matchFilter;
+
+  /// The applicant's latest match result, saved by the server each time the
+  /// app ranks all jobs against the saved NSRP Form 1 and resume.
+  String _matchStatusOf(Map<String, dynamic> user) {
+    final status = _text(user['matchStatus']);
+    if (status == 'matched' || status == 'low_qualification') return status;
+    if (status == 'not_matched') return 'low_qualification';
+    return 'pending';
+  }
+
+  Widget _matchFilterChips() {
+    int count(String status) =>
+        _users.where((user) => _matchStatusOf(user) == status).length;
+    Widget chip(String? value, String label) => ChoiceChip(
+      key: ValueKey<String>('admin-match-filter-${value ?? 'all'}'),
+      label: Text(value == null ? label : '$label (${count(value)})'),
+      selected: _matchFilter == value,
+      onSelected: (_) => setState(() => _matchFilter = value),
+    );
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        chip(null, 'All'),
+        chip('matched', 'Matched'),
+        chip('low_qualification', 'Low qualification'),
+        chip('pending', 'Pending check'),
+      ],
+    );
   }
 
   Map<String, dynamic> _profileUpdate(
@@ -803,31 +840,52 @@ class _AdminUserManagementSectionState
           'barangay': _text(user['barangay']).isNotEmpty
               ? _text(user['barangay'])
               : _text(user['location']),
-          'targetJob': _text(user['professionalTitle']),
+          'targetJob': _targetJob(user),
           'registeredDate': _text(user['createdAt']),
           'yearsExperience': _text(user['yearsExperience']),
-          'matchStatus': 'pending',
+          'matchStatus': _matchStatusOf(user),
         };
   }
 
   // Status badge widget (display only: colour + icon per match status).
-  Widget _statusBadge(String matchStatus) {
-    final tone = switch (matchStatus.toLowerCase()) {
-      'matched' => PesoTone.success,
-      'under_review' || 'under review' => PesoTone.info,
-      'pending' => PesoTone.warning,
-      'rejected' => PesoTone.danger,
-      _ => PesoTone.neutral,
+  Widget _matchStatusCell(Map<String, dynamic> user) {
+    final status = _matchStatusOf(user);
+    final count = (user['matchedJobsCount'] as num?)?.toInt() ?? 0;
+    final best = (user['bestMatchScore'] as num?)?.round();
+    final jobs = (user['matchedJobs'] is List ? user['matchedJobs'] as List : const [])
+        .whereType<Map>()
+        .toList();
+    final label = switch (status) {
+      'matched' => 'Matched · $count job${count == 1 ? '' : 's'}',
+      'low_qualification' => 'Low qualification',
+      _ => 'Pending check',
     };
-    return PesoStatusBadge(
-      label: _capitalize(matchStatus.replaceAll('_', ' ')),
-      tone: tone,
+    final details = switch (status) {
+      'matched' => [
+        "Jobs in the applicant's Match list:",
+        for (final job in jobs)
+          '• ${_text(job['title'])} — ${(job['score'] as num?)?.round() ?? '?'}%'
+              '${job['reasons'] is List && (job['reasons'] as List).isNotEmpty ? ' (${(job['reasons'] as List).join(', ')})' : ''}',
+      ].join('\n'),
+      'low_qualification' =>
+        'No job matches the preferred occupation or checked skills, and none reached 50%.${best == null ? '' : ' Best: ${_text(user['bestMatchTitle'])} — $best%.'}'
+            ' The applicant can answer the MRQ appeal or follow the AI action plan.',
+      _ => 'Not checked yet, or the NSRP Form / resume changed and the jobs '
+          'have not been checked again.',
+    };
+    return Tooltip(
+      message: details,
+      child: PesoStatusBadge(
+        key: ValueKey<String>('admin-match-status-${_text(user['uid'])}'),
+        label: label,
+        tone: switch (status) {
+          'matched' => PesoTone.success,
+          'low_qualification' => PesoTone.danger,
+          _ => PesoTone.warning,
+        },
+      ),
     );
   }
-
-  // Capitalize first letter
-  String _capitalize(String s) =>
-      s.isNotEmpty ? s[0].toUpperCase() + s.substring(1).toLowerCase() : s;
 
   /// Values each row needs; computed exactly as before, shared by the
   /// desktop table and the phone cards.
@@ -856,6 +914,114 @@ class _AdminUserManagementSectionState
         ? Icons.admin_panel_settings_outlined
         : Icons.person_outline_rounded,
   );
+
+  /// Active (used the app in the last 30 days) or Inactive, with the date.
+  /// The job the applicant aims for: the NSRP preferred occupation first,
+  /// then the profile title.
+  String _targetJob(Map<String, dynamic> user, {Map<String, dynamic>? fallback}) {
+    for (final value in [
+      user['targetJob'],
+      fallback?['professionalTitle'],
+      fallback?['jobTitle'],
+      user['professionalTitle'],
+    ]) {
+      final text = _text(value);
+      if (text.isNotEmpty) return text;
+    }
+    return '—';
+  }
+
+  List<Map<String, dynamic>> _appliedJobs(Map<String, dynamic> user) =>
+      (user['appliedJobs'] is List ? user['appliedJobs'] as List : const [])
+          .whereType<Map>()
+          .map((job) => Map<String, dynamic>.from(job))
+          .toList();
+
+  /// Jobs this user applied for: the newest title, how many more, and the
+  /// full list (with status and match %) on hover or long-press.
+  Widget _appliedJobsCell(Map<String, dynamic> user) {
+    final jobs = _appliedJobs(user);
+    final total = (user['appliedJobsCount'] as num?)?.toInt() ?? jobs.length;
+    if (jobs.isEmpty) {
+      return Text('No applications yet', style: PesoType.caption(context));
+    }
+    String line(Map<String, dynamic> job) {
+      final score = job['matchScore'] is num
+          ? ' · ${(job['matchScore'] as num).round()}%'
+          : '';
+      final employer = _text(job['employer']);
+      return '${_text(job['jobTitle']).ifEmpty('Job')}'
+          '${employer.isEmpty ? '' : ' — $employer'}'
+          ' (${_text(job['status']).ifEmpty('submitted')}$score)';
+    }
+    return Tooltip(
+      message: [
+        for (final job in jobs) line(job),
+        if (total > jobs.length) '…and ${total - jobs.length} more',
+      ].join('\n'),
+      child: Column(
+        key: ValueKey<String>('admin-applied-jobs-${_text(user['uid'])}'),
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            _text(jobs.first['jobTitle']).ifEmpty('Job'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: PesoType.body(context).copyWith(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: context.pesoTextPrimary,
+            ),
+          ),
+          Text(
+            total > 1
+                ? '+${total - 1} more · $total applications'
+                : '1 application',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: PesoType.caption(context).copyWith(fontSize: 11.5),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _activityCell(Map<String, dynamic> user) {
+    final activity = accountActivity(user);
+    final last = accountLastActive(user);
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        PesoStatusBadge(
+          label: accountActivityLabel(activity),
+          tone: switch (activity) {
+            AccountActivity.activeToday ||
+            AccountActivity.active => PesoTone.success,
+            AccountActivity.inactive => PesoTone.warning,
+            AccountActivity.neverSignedIn => PesoTone.neutral,
+          },
+          icon: activity == AccountActivity.inactive ||
+                  activity == AccountActivity.neverSignedIn
+              ? Icons.bedtime_outlined
+              : Icons.circle,
+        ),
+        if (last != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              'Last used ${_displayDate(last.toLocal().toIso8601String())}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: PesoType.caption(context).copyWith(fontSize: 11.5),
+            ),
+          ),
+      ],
+    );
+  }
 
   Widget _accessBadge(Map<String, dynamic> user, _UserRowState s) {
     final disabled = user['disabled'] == true;
@@ -1043,7 +1209,7 @@ class _AdminUserManagementSectionState
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    _statusBadge(_text(appData['matchStatus'])),
+                    _matchStatusCell(user),
                     _roleBadge(s),
                     _accessBadge(user, s),
                   ],
@@ -1073,14 +1239,15 @@ class _AdminUserManagementSectionState
                   'Work exp (yrs)',
                   years.isNotEmpty ? years : '0',
                 ),
-                fact(
-                  Icons.login_rounded,
-                  'Last sign-in',
-                  _text(user['lastSignInAt']).ifEmpty('Never'),
-                ),
               ],
             ),
           ),
+          const SizedBox(height: 8),
+          Text('Applied jobs', style: PesoType.label(context).copyWith(fontSize: 12)),
+          const SizedBox(height: 2),
+          _appliedJobsCell(user),
+          const SizedBox(height: 8),
+          _activityCell(user),
           const SizedBox(height: 8),
           Divider(height: 1, color: context.pesoBorder),
           Wrap(
@@ -1127,11 +1294,12 @@ class _AdminUserManagementSectionState
               _column('Phone', 120),
               _column('Barangay', 130),
               _column('Target job', 150),
+              _column('Applied jobs', 190),
               _column('Registered date', 130),
               _column('Work exp (yrs)', 120),
-              _column('App status', 140),
+              _column('Match status', 160),
               _column('Resume / NSRP', 120),
-              _column('Last sign-in', 130),
+              _column('Activity', 150),
               _column('Role', 140),
               _column('PESO access', 140),
               _column('Actions', 260),
@@ -1205,6 +1373,7 @@ class _AdminUserManagementSectionState
                       ),
                     ),
                   ),
+                  DataCell(SizedBox(width: 190, child: _appliedJobsCell(user))),
                   DataCell(
                     SizedBox(
                       width: 130,
@@ -1233,10 +1402,10 @@ class _AdminUserManagementSectionState
                   ),
                   DataCell(
                     SizedBox(
-                      width: 140,
+                      width: 160,
                       child: Align(
                         alignment: Alignment.centerLeft,
-                        child: _statusBadge(appData['matchStatus']),
+                        child: _matchStatusCell(user),
                       ),
                     ),
                   ),
@@ -1251,14 +1420,7 @@ class _AdminUserManagementSectionState
                       ),
                     ),
                   ),
-                  DataCell(
-                    Text(
-                      _text(user['lastSignInAt']).ifEmpty('Never'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: mutedStyle,
-                    ),
-                  ),
+                  DataCell(SizedBox(width: 150, child: _activityCell(user))),
                   DataCell(_roleBadge(s)),
                   DataCell(_accessBadge(user, s)),
                   DataCell(
@@ -1343,6 +1505,8 @@ class _AdminUserManagementSectionState
             ),
           ],
         ),
+        const SizedBox(height: 12),
+        _matchFilterChips(),
         const SizedBox(height: 16),
         // Warning boxes (existing logic preserved)
         if (_firebaseAuthSyncAvailable == false)

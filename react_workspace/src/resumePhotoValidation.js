@@ -148,3 +148,17 @@ export async function validateResumePhoto(file, dependencies = {}) {
     if (typeof decoded.dispose === 'function') decoded.dispose();
   }
 }
+
+/**
+ * Why the resume cannot be sent yet because of its photo, or null when the
+ * applicant's own photo has been added and verified.
+ */
+export function resumePhotoProblem({ photo, status, checking } = {}) {
+  if (checking || status === 'checking') {
+    return { key: 'photo', label: 'Wait for your profile photo check to finish' };
+  }
+  if (!photo || status !== 'success') {
+    return { key: 'photo', label: 'A clear profile photo of yourself (JPG or PNG, one face)' };
+  }
+  return null;
+}

@@ -23,8 +23,11 @@ import '../Reusable_Designs/theme_preferences.dart';
 
 import 'package:qr/qr.dart';
 
+/// Direct download of the Android app. GitHub serves whatever asset is named
+/// `app-release.apk` on the newest published release, so this link keeps
+/// working across future builds without editing this page again.
 const String _pesoAppInstallLink =
-    'https://peso-jobkonek-com.vercel.app/?install=1';
+    'https://github.com/athaliakrys-hub/peso-app/releases/latest/download/app-release.apk';
 
 class LandingPage extends StatefulWidget {
   const LandingPage({super.key});
@@ -119,9 +122,17 @@ class _LandingPageState extends State<LandingPage> {
     if (mounted) _startSpotlightAfterConsent();
   }
 
+  // The guide runs once per page load (after Terms and the theme choice),
+  // even if it was finished or skipped on an earlier visit.
+  static bool _guideShownThisPageLoad = false;
+
   void _startSpotlightAfterConsent() {
+    if (_guideShownThisPageLoad) return;
+    _guideShownThisPageLoad = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_spotlightKey.currentState?.start());
+      if (mounted) {
+        unawaited(_spotlightKey.currentState?.start(replay: true));
+      }
     });
   }
 
@@ -397,7 +408,7 @@ class _LandingPageState extends State<LandingPage> {
     return SpotlightTour(
       key: _spotlightKey,
       autoStart: false,
-      tourId: 'landing-spotlight-v1',
+      tourId: 'landing-spotlight-v2',
       steps: [
         SpotlightStep(
           target: _tourCreateAccount,
@@ -2546,11 +2557,9 @@ class _LandingPageState extends State<LandingPage> {
             scrollController: _scrollController,
             delay: const Duration(milliseconds: 180),
             beginOffset: const Offset(0, 0.045),
-            // Honest copy: no APK is published yet, so the QR and button
-            // open the website. Restore APK wording once a signed build is
-            // actually hosted.
+            // The QR and button now download the published Android app.
             child: const Text(
-              "For Montalban jobseekers. Scan the QR code with your phone's camera to open JobKonek in your browser. No app download needed.",
+              "For Montalban jobseekers. Scan the QR code with your phone's camera to download the JobKonek Android app, or tap the button below.",
               style: TextStyle(
                 color: Color(0xFFE0F0E7),
                 fontSize: 14.5,
@@ -2609,7 +2618,7 @@ class _LandingPageState extends State<LandingPage> {
             key: const Key('peso-download-android-button'),
             onPressed: () => unawaited(_openInstallLink()),
             icon: const Icon(Icons.open_in_new_rounded, size: 17),
-            label: const Text('Open JobKonek website'),
+            label: const Text('Download Android app'),
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFFFFCF47),
               foregroundColor: const Color(0xFF182A20),
@@ -2629,7 +2638,7 @@ class _LandingPageState extends State<LandingPage> {
         const SizedBox(
           width: 230,
           child: Text(
-            'An Android app is being prepared. It will be announced here and at the PESO Montalban desk once it is released.',
+            'After downloading, allow your phone to install apps from this source when prompted, then open the downloaded file to install JobKonek.',
             textAlign: TextAlign.center,
             style: TextStyle(
               color: Color(0xFFD2E7DB),
@@ -4678,7 +4687,7 @@ class _PesoQrCode extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Semantics(
-      label: 'QR code to open PESO JobKonek',
+      label: 'QR code to download the PESO JobKonek Android app',
       image: true,
       child: Container(
         width: size,
