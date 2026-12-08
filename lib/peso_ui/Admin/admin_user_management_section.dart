@@ -11,6 +11,7 @@ import '../Reusable_Designs/design_tokens.dart';
 import '../Reusable_Designs/peso_components.dart';
 import '../Reusable_Designs/peso_theme.dart';
 import 'admin_applicant_document_viewer.dart';
+import 'admin_document_delete.dart';
 
 /// Admin manages Firebase Authentication accounts joined with MongoDB PESO profiles.
 class AdminUserManagementSection extends StatefulWidget {
@@ -1079,84 +1080,16 @@ class _AdminUserManagementSectionState
     ];
   }
 
-  /// Admin deletes an applicant's resume and/or NSRP Form 1: the PDF files
-  /// and the saved details. The applicant must make them again.
+  /// Delete an applicant's resume and/or NSRP Form 1 (shared dialog).
   Future<void> _deleteDocuments(Map<String, dynamic> user, _UserRowState s) async {
-    final name = _displayName(user);
-    var kind = 'all';
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (dialogContext, setDialog) {
-          Widget option(String value, String label) => RadioListTile<String>(
-            contentPadding: EdgeInsets.zero,
-            value: value,
-            title: Text(label),
-          );
-          return AlertDialog(
-            title: Text('Delete documents of $name?'),
-            content: SizedBox(
-              width: 440,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  RadioGroup<String>(
-                    groupValue: kind,
-                    onChanged: (v) => setDialog(() => kind = v ?? kind),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        option('all', 'Resume and NSRP Form 1'),
-                        option('resume', 'Resume only'),
-                        option('nsrp', 'NSRP Form 1 only'),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'This deletes the PDF and the saved details. It cannot be '
-                    'undone. The applicant has to make them again before '
-                    'applying or sending to PESO.',
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext, false),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                key: const Key('admin-delete-documents-confirm'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: PesoToneColors.of(context, PesoTone.danger).foreground,
-                ),
-                onPressed: () => Navigator.pop(dialogContext, true),
-                child: const Text('Delete'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-    if (confirmed != true || !mounted) return;
     setState(() => _busyUsers.add(s.uid));
     try {
-      await PesoApiClient.adminDeleteApplicantDocuments(s.uid, kind);
-      if (!mounted) return;
-      _toast(switch (kind) {
-        'resume' => 'Deleted the resume of $name.',
-        'nsrp' => 'Deleted the NSRP Form 1 of $name.',
-        _ => 'Deleted the resume and NSRP Form 1 of $name.',
-      });
-      await _loadUsers(reset: true);
-    } catch (error) {
-      if (!mounted) return;
-      _toast(
-        error is PesoApiException ? error.message : 'Could not delete. Please retry.',
-        error: true,
+      final deleted = await confirmAndDeleteApplicantDocuments(
+        context,
+        uid: s.uid,
+        name: _displayName(user),
       );
+      if (deleted && mounted) await _loadUsers(reset: true);
     } finally {
       if (mounted) setState(() => _busyUsers.remove(s.uid));
     }

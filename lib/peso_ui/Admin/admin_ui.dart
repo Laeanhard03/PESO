@@ -19,6 +19,7 @@ import '../../peso_services/peso_api_client.dart';
 import 'admin_user_management_section.dart';
 import 'admin_account_pages.dart';
 import 'admin_applicant_document_viewer.dart';
+import 'admin_document_delete.dart';
 import 'job_applications_section.dart';
 import 'job_management_section.dart';
 import 'peso_desk_section.dart';
@@ -1164,7 +1165,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
             ),
           );
         }
-        return ApplicantAnalyticsSection(applicants: _applicants);
+        return ApplicantAnalyticsSection(
+          applicants: _applicants,
+          onDocumentsChanged: () => unawaited(_loadAdminDashboardProfiles()),
+        );
       case AdminTab.users:
         return const AdminUserManagementSection();
       case AdminTab.concerns:
@@ -2531,7 +2535,14 @@ class _AreaSparklinePainter extends CustomPainter {
 // =====================================================================
 class ApplicantAnalyticsSection extends StatefulWidget {
   final List<Applicant> applicants;
-  const ApplicantAnalyticsSection({super.key, required this.applicants});
+
+  /// Called after the admin deletes an applicant's resume / NSRP Form 1.
+  final VoidCallback? onDocumentsChanged;
+  const ApplicantAnalyticsSection({
+    super.key,
+    required this.applicants,
+    this.onDocumentsChanged,
+  });
 
   @override
   State<ApplicantAnalyticsSection> createState() =>
@@ -2939,6 +2950,27 @@ class _ApplicantAnalyticsSectionState extends State<ApplicantAnalyticsSection> {
                             onPressed: a.uid.isEmpty
                                 ? null
                                 : () => _openDocument(a, 'nsrp'),
+                          ),
+                          IconButton(
+                            key: ValueKey('dashboard-delete-documents-${a.uid}'),
+                            tooltip: 'Delete resume / NSRP',
+                            icon: const Icon(
+                              Icons.delete_outline_rounded,
+                              size: 20,
+                              color: _C.rose600,
+                            ),
+                            onPressed: a.uid.isEmpty ||
+                                    !(a.resumeSubmitted || a.formSubmitted)
+                                ? null
+                                : () async {
+                                    final deleted =
+                                        await confirmAndDeleteApplicantDocuments(
+                                          context,
+                                          uid: a.uid,
+                                          name: a.name,
+                                        );
+                                    if (deleted) widget.onDocumentsChanged?.call();
+                                  },
                           ),
                         ];
                         // Phones get one card per applicant instead of a
