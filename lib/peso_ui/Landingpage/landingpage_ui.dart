@@ -24,10 +24,10 @@ import '../Reusable_Designs/theme_preferences.dart';
 import 'package:qr/qr.dart';
 
 /// Direct download of the Android app. GitHub serves whatever asset is named
-/// `app-release.apk` on the newest published release, so this link keeps
+/// `JobKonek.apk` on the newest published release, so this link keeps
 /// working across future builds without editing this page again.
 const String _pesoAppInstallLink =
-    'https://github.com/athaliakrys-hub/peso-app/releases/latest/download/app-release.apk';
+    'https://github.com/athaliakrys-hub/peso-app/releases/latest/download/JobKonek.apk';
 
 class LandingPage extends StatefulWidget {
   const LandingPage({super.key});

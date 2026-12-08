@@ -69,6 +69,11 @@ try {
         $sizeMb = [math]::Round((Get-Item -LiteralPath $apk).Length / 1MB, 1)
         Write-Host ''
         Write-Host "Built APK: $apk ($sizeMb MB)"
+        # The landing-page QR downloads JobKonek.apk from the newest GitHub
+        # release of athaliakrys-hub/peso-app, so upload this copy there.
+        $named = Join-Path $projectRoot 'build\app\outputs\flutter-apk\JobKonek.apk'
+        Copy-Item -LiteralPath $apk -Destination $named -Force
+        Write-Host "Upload to the GitHub release (keep this exact name): $named"
     }
 } finally {
     Pop-Location
