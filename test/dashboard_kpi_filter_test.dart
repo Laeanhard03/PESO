@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:peso_prototype/peso_ui/Admin/admin_models.dart';
 import 'package:peso_prototype/peso_ui/Admin/admin_ui.dart';
 
 Applicant _a(int id, String name, String status) => Applicant(

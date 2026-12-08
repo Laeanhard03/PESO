@@ -1463,11 +1463,14 @@ async function updateApplicantResidency(uid, body) {
     ? { 'residency.revision': { $exists: false } }
     : { 'residency.revision': revision };
   const now = new Date();
+  // A PESO "not a resident" decision stays until an admin changes it;
+  // otherwise a complete Montalban address now counts as verified.
+  const nextStatus = residencyStatus(current) === 'rejected' ? 'rejected' : 'pending';
   const audit = { uid, actorUid: uid, action: 'claim_changed',
-    previousStatus: residencyStatus(current), status: 'pending',
+    previousStatus: residencyStatus(current), status: nextStatus,
     changedFields, revision: revision + 1, createdAt: now };
   const result = await usersCollection().updateOne({ uid, ...revisionFilter }, {
-    $set: { ...normalized, residency: { status: 'pending', revision: revision + 1,
+    $set: { ...normalized, residency: { status: nextStatus, revision: revision + 1,
       updatedAt: now }, updatedAt: now },
     $push: { residencyAudit: { $each: [audit], $slice: -100 } },
   });

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'user_job_feed_tab.dart'; // Imports FadeSlideEntrance
@@ -301,9 +303,11 @@ class UserAiProfileTab extends StatelessWidget {
                   tone: PesoTone.brand,
                 ),
                 PesoStatTile(
+                  key: const Key('ai-profile-documents-tile'),
                   value: '${artifacts.length}',
                   label: 'Documents',
                   icon: Icons.folder_copy_outlined,
+                  onTap: () => unawaited(_showDocumentsSheet(context)),
                   tone: PesoTone.gold,
                 ),
                 PesoStatTile(
@@ -655,6 +659,46 @@ class UserAiProfileTab extends StatelessWidget {
           (value) => (value['value']?.toString().trim().isNotEmpty ?? false),
         )
         .toList();
+  }
+
+  /// Tapping the "Documents" count lists the resume and NSRP Form 1 the
+  /// job seeker saved; each one opens in the PDF preview.
+  Future<void> _showDocumentsSheet(BuildContext context) {
+    return showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(
+            key: const Key('ai-profile-documents-sheet'),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('My documents', style: PesoType.sectionTitle(sheetContext)),
+              const SizedBox(height: 4),
+              Text(
+                'Tap a document to view it.',
+                style: PesoType.caption(sheetContext),
+              ),
+              const SizedBox(height: 12),
+              if (artifacts.isEmpty && _hasSubmittedResumeOrForm)
+                _buildMissingPdfNotice(sheetContext)
+              else if (artifacts.isEmpty)
+                const PesoEmptyState(
+                  icon: Icons.folder_off_outlined,
+                  title: 'No saved documents yet',
+                  message:
+                      'Make your resume and NSRP Form 1 to see them here.',
+                )
+              else
+                for (final artifact in artifacts)
+                  _buildArtifactTile(sheetContext, artifact),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _buildDocumentsSection(BuildContext context) {

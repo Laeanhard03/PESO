@@ -17,13 +17,18 @@ test('server validates municipality, barangay and real address', () => {
  assert.equal(validateResidency({ municipality:'Montalban',barangay:'Wawa',address:'Street 12' }).error, 'invalid_rodriguez_barangay');
  assert.equal(validateResidency({ municipality:'Montalban',barangay:'Balite',address:'' }).error, 'residency_address_incomplete');
 });
-test('unreviewed and legacy residency never grant privileges', () => {
+test('a complete Montalban address verifies; incomplete, outside or rejected does not', () => {
+ // PESO rule 2026-12-09: a complete Montalban address in My Account qualifies.
  const resident = { municipality:'Rodriguez', barangay:'Mascap', address:'Block 12 Lot 5', residency:{status:'pending'} };
- assert.equal(isVerifiedResident(resident),false);
+ assert.equal(isVerifiedResident(resident),true);
+ resident.residency.status='rejected';
+ assert.equal(isVerifiedResident(resident),false, 'a PESO rejection wins');
  resident.residency.status='verified';
  assert.equal(isVerifiedResident(resident),true);
  resident.barangay='Wawa';
  assert.equal(isVerifiedResident(resident),false);
+ assert.equal(isVerifiedResident({ municipality:'Rodriguez', barangay:'Mascap', address:'Lot', residency:{status:'pending'} }),false);
+ assert.equal(isVerifiedResident({ municipality:'Marikina', barangay:'Mascap', address:'Block 12 Lot 5' }),false);
  assert.equal(isVerifiedResident({location:'San Jose'}),false);
 });
 test('date of birth derives age and rejects impossible dates', () => {

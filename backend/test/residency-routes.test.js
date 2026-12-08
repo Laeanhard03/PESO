@@ -150,14 +150,12 @@ test('admin review validates evidence and writes atomic bounded audit', async ()
   assert.equal(own.body.profile.residency.status,'verified');
   assert.equal(own.body.profile.residencyAudit,undefined);
 });
-test('residency address edits invalidate verification before any application', async () => {
+test('saving a complete Montalban address in My Account verifies the applicant', async () => {
   const update = await request('/api/account/residency','resident','PUT',{
     municipality:'Montalban',barangay:'Balite',address:'Block 4, San Rafael' });
   assert.equal(update.status,200);
-  assert.equal(update.body.profile.residency.status,'pending');
-  const blocked = await request('/api/applications','resident','POST',{
-    jobTitle:'Welder',answers:{experience:'2 years'} });
-  assert.equal(blocked.status,403);
+  assert.equal(update.body.profile.residency.status,'verified');
+  assert.equal(update.body.profile.residency.basis,'profile');
 });
 test('onboarding preserves legacy forms, detects stale edits and deduplicates retry', async () => {
   const first = await request('/api/profile/onboarding','resident','PATCH',{

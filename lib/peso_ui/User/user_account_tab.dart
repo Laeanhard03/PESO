@@ -395,6 +395,155 @@ class _UserAccountTabState extends State<UserAccountTab> {
       );
       return;
     }
+    if (await _persistProfile() && mounted) {
+      setState(() => _editingProfile = false);
+    }
+  }
+
+  /// Pen icon on a Personal information row: edit just that detail in a
+  /// small dialog (instead of leaving for the full My Account page).
+  /// Target Roles & Skills come from the NSRP Form 1, so that row opens it.
+  Future<void> _editInfoRow(int index) async {
+    if (index == 4) {
+      if (widget.onEditNsrp != null) {
+        widget.onEditNsrp!();
+      } else {
+        setState(() => _editingProfile = true);
+      }
+      return;
+    }
+    final before = (
+      _firstNameController.text,
+      _lastNameController.text,
+      _phoneController.text,
+      _educationController.text,
+      _addressController.text,
+      _barangay,
+    );
+    final dialogFormKey = GlobalKey<FormState>();
+    var saving = false;
+    final title = switch (index) {
+      0 => 'Edit full name',
+      1 => 'Edit barangay & address',
+      2 => 'Edit education & certification',
+      _ => 'Edit phone number',
+    };
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialog) {
+          Future<void> submit() async {
+            if (!(dialogFormKey.currentState?.validate() ?? false)) return;
+            if (index == 1 &&
+                (_barangay == null || _addressController.text.trim().length < 5)) {
+              AppToast.warning(
+                dialogContext,
+                'Choose your Montalban barangay and enter your complete address.',
+              );
+              return;
+            }
+            setDialog(() => saving = true);
+            final ok = await _persistProfile();
+            if (!dialogContext.mounted) return;
+            if (ok) {
+              Navigator.pop(dialogContext, true);
+            } else {
+              setDialog(() => saving = false);
+            }
+          }
+
+          final fields = switch (index) {
+            0 => <Widget>[
+              _profileField('First name', _firstNameController,
+                  requiredField: true, key: const Key('quick-edit-first-name')),
+              const SizedBox(height: 12),
+              _profileField('Last name', _lastNameController,
+                  requiredField: true, key: const Key('quick-edit-last-name')),
+            ],
+            1 => <Widget>[
+              DropdownButtonFormField<String>(
+                key: const Key('quick-edit-barangay'),
+                initialValue: _barangays.contains(_barangay) ? _barangay : null,
+                isExpanded: true,
+                decoration: pesoInputDecoration(
+                  context,
+                  label: 'Barangay (Montalban)',
+                  icon: Icons.location_on_outlined,
+                ),
+                items: [
+                  for (final item in _barangays)
+                    DropdownMenuItem(value: item, child: Text(item)),
+                ],
+                onChanged: (value) => setDialog(() => _barangay = value),
+              ),
+              const SizedBox(height: 12),
+              _profileField('Full residential address', _addressController,
+                  requiredField: true,
+                  hint: 'House no., street, purok',
+                  key: const Key('quick-edit-address')),
+              const SizedBox(height: 8),
+              Text(
+                'A complete Montalban address verifies your residency.',
+                style: PesoType.caption(context),
+              ),
+            ],
+            2 => <Widget>[
+              _profileField('Highest education', _educationController,
+                  hint: 'e.g. BS Information Technology',
+                  key: const Key('quick-edit-education')),
+            ],
+            _ => <Widget>[
+              _profileField('Phone number', _phoneController,
+                  hint: '+639171234567', key: const Key('quick-edit-phone')),
+            ],
+          };
+          return AlertDialog(
+            title: Text(title),
+            content: SizedBox(
+              width: 440,
+              child: Form(
+                key: dialogFormKey,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: fields,
+                  ),
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                key: const Key('quick-edit-save'),
+                onPressed: saving ? null : submit,
+                child: const Text('Save'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (saved != true && mounted) {
+      // Cancelled: put the previous values back.
+      setState(() {
+        _firstNameController.text = before.$1;
+        _lastNameController.text = before.$2;
+        _phoneController.text = before.$3;
+        _educationController.text = before.$4;
+        _addressController.text = before.$5;
+        _barangay = before.$6;
+      });
+    } else if (mounted) {
+      setState(() {});
+    }
+  }
+
+  /// Save every Personal information field. Returns true when saved.
+  Future<bool> _persistProfile() async {
     setState(() => _saving = true);
     try {
       await widget.onSave({
@@ -409,20 +558,22 @@ class _UserAccountTabState extends State<UserAccountTab> {
         'address': _addressController.text.trim(),
       });
       if (mounted) {
-        setState(() => _editingProfile = false);
         AppToast.success(context, 'Your profile was saved to your account.');
       }
-    } catch (error) {
+      return true;
+    } catch (_) {
       if (mounted) {
         AppToast.error(
           context,
           'Your profile could not be saved. Check your connection and try again.',
         );
       }
+      return false;
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
+
 
   @override
   Widget build(BuildContext context) => AnimatedSwitcher(
@@ -1034,7 +1185,7 @@ class _UserAccountTabState extends State<UserAccountTab> {
           key: Key('profile-info-edit-$index'),
           tooltip: 'Edit $label',
           constraints: const BoxConstraints.tightFor(width: 48, height: 48),
-          onPressed: () => setState(() => _editingProfile = true),
+          onPressed: () => unawaited(_editInfoRow(index)),
           icon: Icon(
             Icons.edit_outlined,
             color: context.pesoTextMuted,
@@ -1321,12 +1472,16 @@ class _UserAccountTabState extends State<UserAccountTab> {
             PesoNotice(
               tone: PesoTone.info,
               message: residencyStatus == 'verified'
-                  ? (residency is Map && residency['basis'] == 'resume'
-                        ? 'Residency: verified. Your resume shows a Montalban (Rodriguez, Rizal) address.'
-                        : 'Residency: verified by PESO.')
+                  ? switch (residency is Map ? residency['basis'] : null) {
+                      'resume' =>
+                        'Residency: verified. Your resume shows a Montalban (Rodriguez, Rizal) address.',
+                      'profile' =>
+                        'Residency: verified. Your saved address is in Montalban (Rodriguez, Rizal).',
+                      _ => 'Residency: verified by PESO.',
+                    }
                   : residencyStatus == 'rejected'
                   ? 'Residency: not verified by PESO. Visit the PESO office if this is a mistake.'
-                  : 'Residency: not yet verified. Put your Montalban home address on your resume, or PESO will check it.',
+                  : 'Residency: not yet verified. Choose your barangay, enter your complete address and save.',
             ),
             const SizedBox(height: 24),
             _fieldRow(

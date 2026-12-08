@@ -75,23 +75,38 @@ export function resumeShowsMontalban(profile) {
 }
 
 /**
+ * PESO rule (2026-12-09): an applicant who saved a complete Montalban address
+ * in My Account (one of the 11 Rodriguez barangays plus a street address of
+ * at least 5 characters) also qualifies without waiting for an admin.
+ */
+export function profileShowsMontalban(profile) {
+  const municipality = normalizeMunicipality(profile?.municipality || profile?.residency?.municipality);
+  const barangay = normalizeBarangay(profile?.barangay || profile?.residency?.barangay);
+  const address = String(profile?.address || profile?.residency?.address || '').trim();
+  return municipality === 'Rodriguez' && Boolean(barangay) && address.length >= 5;
+}
+
+/**
  * The status shown to the applicant and admin: an admin decision wins;
- * otherwise a Montalban address on the resume makes the applicant verified.
+ * otherwise a Montalban address on the resume or in My Account makes the
+ * applicant verified.
  */
 export function effectiveResidencyStatus(profile) {
   const status = residencyStatus(profile);
   if (status === 'verified' || status === 'rejected') return status;
-  return resumeShowsMontalban(profile) ? 'verified' : status;
+  return resumeShowsMontalban(profile) || profileShowsMontalban(profile) ? 'verified' : status;
 }
 
 export function residencyBasis(profile) {
   const status = residencyStatus(profile);
   if (status === 'verified' || status === 'rejected') return 'admin';
-  return resumeShowsMontalban(profile) ? 'resume' : 'none';
+  if (resumeShowsMontalban(profile)) return 'resume';
+  return profileShowsMontalban(profile) ? 'profile' : 'none';
 }
 
 export function isVerifiedResident(profile) {
-  if (residencyStatus(profile) !== 'rejected' && resumeShowsMontalban(profile)) return true;
+  if (residencyStatus(profile) !== 'rejected' &&
+      (resumeShowsMontalban(profile) || profileShowsMontalban(profile))) return true;
   return residencyStatus(profile) === 'verified' &&
     normalizeMunicipality(profile?.municipality || profile?.residency?.municipality) === 'Rodriguez' &&
     Boolean(normalizeBarangay(profile?.barangay || profile?.residency?.barangay)) &&
