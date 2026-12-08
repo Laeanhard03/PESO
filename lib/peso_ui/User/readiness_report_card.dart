@@ -104,28 +104,23 @@ class JobMatchProgressOverlay extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(height: 22),
-                          Row(
-                            children: [
-                              SizedBox(
-                                width: 36,
-                                height: 36,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 3,
-                                  color: colors.primary,
-                                  semanticsLabel: 'Evaluating qualifications',
-                                ),
-                              ),
-                              SizedBox(width: 16),
-                              Expanded(
-                                child: Text(
-                                  'Comparing your saved qualifications with the requirements of this specific role...',
-                                  style: TextStyle(
-                                    height: 1.4,
-                                    color: colors.onSurface,
-                                  ),
-                                ),
-                              ),
-                            ],
+                          Text(
+                            'Comparing your saved qualifications with the requirements of this specific role...',
+                            style: TextStyle(
+                              height: 1.4,
+                              color: colors.onSurface,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(6),
+                            child: LinearProgressIndicator(
+                              key: const Key('job-match-loading-line'),
+                              minHeight: 8,
+                              color: colors.primary,
+                              backgroundColor: context.pesoBorder,
+                              semanticsLabel: 'Evaluating qualifications',
+                            ),
                           ),
                           const SizedBox(height: 18),
                           Text(

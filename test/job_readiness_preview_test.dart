@@ -308,7 +308,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Bulldozer Operator'), findsOneWidget);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byKey(const Key('job-match-loading-line')), findsOneWidget);
       expect(
         find.textContaining('not an automatic hiring decision'),
         findsOneWidget,

@@ -551,8 +551,13 @@ function usersCollection() {
   return state.db.collection('users');
 }
 
+/**
+ * Measured 2026-12-09 with the app's key: gemini-3.8-flash needed 145 s to
+ * answer "OK" (so every 14-65 s AI step timed out), gemini-3.5-flash about
+ * 1-5 s. Override with GEMINI_MODEL when a faster model is available.
+ */
 function currentGeminiModel() {
-  return String(process.env.GEMINI_MODEL || 'gemini-3.8-flash').trim();
+  return String(process.env.GEMINI_MODEL || 'gemini-3.5-flash').trim();
 }
 
 /**
@@ -635,7 +640,7 @@ function callGeminiProvider(args) {
   return provider({ ...args, model: args.model || currentGeminiModel() });
 }
 
-function createGeminiRequestRotator({ maxAttempts = 3, totalBudgetMs = 0, fallbackModel = process.env.GEMINI_FALLBACK_MODEL || '', onProviderError = null } = {}) {
+function createGeminiRequestRotator({ maxAttempts = 3, totalBudgetMs = 0, fallbackModel = process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.5-flash-lite', onProviderError = null } = {}) {
   const store = createGeminiKeyStore();
   return {
     store,

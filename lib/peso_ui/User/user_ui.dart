@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../Reusable_Designs/peso_loading_line.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -41,6 +42,8 @@ import 'user_vacancies_tab.dart';
 import 'user_outcomes_tab.dart';
 import 'peso_submission_sheet.dart';
 import 'user_notifications_sheet.dart';
+import 'required_setup_dialog.dart';
+import '../Login_register_pages/privacy_notice.dart';
 import '../Reusable_Designs/spotlight_tour.dart';
 import 'user_settings_tab.dart';
 import 'user_account_tab.dart';
@@ -1032,58 +1035,83 @@ class _UserProfileState extends State<UserProfile> {
     )) {
       return;
     }
-    final resumeMissing = _accountDocuments['resumeSubmitted'] != true;
-    final nsrpMissing = _accountDocuments['formSubmitted'] != true;
-    if (!resumeMissing && !nsrpMissing) {
+    if (_accountDocuments['resumeSubmitted'] == true &&
+        _accountDocuments['formSubmitted'] == true) {
       return;
     }
     _onboardingModalShown = true;
-    final choice = await _onboardingDialog.show(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Finish your PESO JobKonek onboarding'),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(resumeMissing ? 'Resume: Missing' : 'Resume: Submitted'),
-              const SizedBox(height: 8),
-              Text(
-                nsrpMissing ? 'NSRP Form 1: Missing' : 'NSRP Form 1: Submitted',
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                'Complete these steps: (1) create or upload a resume, '
-                '(2) complete NSRP Form 1, (3) review AI extraction. '
-                'Gemini errors do not erase saved documents.',
-                style: TextStyle(height: 1.5),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, 'account'),
-            child: const Text('Open My Account'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, 'continue'),
-            child: const Text('Continue onboarding'),
-          ),
-        ],
-      ),
-    );
-    if (!_sameSignedInApplicant(uid)) return;
-    if (choice == 'continue') {
-      if (resumeMissing) {
-        await _chooseResumePath();
-      } else if (nsrpMissing) {
-        await _editOfficialNsrp();
+    await _runRequiredSetup(uid);
+  }
+
+  bool get _hasPrivacyConsent {
+    final consent = _accountProfile['privacyConsent'];
+    return consent is Map &&
+        (consent['personalDataConsentAt']?.toString() ?? '').isNotEmpty;
+  }
+
+  /// Required for every job seeker, including one who signed in with Google
+  /// without registering: (1) agree to the Privacy Notice, (2) make or upload
+  /// a resume (the AI reads it and fills the NSRP Form), (3) finish NSRP
+  /// Form 1. None of these can be skipped; the only way out is Log out.
+  /// Once the resume and the form are both saved, this never shows again.
+  Future<void> _runRequiredSetup(String? uid) async {
+    while (true) {
+      if (!mounted || !_sameSignedInApplicant(uid) || _isLoggingOut) return;
+      final resumeMissing = _accountDocuments['resumeSubmitted'] != true;
+      final nsrpMissing = _accountDocuments['formSubmitted'] != true;
+      if (!resumeMissing && !nsrpMissing) {
+        AppToast.success(
+          context,
+          'All set! Your resume and NSRP Form 1 are saved.',
+        );
+        return;
       }
-    } else {
-      setState(() => _selectedIndex = 4);
+      final step = !_hasPrivacyConsent
+          ? 'consent'
+          : resumeMissing
+          ? 'resume'
+          : 'nsrp';
+      final choice = await _onboardingDialog.show(
+        context: context,
+        builder: (_) => RequiredSetupDialog(
+          step: step,
+          resumeDone: !resumeMissing,
+          nsrpDone: !nsrpMissing,
+        ),
+      );
+      if (!mounted || !_sameSignedInApplicant(uid) || _isLoggingOut) return;
+      switch (choice) {
+        case 'logout':
+          await _logoutAndReturnToLanding();
+          return;
+        case 'consent':
+          try {
+            final now = DateTime.now().toUtc().toIso8601String();
+            await PesoApiClient.savePrivacyConsent(
+              termsAcceptedAt: now,
+              personalDataConsentAt: now,
+              policyVersion: pesoPrivacyNoticeVersion,
+            );
+          } catch (_) {
+            if (mounted) {
+              AppToast.error(
+                context,
+                'Could not save your agreement. Check your connection.',
+              );
+            }
+          }
+        case 'build':
+          await _openResumeBuilder();
+        case 'upload':
+          await _uploadResumeAndFillNsrp();
+        case 'nsrp':
+          await _editOfficialNsrp();
+        default:
+          // Closed some other way (e.g. a sign-out elsewhere): stop here.
+          return;
+      }
+      if (!mounted || !_sameSignedInApplicant(uid)) return;
+      await _loadAccountProfile();
     }
   }
 
@@ -1113,7 +1141,12 @@ class _UserProfileState extends State<UserProfile> {
     );
     if (!mounted) return;
     if (choice == 'build') await _openResumeBuilder();
-    if (choice == 'upload') {
+    if (choice == 'upload') await _uploadResumeAndFillNsrp();
+  }
+
+  /// Upload a resume PDF; the AI reads it and fills the NSRP Form 1.
+  Future<void> _uploadResumeAndFillNsrp() async {
+    {
       final saved = await _replacePdf('resume_upload');
       if (saved && mounted && await _shouldFillNsrpFromResume() && mounted) {
         final uploaded = _pendingResumeExtraction;
@@ -1218,14 +1251,17 @@ class _UserProfileState extends State<UserProfile> {
   Future<void> _openResumeBuilder() async {
     if (_workspaceOpen) return;
     _workspaceOpen = true;
+    final saving = <Future<void>>[];
     try {
-      await _pushResumeBuilder();
+      await _pushResumeBuilder(saving);
     } finally {
       _workspaceOpen = false;
     }
+    // Saving can open the NSRP Form, so it runs after the builder closed.
+    await Future.wait(saving);
   }
 
-  Future<void> _pushResumeBuilder() async {
+  Future<void> _pushResumeBuilder(List<Future<void>> saving) async {
     await Navigator.push<void>(
       context,
       MaterialPageRoute(
@@ -1239,7 +1275,7 @@ class _UserProfileState extends State<UserProfile> {
           },
           onComplete: (payload) {
             Navigator.of(context).pop();
-            unawaited(_saveBuiltResume(payload));
+            saving.add(_saveBuiltResume(payload));
           },
         ),
       ),
@@ -1249,7 +1285,11 @@ class _UserProfileState extends State<UserProfile> {
   Future<void> _saveBuiltResume(Map<String, dynamic> payload) async {
     final rawData = payload['resumeData'];
     if (rawData is! Map) return;
-    AppToast.info(context, 'Saving your resume…');
+    final loading = PesoLoadingLine.show(
+      context,
+      title: 'Saving your resume…',
+      message: 'Please wait. Do not close the app.',
+    );
     try {
       await PesoApiClient.saveOnboarding(<String, dynamic>{
         'resumeData': Map<String, dynamic>.from(rawData),
@@ -1273,6 +1313,7 @@ class _UserProfileState extends State<UserProfile> {
         await ApplicantDraftService.clear(uid, 'resume');
       }
       await _loadAccountProfile();
+      loading.close();
       if (!mounted) return;
       _matchAgainstUpdatedProfile(
         'Your resume was updated. Check this job again.',
@@ -1302,6 +1343,8 @@ class _UserProfileState extends State<UserProfile> {
           'Could not sync the resume. Your encrypted draft remains available.',
         );
       }
+    } finally {
+      loading.close();
     }
   }
 
@@ -1628,14 +1671,19 @@ class _UserProfileState extends State<UserProfile> {
   Future<void> _editOfficialNsrp({Map<String, dynamic>? aiAutofill}) async {
     if (_regeneratingNsrp || _workspaceOpen) return;
     _workspaceOpen = true;
+    final saving = <Future<void>>[];
     try {
-      await _pushOfficialNsrp(aiAutofill: aiAutofill);
+      await _pushOfficialNsrp(saving, aiAutofill: aiAutofill);
     } finally {
       _workspaceOpen = false;
     }
+    await Future.wait(saving);
   }
 
-  Future<void> _pushOfficialNsrp({Map<String, dynamic>? aiAutofill}) async {
+  Future<void> _pushOfficialNsrp(
+    List<Future<void>> saving, {
+    Map<String, dynamic>? aiAutofill,
+  }) async {
     await Navigator.push<void>(
       context,
       MaterialPageRoute(
@@ -1653,7 +1701,7 @@ class _UserProfileState extends State<UserProfile> {
             if (_regeneratingNsrp) return;
             _regeneratingNsrp = true;
             Navigator.of(context).pop();
-            unawaited(_saveRegeneratedNsrp(payload));
+            saving.add(_saveRegeneratedNsrp(payload));
           },
         ),
       ),
@@ -1661,7 +1709,11 @@ class _UserProfileState extends State<UserProfile> {
   }
 
   Future<void> _saveRegeneratedNsrp(Map<String, dynamic> payload) async {
-    AppToast.info(context, 'Saving your NSRP Form 1…');
+    final loading = PesoLoadingLine.show(
+      context,
+      title: 'Saving your NSRP Form 1…',
+      message: 'Please wait. Do not close the app.',
+    );
     try {
       final form = payload['formData'];
       final artifact = ProfileArtifactInput.fromBridgePayload(
@@ -1689,6 +1741,7 @@ class _UserProfileState extends State<UserProfile> {
         'nsrp',
       );
       await _loadAccountProfile();
+      loading.close();
       if (mounted) {
         _matchAgainstUpdatedProfile(
           'Your NSRP Form 1 was updated. Check this job again.',
@@ -1706,6 +1759,7 @@ class _UserProfileState extends State<UserProfile> {
         );
       }
     } finally {
+      loading.close();
       _regeneratingNsrp = false;
     }
   }
