@@ -94,6 +94,7 @@ const userCollection = {
     let profile = userProfiles.get(uid);
     if (!profile && options.upsert) { profile = structuredClone(update.$setOnInsert || { uid }); userProfiles.set(uid, profile); }
     if (profile && update.$set) Object.assign(profile, structuredClone(update.$set));
+    if (profile && update.$unset) for (const key of Object.keys(update.$unset)) delete profile[key];
     return { matchedCount: profile ? 1 : 0, upsertedCount: 0 };
   },
 };
@@ -453,4 +454,19 @@ test('notification records are scoped to the owner and open a saved application'
   assert.ok(updated.body.notifications.some((notice) =>
     notice.applicationId === String(welder._id) &&
     notice.title === 'Application under review'));
+});
+
+test('presence: heartbeat marks the account online, signing out marks it offline', async () => {
+  const { isOnline } = await import('../server.js');
+  const now = Date.parse('2026-12-08T10:00:00Z');
+  assert.equal(isOnline(new Date(now - 60 * 1000), now), true);
+  assert.equal(isOnline(new Date(now - 6 * 60 * 1000), now), false);
+  assert.equal(isOnline(null, now), false);
+  assert.equal((await request('/api/presence', { method: 'POST', body: {} })).status, 401);
+  const beat = await request('/api/presence', { token: 'regular-token', method: 'POST', body: {} });
+  assert.equal(beat.status, 200);
+  assert.ok(userProfiles.get('test-user').lastSeenAt instanceof Date);
+  const off = await request('/api/presence', { token: 'regular-token', method: 'POST', body: { online: false } });
+  assert.equal(off.body.online, false);
+  assert.equal(userProfiles.get('test-user').lastSeenAt, undefined);
 });

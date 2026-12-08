@@ -629,6 +629,14 @@ class PesoApiClient {
     body: all ? const <String, dynamic>{'all': true} : <String, dynamic>{'ids': ids},
   );
 
+  /// Online heartbeat; [online] false when signing out.
+  static Future<void> sendPresence({bool online = true}) => _request(
+    'POST',
+    '/api/presence',
+    body: <String, dynamic>{if (!online) 'online': false},
+    timeout: const Duration(seconds: 8),
+  );
+
   /// Delete admin notifications: some by id, or every one already read.
   static Future<Map<String, dynamic>> adminDeleteNotifications({
     List<String> ids = const <String>[],

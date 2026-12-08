@@ -187,6 +187,13 @@ class AuthService {
   static Future<void> signOut() async {
     OnboardingDraftSync.live.stopRetry();
     if (Firebase.apps.isNotEmpty && FirebaseSetup.isConfigured) {
+      // Show "Offline" to the admin right away (best effort, quick).
+      if (FirebaseAuth.instance.currentUser != null) {
+        try {
+          await PesoApiClient.sendPresence(online: false)
+              .timeout(const Duration(seconds: 3));
+        } catch (_) {}
+      }
       await FirebaseAuth.instance.signOut();
     }
   }

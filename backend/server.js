@@ -429,8 +429,33 @@ async function requireAuth(req, res, next) {
       req.user.role = String(profile?.role || 'job_seeker');
       req.user.admin = req.user.role === 'admin';
     } catch (error) { return next(error); }
+    // The presence route sets its own value (including "went offline").
+    if (req.path !== '/api/presence') notePresence(req.user.uid);
   }
   return next();
+}
+
+// Online / offline for the Admin user list. The app calls /api/presence
+// every 2 minutes while it is open; any other signed-in request also counts.
+// "Online" = seen within ONLINE_WINDOW_MS. Writes are throttled per account.
+const ONLINE_WINDOW_MS = 5 * 60 * 1000;
+const PRESENCE_WRITE_EVERY_MS = 60 * 1000;
+const presenceWrittenAt = new Map();
+function notePresence(uid, { force = false } = {}) {
+  if (!uid || !state.mongoConnected || !state.db) return Promise.resolve();
+  const now = Date.now();
+  if (!force && now - (presenceWrittenAt.get(uid) || 0) < PRESENCE_WRITE_EVERY_MS) return Promise.resolve();
+  presenceWrittenAt.set(uid, now);
+  if (presenceWrittenAt.size > 5000) presenceWrittenAt.clear();
+  // Best effort: presence must never break a request.
+  return Promise.resolve()
+    .then(() => usersCollection().updateOne({ uid }, { $set: { lastSeenAt: new Date(now) } }))
+    .catch(() => {});
+}
+
+export function isOnline(lastSeenAt, now = Date.now()) {
+  const time = lastSeenAt ? new Date(lastSeenAt).getTime() : NaN;
+  return Number.isFinite(time) && now - time >= -60 * 1000 && now - time < ONLINE_WINDOW_MS;
 }
 
 async function requireSelfDeletionAuth(req, res, next) {
@@ -1964,6 +1989,19 @@ function applicantNotifications({ rows = [], profile = null, concerns = [] } = {
 // Notifications are derived from the applicant's actual saved applications.
 // No fabricated job alerts, unverified match scores, or private third-party
 // details. Each destination names the exact application in Outcomes.
+// Heartbeat while the app is open; { online: false } when signing out.
+app.post('/api/presence', requireAuth, requireMongo, async (req, res, next) => {
+  try {
+    if (req.body?.online === false) {
+      presenceWrittenAt.delete(req.user.uid);
+      await usersCollection().updateOne({ uid: req.user.uid }, { $unset: { lastSeenAt: '' } });
+      return res.json({ ok: true, online: false });
+    }
+    await notePresence(req.user.uid, { force: true });
+    return res.json({ ok: true, online: true });
+  } catch (error) { return next(error); }
+});
+
 app.get('/api/notifications', requireAuth, requireMongo, async (req, res, next) => {
   try {
     const requested = Number.parseInt(String(req.query.limit || '30'), 10);
@@ -2395,6 +2433,8 @@ function accountFromProfile(profile) {
     firebaseDisabled: data.firebaseDisabled === true,
     createdAt: data.createdAt || null, lastSignInAt: data.lastLoginAt || null,
     lastActiveAt: data.lastActiveAt || data.lastLoginAt || null,
+    lastSeenAt: data.lastSeenAt || null,
+    online: isOnline(data.lastSeenAt),
     municipality: String(data.municipality || ''), barangay: String(data.barangay || ''),
     address: String(data.address || ''), residencyStatus: effectiveResidencyStatus(data),
     residencyBasis: residencyBasis(data),

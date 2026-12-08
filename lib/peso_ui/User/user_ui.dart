@@ -18,6 +18,7 @@ import '../../peso_logic/qualification_decision.dart';
 import '../../peso_models/profile_artifact.dart';
 import '../../peso_services/profile_artifact_service.dart';
 import '../../peso_services/peso_api_client.dart';
+import '../../peso_services/presence_heartbeat.dart';
 import '../../peso_services/applicant_draft_service.dart';
 
 import 'package:firebase_auth/firebase_auth.dart';
@@ -199,6 +200,7 @@ class _UserProfileState extends State<UserProfile> {
   bool _applicationsLoading = true;
   String? _applicationsError;
   int _unreadNotifications = 0;
+  final PresenceHeartbeat _presence = PresenceHeartbeat();
   String? _focusedApplicationId;
 
   final Color _primary = const Color(0xFF006D37);
@@ -208,6 +210,9 @@ class _UserProfileState extends State<UserProfile> {
   @override
   void initState() {
     super.initState();
+    if (Firebase.apps.isNotEmpty && FirebaseAuth.instance.currentUser != null) {
+      _presence.start();
+    }
     if (Firebase.apps.isNotEmpty) {
       _dashboardSessionUid = FirebaseAuth.instance.currentUser?.uid;
       _authStateSubscription = FirebaseAuth.instance.authStateChanges().listen((
@@ -2011,6 +2016,7 @@ class _UserProfileState extends State<UserProfile> {
 
   @override
   void dispose() {
+    _presence.stop();
     _authStateSubscription?.cancel();
     _jobExpiryTimer?.cancel();
     _jobSearchDebounce?.cancel();

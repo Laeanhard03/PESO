@@ -1026,15 +1026,22 @@ class _AdminUserManagementSectionState
     );
   }
 
+  /// PESO access: Disabled / Deletion pending, otherwise Online or Offline
+  /// (Online = the app was open in the last 5 minutes).
   Widget _accessBadge(Map<String, dynamic> user, _UserRowState s) {
     final disabled = user['disabled'] == true;
+    if (s.deletionPending || disabled) {
+      return PesoStatusBadge(
+        label: s.deletionPending ? 'Deletion pending' : 'Disabled',
+        tone: PesoTone.warning,
+      );
+    }
+    final online = user['online'] == true;
     return PesoStatusBadge(
-      label: s.deletionPending
-          ? 'Deletion pending'
-          : disabled
-          ? 'Disabled'
-          : 'Active',
-      tone: s.deletionPending || disabled ? PesoTone.warning : PesoTone.success,
+      key: ValueKey('admin-presence-${s.uid}'),
+      label: online ? 'Online' : 'Offline',
+      tone: online ? PesoTone.success : PesoTone.neutral,
+      icon: online ? Icons.circle : Icons.circle_outlined,
     );
   }
 

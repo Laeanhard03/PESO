@@ -16,6 +16,7 @@ import '../Reusable_Designs/spotlight_tour.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../peso_services/peso_api_client.dart';
+import '../../peso_services/presence_heartbeat.dart';
 import 'admin_user_management_section.dart';
 import 'admin_account_pages.dart';
 import 'admin_applicant_document_viewer.dart';
@@ -261,8 +262,11 @@ class _AdminDashboardState extends State<AdminDashboard> {
   bool _loadingAdminProfiles = false;
   String? _adminProfileLoadError;
 
+  final PresenceHeartbeat _presence = PresenceHeartbeat();
+
   @override
   void dispose() {
+    _presence.stop();
     _adminGateEmailController.dispose();
     _adminGatePasswordController.dispose();
     super.dispose();
@@ -340,6 +344,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
   }
 
   Future<void> _loadAdminDashboardProfiles() async {
+    // Signed in and allowed: count this admin as online too.
+    _presence.start();
     final currentUser = FirebaseAuth.instance.currentUser;
     if (currentUser == null) return;
 
@@ -914,7 +920,12 @@ class _AdminDashboardState extends State<AdminDashboard> {
   Future<void> _logout() async {
     if (_isLoggingOut || !mounted) return;
     setState(() => _isLoggingOut = true);
+    _presence.stop();
     try {
+      try {
+        await PesoApiClient.sendPresence(online: false)
+            .timeout(const Duration(seconds: 3));
+      } catch (_) {}
       await FirebaseAuth.instance.signOut();
     } catch (_) {
       if (mounted) {
