@@ -1635,7 +1635,8 @@ export default function App() {
             This is to certify that all data/information that I have provided in this form are true to the best of my knowledge. This is also to authorized the DOLE to include my profile in the PESO Employment Information System, which is a subsystem of the PhilJobNet. It is understood that my name shall be made available to employers who have access to the Registry. I am also aware that DOLE is not obliged to seek employment on my behalf.
           </p>
 
-          <div className="flex justify-between px-12 mb-8">
+          {/* items-end: the Date line sits level with the signature line. */}
+          <div className="flex justify-between items-end px-12 mb-8">
             <div className="flex flex-col items-center w-64">
                 <canvas
                   ref={signatureCanvasRef}

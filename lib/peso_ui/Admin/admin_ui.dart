@@ -321,6 +321,23 @@ class _AdminDashboardState extends State<AdminDashboard> {
     }
   }
 
+  /// Open concerns for the menu badge. Best effort: a failure keeps the old list.
+  Future<void> _refreshConcernBadge() async {
+    try {
+      final data = await PesoApiClient.adminListConcerns(status: 'open');
+      final rows = data['concerns'];
+      if (!mounted) return;
+      setState(() {
+        _concerns = rows is List
+            ? rows
+                  .whereType<Map>()
+                  .map((e) => Concern.fromJson(Map<String, dynamic>.from(e)))
+                  .toList()
+            : <Concern>[];
+      });
+    } catch (_) {}
+  }
+
   Future<void> _loadAdminDashboardProfiles() async {
     final currentUser = FirebaseAuth.instance.currentUser;
     if (currentUser == null) return;
@@ -434,9 +451,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
       if (!mounted) return;
       setState(() {
         _applicants = applicants;
-        // No real concerns collection is configured yet; never seed demo data.
-        _concerns = <Concern>[];
       });
+      unawaited(_refreshConcernBadge());
     } on PesoApiException catch (error) {
       if (mounted) {
         setState(() => _adminProfileLoadError = error.message);
@@ -1036,9 +1052,11 @@ class _AdminDashboardState extends State<AdminDashboard> {
                               notifications: AdminNotificationBell(
                                 onOpen: (item) => setState(
                                   () => _activeTab =
-                                      item['kind'] == 'registration'
-                                      ? AdminTab.users
-                                      : AdminTab.applications,
+                                      switch (item['kind']) {
+                                        'registration' => AdminTab.users,
+                                        'concern' => AdminTab.concerns,
+                                        _ => AdminTab.applications,
+                                      },
                                 ),
                               ),
                               menuKey: isWide ? null : _adminMenuTourKey,
@@ -1150,7 +1168,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
       case AdminTab.users:
         return const AdminUserManagementSection();
       case AdminTab.concerns:
-        return ConcernsSection(initialConcerns: _concerns);
+        return ConcernsSection(
+          initialConcerns: _concerns,
+          onOpenCountChanged: (_) => unawaited(_refreshConcernBadge()),
+        );
       case AdminTab.jobs:
         // The Facebook importer has its own page in the sidebar.
         return const _WorkspaceSubTabs(
@@ -3117,9 +3138,25 @@ class _ApplicantAnalyticsSectionState extends State<ApplicantAnalyticsSection> {
 // (Inbox for messages from job seekers who did not get matched, or
 // who have any other concern.)
 // =====================================================================
+typedef AdminConcernLoader = Future<Map<String, dynamic>> Function();
+typedef AdminConcernUpdater =
+    Future<Map<String, dynamic>> Function(String id, {String? reply, bool? resolved});
+
 class ConcernsSection extends StatefulWidget {
   final List<Concern> initialConcerns;
-  const ConcernsSection({super.key, required this.initialConcerns});
+
+  /// Told the open count after every load or change (for the menu badge).
+  final ValueChanged<int>? onOpenCountChanged;
+  final AdminConcernLoader? loader;
+  final AdminConcernUpdater? updater;
+
+  const ConcernsSection({
+    super.key,
+    this.initialConcerns = const <Concern>[],
+    this.onOpenCountChanged,
+    this.loader,
+    this.updater,
+  });
 
   @override
   State<ConcernsSection> createState() => _ConcernsSectionState();
@@ -3128,11 +3165,50 @@ class ConcernsSection extends StatefulWidget {
 class _ConcernsSectionState extends State<ConcernsSection> {
   late List<Concern> _concerns;
   String _filter = 'unresolved'; // all | unresolved | resolved
+  bool _loading = true;
+  String? _error;
+  final Set<String> _busy = <String>{};
+
+  AdminConcernLoader get _load =>
+      widget.loader ?? () => PesoApiClient.adminListConcerns();
+  AdminConcernUpdater get _update =>
+      widget.updater ?? PesoApiClient.adminUpdateConcern;
 
   @override
   void initState() {
     super.initState();
     _concerns = List.of(widget.initialConcerns);
+    unawaited(_refresh());
+  }
+
+  Future<void> _refresh() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final data = await _load();
+      final rows = data['concerns'];
+      if (!mounted) return;
+      setState(() {
+        _concerns = rows is List
+            ? rows
+                  .whereType<Map>()
+                  .map((e) => Concern.fromJson(Map<String, dynamic>.from(e)))
+                  .toList()
+            : <Concern>[];
+        _loading = false;
+      });
+      widget.onOpenCountChanged?.call(_concerns.where((c) => !c.resolved).length);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = error is PesoApiException
+            ? error.message
+            : 'Concerns could not be loaded. Please retry.';
+      });
+    }
   }
 
   List<Concern> get _filtered {
@@ -3146,16 +3222,110 @@ class _ConcernsSectionState extends State<ConcernsSection> {
     }
   }
 
-  void _toggleResolved(Concern c) {
-    setState(() => c.resolved = !c.resolved);
-    showToast(
-      context,
-      c.resolved
-          ? "Marked ${c.applicantName}'s concern as resolved."
-          : "Reopened ${c.applicantName}'s concern.",
-      icon: c.resolved ? Icons.check_circle : Icons.mark_email_unread_outlined,
-      iconColor: c.resolved ? _C.emerald : _C.amber600,
+  Future<void> _save(Concern c, {String? reply, bool? resolved}) async {
+    if (_busy.contains(c.id)) return;
+    setState(() => _busy.add(c.id));
+    try {
+      final result = await _update(c.id, reply: reply, resolved: resolved);
+      final row = result['concern'];
+      if (!mounted) return;
+      setState(() {
+        if (row is Map) {
+          final saved = Concern.fromJson(Map<String, dynamic>.from(row));
+          c
+            ..resolved = saved.resolved
+            ..reply = saved.reply
+            ..repliedAt = saved.repliedAt;
+        }
+      });
+      widget.onOpenCountChanged?.call(_concerns.where((x) => !x.resolved).length);
+      showToast(
+        context,
+        reply != null
+            ? "Reply sent to ${c.applicantName}."
+            : c.resolved
+            ? "Marked ${c.applicantName}'s concern as resolved."
+            : "Reopened ${c.applicantName}'s concern.",
+        icon: c.resolved ? Icons.check_circle : Icons.mark_email_unread_outlined,
+        iconColor: c.resolved ? _C.emerald : _C.amber600,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      showToast(
+        context,
+        error is PesoApiException ? error.message : 'Could not save. Please retry.',
+        icon: Icons.error_outline,
+        iconColor: _C.rose600,
+      );
+    } finally {
+      if (mounted) setState(() => _busy.remove(c.id));
+    }
+  }
+
+  Future<void> _openReply(Concern c) async {
+    final controller = TextEditingController(text: c.reply);
+    var resolve = true;
+    final result = await showDialog<(String, bool)>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialog) => AlertDialog(
+          title: Text('Reply to ${c.applicantName}'),
+          content: SizedBox(
+            width: 480,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  c.message,
+                  maxLines: 4,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12.5, color: _C.slate500),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const Key('admin-concern-reply-field'),
+                  controller: controller,
+                  autofocus: true,
+                  minLines: 3,
+                  maxLines: 6,
+                  maxLength: 2000,
+                  decoration: const InputDecoration(
+                    labelText: 'Your reply (the job seeker sees this)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: resolve,
+                  onChanged: (v) => setDialog(() => resolve = v ?? true),
+                  title: const Text('Mark as resolved'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              key: const Key('admin-concern-send-reply'),
+              onPressed: () {
+                final text = controller.text.trim();
+                if (text.isEmpty) return;
+                Navigator.pop(dialogContext, (text, resolve));
+              },
+              icon: const Icon(Icons.send_rounded, size: 18),
+              label: const Text('Send reply'),
+            ),
+          ],
+        ),
+      ),
     );
+    controller.dispose();
+    if (result == null) return;
+    await _save(c, reply: result.$1, resolved: result.$2 ? true : null);
   }
 
   @override
@@ -3171,7 +3341,7 @@ class _ConcernsSectionState extends State<ConcernsSection> {
         numericValue: total,
         icon: Icons.forum_outlined,
         color: _C.slate900,
-        subtitle: 'From job seekers with no job match yet',
+        subtitle: 'Sent by job seekers from Settings',
       ),
       _KpiCard(
         label: 'NEEDS RESPONSE',
@@ -3189,34 +3359,34 @@ class _ConcernsSectionState extends State<ConcernsSection> {
       ),
     ];
 
-    return SingleChildScrollView(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          LayoutBuilder(
-            builder: (context, c) {
-              final cols = c.maxWidth > 700 ? 3 : 1;
-              // Fixed card height: a width ratio made phone cards very tall.
-              return GridView(
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: cols,
-                  crossAxisSpacing: c.maxWidth < 600 ? 12 : 16,
-                  mainAxisSpacing: c.maxWidth < 600 ? 12 : 16,
-                  mainAxisExtent: 140,
-                ),
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                children: List.generate(
-                  kpiCards.length,
-                  (i) => FadeSlideEntrance(delayMs: i * 80, child: kpiCards[i]),
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: 20),
-          FadeSlideEntrance(
-            delayMs: 240,
-            child: Row(
+    return RefreshIndicator(
+      onRefresh: _refresh,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            LayoutBuilder(
+              builder: (context, c) {
+                final cols = c.maxWidth > 700 ? 3 : 1;
+                return GridView(
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: cols,
+                    crossAxisSpacing: c.maxWidth < 600 ? 12 : 16,
+                    mainAxisSpacing: c.maxWidth < 600 ? 12 : 16,
+                    mainAxisExtent: 140,
+                  ),
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  children: List.generate(
+                    kpiCards.length,
+                    (i) => FadeSlideEntrance(delayMs: i * 80, child: kpiCards[i]),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 20),
+            Row(
               children: [
                 const Text(
                   'Show:',
@@ -3246,82 +3416,90 @@ class _ConcernsSectionState extends State<ConcernsSection> {
                           value: 'unresolved',
                           child: Text('Needs response'),
                         ),
-                        DropdownMenuItem(
-                          value: 'resolved',
-                          child: Text('Resolved'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'all',
-                          child: Text('All concerns'),
-                        ),
+                        DropdownMenuItem(value: 'resolved', child: Text('Resolved')),
+                        DropdownMenuItem(value: 'all', child: Text('All concerns')),
                       ],
-                      onChanged: (v) =>
-                          setState(() => _filter = v ?? 'unresolved'),
+                      onChanged: (v) => setState(() => _filter = v ?? 'unresolved'),
                     ),
                   ),
                 ),
+                const Spacer(),
+                IconButton(
+                  tooltip: 'Refresh',
+                  onPressed: _loading ? null : _refresh,
+                  icon: const Icon(Icons.refresh_rounded),
+                ),
               ],
             ),
-          ),
-          const SizedBox(height: 20),
-          if (filtered.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 40),
-              child: Center(
-                child: Text(
-                  'Wala pang concerns dito.',
-                  style: TextStyle(color: _C.slate400),
+            const SizedBox(height: 20),
+            if (_loading && _concerns.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 40),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_error != null && _concerns.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 40),
+                child: Center(
+                  child: Column(
+                    children: [
+                      Text(_error!, style: const TextStyle(color: _C.slate500)),
+                      TextButton(onPressed: _refresh, child: const Text('Retry')),
+                    ],
+                  ),
                 ),
+              )
+            else if (filtered.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 40),
+                child: Center(
+                  child: Text(
+                    'Wala pang concerns dito.',
+                    style: TextStyle(color: _C.slate400),
+                  ),
+                ),
+              )
+            else
+              Column(
+                children: [
+                  for (final c in filtered) _concernCard(c),
+                ],
               ),
-            )
-          else
-            Column(
-              children: List.generate(filtered.length, (i) {
-                final c = filtered[i];
-                return FadeSlideEntrance(
-                  delayMs: i * 60,
-                  child: _concernCard(c),
-                );
-              }),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
   Widget _concernCard(Concern c) {
+    final busy = _busy.contains(c.id);
+    final details = [
+      if (c.barangay.isNotEmpty) 'Brgy. ${c.barangay}',
+      if (c.topicLabel.isNotEmpty) c.topicLabel,
+      if (c.targetJob.isNotEmpty) 'Job: ${c.targetJob}',
+      _fmtDate(c.submittedDate),
+    ].join(' \u00b7 ');
     return Padding(
+      key: ValueKey('admin-concern-${c.id}'),
       padding: const EdgeInsets.only(bottom: 12),
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           color: Colors.white,
           border: Border.all(
-            color: c.resolved
-                ? _C.emerald.withValues(alpha: 0.35)
-                : _C.slate200,
+            color: c.resolved ? _C.emerald.withValues(alpha: 0.35) : _C.slate200,
           ),
           borderRadius: BorderRadius.circular(20),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.02),
-              blurRadius: 10,
-            ),
-          ],
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                CircleAvatar(
+                const CircleAvatar(
                   radius: 18,
-                  backgroundColor: const Color(0xFFFFF1F2),
-                  child: Icon(
-                    Icons.person_outline,
-                    color: _C.rose600,
-                    size: 18,
-                  ),
+                  backgroundColor: Color(0xFFFFF1F2),
+                  child: Icon(Icons.person_outline, color: _C.rose600, size: 18),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -3338,12 +3516,14 @@ class _ConcernsSectionState extends State<ConcernsSection> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Brgy. ${c.barangay} \u00b7 Target: ${c.targetJob} \u00b7 ${_fmtDate(c.submittedDate)}',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: _C.slate500,
-                        ),
+                        details,
+                        style: const TextStyle(fontSize: 11, color: _C.slate500),
                       ),
+                      if (c.email.isNotEmpty)
+                        SelectableText(
+                          c.email,
+                          style: const TextStyle(fontSize: 11, color: _C.slate500),
+                        ),
                     ],
                   ),
                 ),
@@ -3372,34 +3552,54 @@ class _ConcernsSectionState extends State<ConcernsSection> {
                 color: _C.slate100,
                 borderRadius: BorderRadius.circular(14),
               ),
-              child: Text(
+              child: SelectableText(
                 c.message,
-                style: const TextStyle(
-                  fontSize: 12.5,
-                  color: _C.slate700,
-                  height: 1.4,
-                ),
+                style: const TextStyle(fontSize: 12.5, color: _C.slate700, height: 1.4),
               ),
             ),
-            const SizedBox(height: 10),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                onPressed: () => _toggleResolved(c),
-                icon: Icon(
-                  c.resolved ? Icons.replay : Icons.check_circle_outline,
-                  size: 15,
-                  color: c.resolved ? _C.slate500 : _C.emerald600,
+            if (c.reply.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFECFDF5),
+                  borderRadius: BorderRadius.circular(14),
                 ),
-                label: Text(
-                  c.resolved ? 'Reopen' : 'Mark as Resolved',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: c.resolved ? _C.slate500 : _C.emerald600,
-                  ),
+                child: Text(
+                  'PESO reply: ${c.reply}',
+                  style: const TextStyle(fontSize: 12.5, color: Color(0xFF065F46), height: 1.4),
                 ),
               ),
+            ],
+            const SizedBox(height: 10),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              children: [
+                TextButton.icon(
+                  key: ValueKey('admin-concern-reply-${c.id}'),
+                  onPressed: busy ? null : () => _openReply(c),
+                  icon: const Icon(Icons.reply_rounded, size: 15),
+                  label: Text(c.reply.isEmpty ? 'Reply' : 'Edit reply'),
+                ),
+                TextButton.icon(
+                  onPressed: busy ? null : () => _save(c, resolved: !c.resolved),
+                  icon: Icon(
+                    c.resolved ? Icons.replay : Icons.check_circle_outline,
+                    size: 15,
+                    color: c.resolved ? _C.slate500 : _C.emerald600,
+                  ),
+                  label: Text(
+                    c.resolved ? 'Reopen' : 'Mark as Resolved',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: c.resolved ? _C.slate500 : _C.emerald600,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ),

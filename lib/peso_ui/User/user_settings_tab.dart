@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'user_concerns_panel.dart';
 
 import '../../peso_models/peso_desk.dart';
 import '../../peso_services/app_toast.dart';
@@ -290,6 +291,13 @@ class _UserSettingsTabState extends State<UserSettingsTab> {
                     ),
                   ],
                 ),
+              ),
+              const SizedBox(height: 14),
+              _buildSectionCard(
+                context,
+                title: 'Help & Concerns',
+                icon: Icons.forum_outlined,
+                child: const UserConcernsPanel(key: Key('settings-concerns')),
               ),
               const SizedBox(height: 14),
               _buildInformationCard(context),

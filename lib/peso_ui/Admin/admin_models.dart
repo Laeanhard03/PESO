@@ -61,14 +61,19 @@ class Applicant {
   });
 }
 
+/// A job seeker's concern (sent from Settings → Help & Concerns).
 class Concern {
-  final int id;
+  final String id;
   final String applicantName;
   final String barangay;
   final String targetJob;
   final String message;
   final DateTime submittedDate;
+  final String topicLabel;
+  final String email;
   bool resolved;
+  String reply;
+  DateTime? repliedAt;
 
   Concern({
     required this.id,
@@ -77,8 +82,28 @@ class Concern {
     required this.targetJob,
     required this.message,
     required this.submittedDate,
+    this.topicLabel = '',
+    this.email = '',
     this.resolved = false,
+    this.reply = '',
+    this.repliedAt,
   });
+
+  factory Concern.fromJson(Map<String, dynamic> json) => Concern(
+    id: json['id']?.toString() ?? '',
+    applicantName: json['applicantName']?.toString() ?? 'Job seeker',
+    barangay: json['barangay']?.toString() ?? '',
+    targetJob: json['jobTitle']?.toString() ?? '',
+    message: json['message']?.toString() ?? '',
+    submittedDate:
+        DateTime.tryParse(json['createdAt']?.toString() ?? '')?.toLocal() ??
+        DateTime.now(),
+    topicLabel: json['topicLabel']?.toString() ?? '',
+    email: json['email']?.toString() ?? '',
+    resolved: json['status'] == 'resolved',
+    reply: json['reply']?.toString() ?? '',
+    repliedAt: DateTime.tryParse(json['repliedAt']?.toString() ?? '')?.toLocal(),
+  );
 }
 
 enum AdminTab {

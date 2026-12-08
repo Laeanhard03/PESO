@@ -7,6 +7,8 @@ import '../../peso_services/peso_api_client.dart';
 typedef AdminNotificationLoader = Future<Map<String, dynamic>> Function();
 typedef AdminNotificationMarker =
     Future<Map<String, dynamic>> Function({List<String> ids, bool all});
+typedef AdminNotificationDeleter =
+    Future<Map<String, dynamic>> Function({List<String> ids, bool allRead});
 
 /// Bell in the Admin top bar: new registrations, new applications and
 /// applications sent to PESO. Unread count, list, mark as read, history.
@@ -16,6 +18,7 @@ class AdminNotificationBell extends StatefulWidget {
     this.onOpen,
     this.loader,
     this.marker,
+    this.deleter,
     this.refreshEvery = const Duration(seconds: 60),
   });
 
@@ -23,6 +26,7 @@ class AdminNotificationBell extends StatefulWidget {
   final ValueChanged<Map<String, dynamic>>? onOpen;
   final AdminNotificationLoader? loader;
   final AdminNotificationMarker? marker;
+  final AdminNotificationDeleter? deleter;
   final Duration refreshEvery;
 
   @override
@@ -40,6 +44,8 @@ class _AdminNotificationBellState extends State<AdminNotificationBell> {
       widget.loader ?? () => PesoApiClient.adminListNotifications();
   AdminNotificationMarker get _mark =>
       widget.marker ?? PesoApiClient.adminMarkNotificationsRead;
+  AdminNotificationDeleter get _delete =>
+      widget.deleter ?? PesoApiClient.adminDeleteNotifications;
 
   @override
   void initState() {
@@ -94,6 +100,24 @@ class _AdminNotificationBellState extends State<AdminNotificationBell> {
     }
   }
 
+  /// Delete one notification, or every notification already read.
+  Future<void> _deleteItems({List<String> ids = const [], bool allRead = false}) async {
+    try {
+      final result = await _delete(ids: ids, allRead: allRead);
+      if (!mounted) return;
+      setState(() {
+        _unread = (result['unreadCount'] as num?)?.toInt() ?? _unread;
+        _items = [
+          for (final item in _items)
+            if (!(allRead ? item['read'] == true : ids.contains(item['id']))) item,
+        ];
+        _error = null;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Could not delete. Please try again.');
+    }
+  }
+
   Future<void> _openPanel() async {
     await _refresh();
     if (!mounted) return;
@@ -111,6 +135,14 @@ class _AdminNotificationBellState extends State<AdminNotificationBell> {
           error: _error,
           onRefresh: () => run(_refresh),
           onMarkAll: _unread == 0 ? null : () => run(() => _markRead(all: true)),
+          onClearRead: _items.any((item) => item['read'] == true)
+              ? () => run(() => _deleteItems(allRead: true))
+              : null,
+          onDelete: (item) {
+            final id = item['id']?.toString() ?? '';
+            if (id.isEmpty) return;
+            unawaited(run(() => _deleteItems(ids: [id])));
+          },
           onTap: (item) async {
             final id = item['id']?.toString() ?? '';
             if (item['read'] != true && id.isNotEmpty) {
@@ -165,6 +197,8 @@ class _NotificationPanel extends StatelessWidget {
     required this.error,
     required this.onRefresh,
     required this.onMarkAll,
+    required this.onClearRead,
+    required this.onDelete,
     required this.onTap,
   });
 
@@ -173,6 +207,8 @@ class _NotificationPanel extends StatelessWidget {
   final String? error;
   final VoidCallback onRefresh;
   final VoidCallback? onMarkAll;
+  final VoidCallback? onClearRead;
+  final ValueChanged<Map<String, dynamic>> onDelete;
   final ValueChanged<Map<String, dynamic>> onTap;
 
   @override
@@ -186,6 +222,12 @@ class _NotificationPanel extends StatelessWidget {
             key: const Key('admin-notifications-mark-all'),
             onPressed: onMarkAll,
             child: const Text('Mark all as read'),
+          ),
+          IconButton(
+            key: const Key('admin-notifications-clear-read'),
+            tooltip: 'Delete all read notifications',
+            onPressed: onClearRead,
+            icon: const Icon(Icons.delete_sweep_outlined),
           ),
           IconButton(
             tooltip: 'Close',
@@ -223,6 +265,7 @@ class _NotificationPanel extends StatelessWidget {
                   final (icon, color) = switch (item['kind']) {
                     'registration' => (Icons.person_add_alt_1_rounded, const Color(0xFF1F7A9C)),
                     'peso_submission' => (Icons.mark_email_read_outlined, const Color(0xFF006D37)),
+                    'concern' => (Icons.forum_outlined, const Color(0xFF6B4FA0)),
                     _ => (Icons.work_outline_rounded, const Color(0xFFB7791F)),
                   };
                   return ListTile(
@@ -242,9 +285,20 @@ class _NotificationPanel extends StatelessWidget {
                       '${item['message'] ?? ''}\n${adminNotificationAge(item['createdAt'])}',
                     ),
                     isThreeLine: true,
-                    trailing: read
-                        ? null
-                        : const Icon(Icons.circle, size: 10, color: Color(0xFF006D37)),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (!read)
+                          const Icon(Icons.circle, size: 10, color: Color(0xFF006D37)),
+                        IconButton(
+                          key: ValueKey('admin-notification-delete-${item['id']}'),
+                          tooltip: 'Delete',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => onDelete(item),
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                        ),
+                      ],
+                    ),
                     onTap: () => onTap(item),
                   );
                 },

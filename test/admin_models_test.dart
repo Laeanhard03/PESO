@@ -48,7 +48,7 @@ void main() {
 
     test('concerns default to unresolved and can be resolved', () {
       final concern = Concern(
-        id: 12,
+        id: '12',
         applicantName: 'Sample Applicant',
         barangay: 'San Jose',
         targetJob: 'Data Entry Clerk',

@@ -445,7 +445,7 @@ export default function ResumeApp() {
     const zoomWrapper = document.getElementById('zoom-wrapper');
     const originalTransform = zoomWrapper?.style.transform ?? '';
     if (zoomWrapper) zoomWrapper.style.transform = 'scale(1)';
-    let sampleWarningNode = null;
+    const hiddenSamples = [];
 
     try {
       const element = document.getElementById('resume-node');
@@ -454,24 +454,15 @@ export default function ResumeApp() {
       let resumePdfBase64 = '';
       let pdfWarning = '';
       const normalizeSample = (value) => String(value ?? '').replace(/\s+/g, ' ').trim();
-      const hasUneditedSamples = Array.from(
-        element.querySelectorAll('[contenteditable="true"][data-template-default]'),
-      ).some((node) => {
+      // Untouched template examples are hidden while the PDF is made, so the
+      // saved resume (what PESO and the admin see) shows only the applicant's
+      // own text. They are shown again right after.
+      for (const node of element.querySelectorAll('[contenteditable="true"][data-template-default]')) {
         const sample = normalizeSample(node.getAttribute('data-template-default'));
-        return sample && normalizeSample(node.innerText) === sample;
-      });
-      if (hasUneditedSamples) {
-        // Keep the visual template intact in the saved PDF (admin preview must
-        // not become blank), but clearly mark it when example text remains.
-        sampleWarningNode = document.createElement('div');
-        sampleWarningNode.setAttribute('role', 'note');
-        sampleWarningNode.textContent =
-          'TEMPLATE EXAMPLE CONTENT - Replace remaining sample details with your own accurate information before using this resume.';
-        sampleWarningNode.style.cssText =
-          'display:block;width:100%;box-sizing:border-box;padding:7px 10px;' +
-          'font:700 9px/1.35 Arial,sans-serif;color:#7c2d12;background:#fff3cd;' +
-          'border-bottom:1px solid #d97706;text-align:center;';
-        element.prepend(sampleWarningNode);
+        if (sample && normalizeSample(node.innerText) === sample) {
+          hiddenSamples.push([node, node.style.visibility]);
+          node.style.visibility = 'hidden';
+        }
       }
       const exportOptions = {
         quality: 0.96,
@@ -668,7 +659,7 @@ export default function ResumeApp() {
       console.error('Resume PDF or data extraction failed:', error);
       setSubmitNotice({ tone: 'error', message: 'We could not prepare your resume. Your text is still here. Please tap the button again.' });
     } finally {
-      sampleWarningNode?.remove();
+      for (const [node, visibility] of hiddenSamples) node.style.visibility = visibility;
       if (zoomWrapper) zoomWrapper.style.transform = originalTransform;
       submittingRef.current = false;
       setIsProcessing(false);

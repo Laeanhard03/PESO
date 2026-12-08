@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
@@ -1062,7 +1064,102 @@ class _AdminUserManagementSectionState
                 kind: 'nsrp',
               ),
       ),
+      IconButton(
+        key: ValueKey('admin-delete-documents-${s.uid}'),
+        tooltip: 'Delete resume / NSRP',
+        icon: Icon(
+          Icons.delete_outline_rounded,
+          color: PesoToneColors.of(context, PesoTone.danger).foreground,
+          size: 22,
+        ),
+        onPressed: !s.profileStoreReady || s.uid.isEmpty || s.busy
+            ? null
+            : () => unawaited(_deleteDocuments(user, s)),
+      ),
     ];
+  }
+
+  /// Admin deletes an applicant's resume and/or NSRP Form 1: the PDF files
+  /// and the saved details. The applicant must make them again.
+  Future<void> _deleteDocuments(Map<String, dynamic> user, _UserRowState s) async {
+    final name = _displayName(user);
+    var kind = 'all';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialog) {
+          Widget option(String value, String label) => RadioListTile<String>(
+            contentPadding: EdgeInsets.zero,
+            value: value,
+            title: Text(label),
+          );
+          return AlertDialog(
+            title: Text('Delete documents of $name?'),
+            content: SizedBox(
+              width: 440,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  RadioGroup<String>(
+                    groupValue: kind,
+                    onChanged: (v) => setDialog(() => kind = v ?? kind),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        option('all', 'Resume and NSRP Form 1'),
+                        option('resume', 'Resume only'),
+                        option('nsrp', 'NSRP Form 1 only'),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'This deletes the PDF and the saved details. It cannot be '
+                    'undone. The applicant has to make them again before '
+                    'applying or sending to PESO.',
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                key: const Key('admin-delete-documents-confirm'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: PesoToneColors.of(context, PesoTone.danger).foreground,
+                ),
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Delete'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _busyUsers.add(s.uid));
+    try {
+      await PesoApiClient.adminDeleteApplicantDocuments(s.uid, kind);
+      if (!mounted) return;
+      _toast(switch (kind) {
+        'resume' => 'Deleted the resume of $name.',
+        'nsrp' => 'Deleted the NSRP Form 1 of $name.',
+        _ => 'Deleted the resume and NSRP Form 1 of $name.',
+      });
+      await _loadUsers(reset: true);
+    } catch (error) {
+      if (!mounted) return;
+      _toast(
+        error is PesoApiException ? error.message : 'Could not delete. Please retry.',
+        error: true,
+      );
+    } finally {
+      if (mounted) setState(() => _busyUsers.remove(s.uid));
+    }
   }
 
   List<Widget> _actionButtons(Map<String, dynamic> user, _UserRowState s) {
@@ -1298,7 +1395,7 @@ class _AdminUserManagementSectionState
               _column('Registered date', 130),
               _column('Work exp (yrs)', 120),
               _column('Match status', 160),
-              _column('Resume / NSRP', 120),
+              _column('Resume / NSRP', 160),
               _column('Activity', 150),
               _column('Role', 140),
               _column('PESO access', 140),
@@ -1413,7 +1510,7 @@ class _AdminUserManagementSectionState
                   // prevent authorized admins from inspecting a resume.
                   DataCell(
                     SizedBox(
-                      width: 120,
+                      width: 160,
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: _documentButtons(user, s),

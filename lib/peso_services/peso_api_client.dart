@@ -629,6 +629,69 @@ class PesoApiClient {
     body: all ? const <String, dynamic>{'all': true} : <String, dynamic>{'ids': ids},
   );
 
+  /// Delete admin notifications: some by id, or every one already read.
+  static Future<Map<String, dynamic>> adminDeleteNotifications({
+    List<String> ids = const <String>[],
+    bool allRead = false,
+  }) => _request(
+    'POST',
+    '/api/admin/notifications/delete',
+    body: allRead
+        ? const <String, dynamic>{'allRead': true}
+        : <String, dynamic>{'ids': ids},
+  );
+
+  /// Admin: delete an applicant's resume and/or NSRP Form 1 (PDF and saved
+  /// details). [kind] is 'resume', 'nsrp' or 'all'.
+  static Future<Map<String, dynamic>> adminDeleteApplicantDocuments(
+    String uid,
+    String kind,
+  ) => _request(
+    'DELETE',
+    '/api/admin/users/${Uri.encodeComponent(uid)}/documents',
+    query: <String, String>{'kind': kind},
+  );
+
+  /// The signed-in job seeker's own concerns, newest first.
+  static Future<List<Map<String, dynamic>>> listMyConcerns() async {
+    final result = await _request('GET', '/api/concerns');
+    final rows = result['concerns'];
+    return rows is List
+        ? rows.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+        : <Map<String, dynamic>>[];
+  }
+
+  static Future<Map<String, dynamic>> sendConcern({
+    required String topic,
+    required String message,
+    String jobTitle = '',
+  }) => _request(
+    'POST',
+    '/api/concerns',
+    body: <String, dynamic>{
+      'topic': topic,
+      'message': message,
+      if (jobTitle.trim().isNotEmpty) 'jobTitle': jobTitle.trim(),
+    },
+  );
+
+  /// Admin: all concerns (status 'all' | 'open' | 'resolved') and counts.
+  static Future<Map<String, dynamic>> adminListConcerns({String status = 'all'}) =>
+      _request('GET', '/api/admin/concerns', query: <String, String>{'status': status});
+
+  static Future<Map<String, dynamic>> adminUpdateConcern(
+    String id, {
+    String? reply,
+    bool? resolved,
+  }) => _request(
+    'PATCH',
+    '/api/admin/concerns/${Uri.encodeComponent(id)}',
+    body: <String, dynamic>{
+      'reply': ?reply,
+      'resolved': ?resolved,
+    },
+  );
+
   static Future<Map<String, dynamic>> listMyApplications({
     int limit = 50,
     String? pageToken,

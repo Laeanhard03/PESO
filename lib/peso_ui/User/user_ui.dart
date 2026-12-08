@@ -872,12 +872,18 @@ class _UserProfileState extends State<UserProfile> {
       setState(() {
         if (notice?['target'] == 'account') {
           _selectedIndex = 4;
+        } else if (notice?['target'] == 'settings') {
+          // Concern replies live in Settings → Help & Concerns.
+          _selectedIndex = 3;
         } else {
           _focusedApplicationId = notice?['applicationId']?.toString();
           _selectedIndex = 2;
         }
       });
-      if (notice?['target'] != 'account') unawaited(_loadMyApplications());
+      final target = notice?['target'];
+      if (target != 'account' && target != 'settings') {
+        unawaited(_loadMyApplications());
+      }
     }
 
     Future<void> markAllRead() async {

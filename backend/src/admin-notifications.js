@@ -9,7 +9,7 @@
 import { ObjectId } from 'mongodb';
 
 const COLLECTION = 'adminNotifications';
-const KINDS = new Set(['registration', 'application', 'peso_submission']);
+const KINDS = new Set(['registration', 'application', 'peso_submission', 'concern']);
 const MAX_LIMIT = 100;
 
 function clean(value, max) {
@@ -95,6 +95,27 @@ export function installAdminNotificationRoutes({ app, requireAuth, requireAdmin,
       await notifier.collection().updateMany(filter, { $addToSet: { readBy: req.user.uid } });
       const unreadCount = await notifier.collection().countDocuments({ readBy: { $ne: req.user.uid } });
       return res.json({ ok: true, unreadCount });
+    } catch (error) { return next(error); }
+  });
+
+  // Delete notifications so the list does not pile up.
+  // Body: { ids: [..] } for some, or { allRead: true } for every one this
+  // admin has already read. Deleting removes it for every admin.
+  app.post('/api/admin/notifications/delete', requireAuth, requireAdmin, requireMongo, async (req, res, next) => {
+    try {
+      const allRead = req.body?.allRead === true;
+      const ids = Array.isArray(req.body?.ids)
+        ? req.body.ids.slice(0, MAX_LIMIT).map(String).filter((id) => ObjectId.isValid(id))
+        : [];
+      if (!allRead && !ids.length) {
+        return res.status(400).json({ ok: false, error: 'notification_ids_required' });
+      }
+      const filter = allRead
+        ? { readBy: req.user.uid }
+        : { _id: { $in: ids.map((id) => new ObjectId(id)) } };
+      const result = await notifier.collection().deleteMany(filter);
+      const unreadCount = await notifier.collection().countDocuments({ readBy: { $ne: req.user.uid } });
+      return res.json({ ok: true, deleted: result.deletedCount || 0, unreadCount });
     } catch (error) { return next(error); }
   });
 }

@@ -47,6 +47,8 @@ import { RODRIGUEZ_BARANGAYS, normalizeMunicipality, normalizeBarangay,
 import { installAdminApplicantDocumentRoutes } from './src/admin-applicant-documents.js';
 import { installPesoSubmissionRoutes, publicSubmission } from './src/peso-application-submission.js';
 import { createAdminNotifier, installAdminNotificationRoutes } from './src/admin-notifications.js';
+import { installConcernRoutes, publicConcern } from './src/concerns.js';
+import { RESUME_CATEGORIES, NSRP_CATEGORIES } from './src/peso-application-submission.js';
 
 
 import {
@@ -1835,6 +1837,9 @@ async function applicationMatchScore({ profile, job }) {
 
 // Admin bell: new registrations, applications and PESO submissions.
 installAdminNotificationRoutes({ app, requireAuth, requireAdmin, requireMongo, notifier: adminNotifier });
+const concernStore = installConcernRoutes({
+  app, requireAuth, requireAdmin, requireMongo, db: () => state.db, usersCollection, notifier: adminNotifier,
+});
 
 // Job seekers send their own application to PESO; admins only monitor it.
 installPesoSubmissionRoutes({
@@ -1891,7 +1896,7 @@ function publicJobApplication(record, { includeApplicant = false } = {}) {
 
 // The applicant's notifications, built from their own saved records only:
 // application status, sending to PESO, and residency. Nothing is invented.
-function applicantNotifications({ rows = [], profile = null } = {}) {
+function applicantNotifications({ rows = [], profile = null, concerns = [] } = {}) {
   const iso = (value) => (value instanceof Date ? value.toISOString() : (value || null));
   const labels = {
     submitted: 'Application saved',
@@ -1941,6 +1946,18 @@ function applicantNotifications({ rows = [], profile = null } = {}) {
       createdAt: iso(profile.residency?.reviewedAt || profile.aiProfileUpdatedAt || profile.createdAt),
     });
   }
+  for (const row of concerns) {
+    const concern = publicConcern(row);
+    const replied = Boolean(concern.reply);
+    items.push({
+      id: 'concern:' + concern.id + ':' + (concern.repliedAt || concern.resolvedAt || ''),
+      kind: 'concern', tone: 'info', status: concern.status,
+      title: replied ? 'PESO replied to your concern' : 'Your concern was marked resolved',
+      message: replied ? concern.reply.slice(0, 160) : concern.topicLabel,
+      target: 'settings', concernId: concern.id,
+      createdAt: concern.repliedAt || concern.resolvedAt || concern.createdAt,
+    });
+  }
   return items.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
 }
 
@@ -1951,12 +1968,16 @@ app.get('/api/notifications', requireAuth, requireMongo, async (req, res, next) 
   try {
     const requested = Number.parseInt(String(req.query.limit || '30'), 10);
     const limit = Number.isFinite(requested) ? Math.max(1, Math.min(50, requested)) : 30;
-    const [rows, profile] = await Promise.all([
+    const [rows, profile, concerns] = await Promise.all([
       jobApplicationsCollection().find({ uid: req.user.uid })
         .sort({ updatedAt: -1, _id: -1 }).limit(limit).toArray(),
       usersCollection().findOne({ uid: req.user.uid }),
+      // Concern replies are extra; a problem reading them must not hide the rest.
+      (async () => concernStore.collection()
+        .find({ uid: req.user.uid, $or: [{ reply: { $gt: '' } }, { status: 'resolved' }] })
+        .sort({ updatedAt: -1 }).limit(20).toArray())().catch(() => []),
     ]);
-    const notifications = applicantNotifications({ rows, profile });
+    const notifications = applicantNotifications({ rows, profile, concerns });
     const seenAt = profile?.notificationsSeenAt ? new Date(profile.notificationsSeenAt).getTime() : 0;
     for (const item of notifications) {
       item.read = Boolean(item.createdAt) && new Date(item.createdAt).getTime() <= seenAt;
@@ -2766,6 +2787,51 @@ app.delete('/api/account/me', requireSelfDeletionAuth, requireMongo, async (req,
   } catch (error) {
     return next(error);
   }
+});
+
+// Admin: delete an applicant's Resume and/or NSRP Form 1 — the PDF files and
+// the saved details. The applicant must make them again before applying or
+// sending to PESO. ?kind=resume | nsrp | all
+app.delete('/api/admin/users/:uid/documents', requireAuth, requireAdmin, requireMongo, async (req, res, next) => {
+  try {
+    const uid = String(req.params.uid || '').trim();
+    const kind = String(req.query.kind || '');
+    if (!uid || uid.length > 128) return res.status(400).json({ ok: false, error: 'invalid_uid' });
+    if (!['resume', 'nsrp', 'all'].includes(kind)) {
+      return res.status(400).json({ ok: false, error: 'invalid_document_kind' });
+    }
+    const profile = await usersCollection().findOne({ uid });
+    if (!profile) return res.status(404).json({ ok: false, error: 'user_not_found' });
+    const resume = kind === 'resume' || kind === 'all';
+    const nsrp = kind === 'nsrp' || kind === 'all';
+    const categories = [...(resume ? RESUME_CATEGORIES : []), ...(nsrp ? NSRP_CATEGORIES : [])];
+    const files = await state.db.collection(BUCKET_NAME + '.files')
+      .find({ 'metadata.ownerUid': uid, 'metadata.category': { $in: categories } }, { projection: { _id: 1 } })
+      .toArray();
+    let filesDeleted = 0;
+    for (const file of files) {
+      try { await state.bucket.delete(file._id); filesDeleted += 1; } catch (error) {
+        if (!/FileNotFound|not found/i.test(String(error?.message || ''))) throw error;
+      }
+    }
+    const unset = {
+      matchedJobs: '', matchedJobsCount: '', bestMatchScore: '', bestMatchTitle: '',
+      matchCheckedAt: '', latestAiJobMatch: '',
+    };
+    const set = { matchStatus: 'pending', updatedAt: new Date() };
+    if (resume) {
+      Object.assign(unset, { resumeData: '', resumeFileName: '', resumeSubmitted: '',
+        aiProfile: '', aiProfileUpdatedAt: '' });
+      set['documentSummary.resumeSubmitted'] = false;
+    }
+    if (nsrp) {
+      Object.assign(unset, { pesoFormData: '', formSubmitted: '' });
+      set['documentSummary.formSubmitted'] = false;
+    }
+    await usersCollection().updateOne({ uid }, { $set: set, $unset: unset });
+    console.info('[Admin documents] ' + kind + ' deleted for an applicant (' + filesDeleted + ' file(s)).');
+    return res.json({ ok: true, kind, filesDeleted });
+  } catch (error) { return next(error); }
 });
 
 app.delete('/api/admin/users/:uid', requireAuth, requireAdmin, requireMongo, async (req, res, next) => {

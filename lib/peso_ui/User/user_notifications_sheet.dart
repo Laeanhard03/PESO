@@ -130,6 +130,7 @@ class UserNotificationsSheet extends StatelessWidget {
           ? Icons.mark_email_read_outlined
           : Icons.error_outline_rounded,
       'residency' => Icons.home_work_outlined,
+      'concern' => Icons.forum_outlined,
       _ => switch (item['status']) {
         'accepted' => Icons.celebration_outlined,
         'matched' => Icons.verified_outlined,
