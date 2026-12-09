@@ -268,7 +268,7 @@ app.use((req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Credentials', 'true');
-    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-PESO-Session-Token');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
   } else if (origin && !originAllowed(origin)) {
     return res.status(403).json({ ok: false, error: 'origin_not_allowed' });
@@ -384,6 +384,105 @@ function serviceUnavailable(res, dependency) {
   });
 }
 
+// ---- Per-account single active session -------------------------------------
+// One signed-in device per account. The active session lives on the user
+// document so every API process (and both the website and the mobile app)
+// validates against the same source of truth. The header is optional at first
+// so clients that predate this feature keep working; once a client holds a
+// token it must present it on every authenticated request.
+const SESSION_TOKEN_HEADER = 'x-peso-session-token';
+const SESSION_INACTIVITY_MS = (() => {
+  const days = Number(process.env.PESO_SESSION_INACTIVITY_DAYS || 7);
+  const safeDays = Number.isFinite(days) && days > 0 ? Math.min(days, 90) : 7;
+  return safeDays * 24 * 60 * 60 * 1000;
+})();
+const SESSION_RENEW_EVERY_MS = 30 * 60 * 1000;
+const sessionRenewedAt = new Map();
+
+function hashSessionToken(token) {
+  return crypto.createHash('sha256').update(String(token || '')).digest('hex');
+}
+
+function randomSessionToken() {
+  return crypto.randomBytes(32).toString('hex');
+}
+
+function sessionTokenFromRequest(req) {
+  const token = String(req.get(SESSION_TOKEN_HEADER) || '').trim();
+  return token.length >= 32 && token.length <= 256 ? token : '';
+}
+
+function newActiveSessionRecord({ token, platform, userAgent }) {
+  const now = new Date();
+  return {
+    tokenHash: hashSessionToken(token),
+    createdAt: now,
+    lastUsedAt: now,
+    expiresAt: new Date(now.getTime() + SESSION_INACTIVITY_MS),
+    platform: String(platform || '').slice(0, 32),
+    userAgent: String(userAgent || '').slice(0, 256),
+  };
+}
+
+function activeSessionExpired(session, now = Date.now()) {
+  const expires = session?.expiresAt ? new Date(session.expiresAt).getTime() : NaN;
+  return !Number.isFinite(expires) || expires <= now;
+}
+
+function sessionConflict(res) {
+  return res.status(409).json({
+    ok: false,
+    error: 'session_already_active',
+    message: 'Your account is already logged in on another device. Please log out from your previous device first.',
+  });
+}
+
+function sessionResponse(res, token, now = Date.now()) {
+  return res.json({
+    ok: true,
+    sessionToken: token,
+    expiresAt: new Date(now + SESSION_INACTIVITY_MS).toISOString(),
+    inactivityMs: SESSION_INACTIVITY_MS,
+  });
+}
+
+// Returns a { status, body } rejection, or null when the request may proceed.
+async function enforceActiveSession(req, profile) {
+  // Injected test verifiers and the session-management routes are exempt.
+  if (state.tokenVerifierOverride) return null;
+  if (req.path === '/api/session/start' || req.path === '/api/session/logout') return null;
+  const presented = sessionTokenFromRequest(req);
+  // Legacy clients that predate per-account sessions send no header yet.
+  if (!presented) return null;
+
+  const tokenHash = hashSessionToken(presented);
+  const active = profile?.activeSession;
+  if (!active || active.tokenHash !== tokenHash) {
+    return { status: 401, body: { ok: false, error: 'peso_session_invalid',
+      message: 'Your session is no longer active. Sign in again.' } };
+  }
+  const now = Date.now();
+  if (activeSessionExpired(active, now)) {
+    await usersCollection().updateOne(
+      { uid: req.user.uid, 'activeSession.tokenHash': tokenHash },
+      { $unset: { activeSession: '' } },
+    ).catch(() => {});
+    return { status: 401, body: { ok: false, error: 'peso_session_expired',
+      message: 'Your session expired after inactivity. Sign in again.' } };
+  }
+  // Sliding renewal keeps active users signed in while idle ones still expire.
+  if (now - (sessionRenewedAt.get(req.user.uid) || 0) >= SESSION_RENEW_EVERY_MS) {
+    sessionRenewedAt.set(req.user.uid, now);
+    if (sessionRenewedAt.size > 5000) sessionRenewedAt.clear();
+    await usersCollection().updateOne(
+      { uid: req.user.uid, 'activeSession.tokenHash': tokenHash },
+      { $set: { 'activeSession.lastUsedAt': new Date(now),
+                'activeSession.expiresAt': new Date(now + SESSION_INACTIVITY_MS) } },
+    ).catch(() => {});
+  }
+  return null;
+}
+
 async function requireAuth(req, res, next) {
   const header = req.get('authorization') || '';
   const match = header.match(/^Bearer\s+(.+)$/i);
@@ -428,6 +527,10 @@ async function requireAuth(req, res, next) {
       if (profile?.disabled === true) return res.status(403).json({ ok: false, error: 'peso_account_disabled' });
       req.user.role = String(profile?.role || 'job_seeker');
       req.user.admin = req.user.role === 'admin';
+      const sessionRejection = await enforceActiveSession(req, profile);
+      if (sessionRejection) {
+        return res.status(sessionRejection.status).json(sessionRejection.body);
+      }
     } catch (error) { return next(error); }
     // The presence route sets its own value (including "went offline").
     if (req.path !== '/api/presence') notePresence(req.user.uid);
@@ -1587,6 +1690,81 @@ app.post('/api/profile/ensure', requireAuth, requireMongo, async (req, res, next
     if (update.error) return res.status(update.error.endsWith('_conflict') ? 409 : 400)
       .json({ ok: false, error: update.error });
     return profileResponse(res, await usersCollection().findOne({ uid: req.user.uid }));
+  } catch (error) { return next(error); }
+});
+
+// Establish (or rotate) this account's single active session. The session lives
+// in MongoDB so the website and mobile app share one source of truth, and a
+// second device is refused until the first one logs out. The claim is an atomic
+// conditional update, so two simultaneous logins cannot both win.
+app.post('/api/session/start', requireAuth, requireMongo, async (req, res, next) => {
+  try {
+    await ensureProfile(req.user);
+    const users = usersCollection();
+    const previousToken = String(req.body?.previousToken || '').trim();
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const profile = await users.findOne(
+        { uid: req.user.uid }, { projection: { activeSession: 1 } });
+      const active = profile?.activeSession;
+      const now = Date.now();
+      const hasActive = Boolean(active);
+      const expired = hasActive ? activeSessionExpired(active, now) : false;
+      const sameDevice = hasActive && Boolean(previousToken) &&
+        active.tokenHash === hashSessionToken(previousToken);
+
+      if (hasActive && !expired && sameDevice) {
+        // This device already owns the session: rotate its token.
+        const token = randomSessionToken();
+        const result = await users.updateOne(
+          { uid: req.user.uid, 'activeSession.tokenHash': active.tokenHash },
+          { $set: { activeSession: newActiveSessionRecord({
+              token, platform: req.body?.platform, userAgent: req.get('user-agent') }) } },
+        );
+        if (result.modifiedCount === 1) {
+          sessionRenewedAt.delete(req.user.uid);
+          return sessionResponse(res, token, now);
+        }
+        continue;
+      }
+
+      if (!hasActive || expired) {
+        // No live session yet: claim it atomically.
+        const token = randomSessionToken();
+        const filter = { uid: req.user.uid };
+        if (hasActive) filter['activeSession.tokenHash'] = active.tokenHash;
+        else filter.activeSession = { $exists: false };
+        const result = await users.updateOne(filter, {
+          $set: { activeSession: newActiveSessionRecord({
+              token, platform: req.body?.platform, userAgent: req.get('user-agent') }) },
+        });
+        if (result.modifiedCount === 1) {
+          sessionRenewedAt.delete(req.user.uid);
+          return sessionResponse(res, token, now);
+        }
+        continue;
+      }
+
+      // Another device holds the live session.
+      return sessionConflict(res);
+    }
+    return sessionConflict(res);
+  } catch (error) { return next(error); }
+});
+
+// End this account's active session. Only the matching token is cleared, so a
+// device cannot log out another device's session.
+app.post('/api/session/logout', requireAuth, requireMongo, async (req, res, next) => {
+  try {
+    const presented = sessionTokenFromRequest(req) ||
+      String(req.body?.sessionToken || '').trim();
+    if (presented) {
+      await usersCollection().updateOne(
+        { uid: req.user.uid, 'activeSession.tokenHash': hashSessionToken(presented) },
+        { $unset: { activeSession: '' } },
+      );
+    }
+    sessionRenewedAt.delete(req.user.uid);
+    return res.json({ ok: true });
   } catch (error) { return next(error); }
 });
 

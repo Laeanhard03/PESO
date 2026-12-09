@@ -80,6 +80,7 @@ export function verifyFileSignature(secret, uid, fileId, exp, supplied) {
 
 export function normalizeProfileForClient(profile) {
   if (!profile) return null;
-  const { _id, ...safe } = profile;
+  // Never expose the server-side single-session record to API clients.
+  const { _id, activeSession, ...safe } = profile;
   return safe;
 }

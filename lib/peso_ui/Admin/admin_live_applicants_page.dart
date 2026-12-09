@@ -72,6 +72,7 @@ class _AdminLiveApplicantsPageState extends State<AdminLiveApplicantsPage> {
       if (credentials.user == null) {
         throw StateError('No Firebase identity was returned.');
       }
+      await AuthService.ensureActiveSessionForCurrentUser(forceRefresh: true);
       final allowed = await AuthService.getCurrentUserRole() == 'admin';
       if (!mounted) return;
       if (allowed) {
@@ -102,6 +103,11 @@ class _AdminLiveApplicantsPageState extends State<AdminLiveApplicantsPage> {
             'Too many sign-in attempts. Please retry later.',
           _ => 'Could not sign in. Check your administrator account and retry.',
         };
+      });
+    } on StateError catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _signInError = error.toString().replaceFirst('Bad state: ', '');
       });
     } catch (_) {
       if (!mounted) return;

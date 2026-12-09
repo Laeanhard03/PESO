@@ -593,6 +593,38 @@ class _LandingPageState extends State<LandingPage> {
     }
   }
 
+  /// Opens the registration form as a popup over the landing page. The X
+  /// button (or tapping outside) dismisses it and returns to the page.
+  Future<void> _showRegistrationPopup() async {
+    final media = MediaQuery.sizeOf(context);
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierColor: Colors.black.withValues(alpha: 0.55),
+      builder: (dialogContext) {
+        return Dialog(
+          key: const Key('landing-registration-popup'),
+          insetPadding: const EdgeInsets.all(16),
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(PesoTokens.radiusXL),
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 600,
+              maxHeight: media.height * 0.9,
+            ),
+            child: AuthPage(
+              initialIsLogin: false,
+              embedded: true,
+              onClose: () => Navigator.of(dialogContext).pop(),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   // ==========================================
   // TAB 0: HOME PAGE
   // ==========================================
@@ -615,12 +647,7 @@ class _LandingPageState extends State<LandingPage> {
               if (_spotlightKey.currentState?.isShowing ?? false) {
                 _spotlightKey.currentState?.finish();
               }
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const AuthPage(initialIsLogin: false),
-                ),
-              );
+              _showRegistrationPopup();
             },
           ),
         ),

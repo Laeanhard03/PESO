@@ -125,6 +125,12 @@ class PesoApiClient {
     if (token != null && token.isNotEmpty) {
       request.headers['Authorization'] = 'Bearer $token';
     }
+    if (authenticated) {
+      final sessionToken = await PesoAuthSession.getSessionToken();
+      if (sessionToken != null && sessionToken.isNotEmpty) {
+        request.headers['X-PESO-Session-Token'] = sessionToken;
+      }
+    }
     if (body != null) {
       request.headers['Content-Type'] = 'application/json';
       request.body = jsonEncode(body);
@@ -200,6 +206,34 @@ class PesoApiClient {
   static Future<Map<String, dynamic>> ensureProfile({
     Map<String, dynamic> body = const <String, dynamic>{},
   }) => _request('POST', '/api/profile/ensure', body: body);
+
+  /// Claim (or rotate) this account's single active device session.
+  static Future<Map<String, dynamic>> startSession({
+    String? previousToken,
+    String platform = '',
+  }) => _request(
+    'POST',
+    '/api/session/start',
+    body: <String, dynamic>{
+      if (previousToken != null && previousToken.isNotEmpty)
+        'previousToken': previousToken,
+      if (platform.isNotEmpty) 'platform': platform,
+    },
+    timeout: const Duration(seconds: 20),
+  );
+
+  /// End this account's active device session on the backend.
+  static Future<Map<String, dynamic>> endSession({String? sessionToken}) =>
+      _request(
+        'POST',
+        '/api/session/logout',
+        body: <String, dynamic>{
+          if (sessionToken != null && sessionToken.isNotEmpty)
+            'sessionToken': sessionToken,
+        },
+        timeout: const Duration(seconds: 8),
+      );
+
 
   static Future<Map<String, dynamic>> getResidencyBarangays() =>
       _request('GET', '/api/residency/barangays', authenticated: false);
@@ -454,6 +488,7 @@ class PesoApiClient {
         message: 'Sign in before viewing your document.',
       );
     }
+    final sessionToken = await PesoAuthSession.getSessionToken();
     final base = Uri.parse(baseUrl);
     final uri = base.replace(
       path: [
@@ -470,6 +505,8 @@ class PesoApiClient {
             uri,
             headers: {
               'Authorization': 'Bearer $token',
+              if (sessionToken != null && sessionToken.isNotEmpty)
+                'X-PESO-Session-Token': sessionToken,
               'Accept': 'application/pdf, image/png, image/jpeg',
             },
           )
@@ -837,6 +874,7 @@ class PesoApiClient {
         message: 'Sign in as an administrator to view this file.',
       );
     }
+    final sessionToken = await PesoAuthSession.getSessionToken();
     final base = Uri.parse(baseUrl);
     final uri = base.replace(
       path:
@@ -851,6 +889,8 @@ class PesoApiClient {
             uri,
             headers: <String, String>{
               'Authorization': 'Bearer $token',
+              if (sessionToken != null && sessionToken.isNotEmpty)
+                'X-PESO-Session-Token': sessionToken,
               'Accept': 'application/pdf, image/png, image/jpeg',
             },
           )

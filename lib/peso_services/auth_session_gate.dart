@@ -8,6 +8,8 @@ import 'app_install_mode.dart';
 import 'auth_service.dart';
 import 'onboarding_preferences.dart';
 import 'onboarding_draft_sync.dart';
+import 'peso_api_client.dart';
+import 'peso_auth_session.dart';
 import '../peso_ui/Landingpage/landingpage_ui.dart';
 import '../peso_ui/Login_register_pages/auth_ui.dart';
 import '../peso_ui/Login_register_pages/signed_out_home.dart';
@@ -126,6 +128,27 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
             : const UserProfile();
         _loading = false;
       });
+    } on PesoApiException catch (error) {
+      if (!mounted) return;
+      // An expired or superseded device session must re-authenticate instead
+      // of restoring a workspace the backend will keep rejecting.
+      if (error.code == 'peso_session_expired' ||
+          error.code == 'peso_session_invalid') {
+        await _signOutForSessionEnd();
+        return;
+      }
+      // Preserve Firebase credentials. Never interpret an unreachable role
+      // API as a logout or as evidence that this identity is an applicant.
+      setState(() {
+        _problem =
+            'Your account is still signed in, but the PESO service could '
+            'not restore your workspace. Check your connection and retry.';
+        _loading = false;
+      });
+    } on StateError {
+      if (!mounted) return;
+      // Another device holds the single active session for this account.
+      await _signOutForSessionEnd();
     } catch (_) {
       if (!mounted) return;
       // Preserve Firebase credentials. Never interpret an unreachable role
@@ -137,6 +160,29 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
         _loading = false;
       });
     }
+  }
+
+  /// Ends a session that the backend no longer accepts (expired, superseded,
+  /// or claimed by another device) and returns to the signed-out entry point.
+  Future<void> _signOutForSessionEnd() async {
+    try {
+      await AuthService.signOut();
+    } catch (_) {
+      try {
+        await PesoAuthSession.clearSession();
+      } catch (_) {}
+      try {
+        await FirebaseAuth.instance.signOut();
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    final destination = await _signedOutDestination();
+    if (!mounted) return;
+    setState(() {
+      _destination = destination;
+      _problem = null;
+      _loading = false;
+    });
   }
 
   Future<void> _switchAccount() async {

@@ -9,6 +9,16 @@ class PesoAuthSession {
   static const FlutterSecureStorage _legacyStorage = FlutterSecureStorage();
   static bool _legacyCleanupAttempted = false;
 
+  // Per-account session issued by the PESO API. It is deliberately kept
+  // separate from the Firebase bearer token: Firebase proves identity, this
+  // token proves which single device owns the account's active session.
+  static const FlutterSecureStorage _sessionStorage = FlutterSecureStorage();
+  static const String _sessionTokenKey = 'peso.session.token';
+  static const String _sessionUidKey = 'peso.session.uid';
+  static String? _cachedSessionToken;
+  static String? _cachedSessionUid;
+  static bool _sessionCacheLoaded = false;
+
   static Future<void> _clearLegacySmsSessionData() async {
     if (_legacyCleanupAttempted) return;
     _legacyCleanupAttempted = true;
@@ -40,5 +50,62 @@ class PesoAuthSession {
   static Future<String?> currentUid() async {
     await _clearLegacySmsSessionData();
     return FirebaseAuth.instance.currentUser?.uid;
+  }
+
+  static Future<void> _loadSessionOnce() async {
+    if (_sessionCacheLoaded) return;
+    _sessionCacheLoaded = true;
+    try {
+      final token = await _sessionStorage.read(key: _sessionTokenKey);
+      final uid = await _sessionStorage.read(key: _sessionUidKey);
+      _cachedSessionToken = (token == null || token.isEmpty) ? null : token;
+      _cachedSessionUid = (uid == null || uid.isEmpty) ? null : uid;
+    } catch (_) {
+      _cachedSessionToken = null;
+      _cachedSessionUid = null;
+    }
+  }
+
+  /// The single-device session token for the signed-in account, if one has
+  /// been claimed. Null means the client must claim one before assuming it is
+  /// the active device.
+  static Future<String?> getSessionToken() async {
+    await _loadSessionOnce();
+    return _cachedSessionToken;
+  }
+
+  /// The Firebase UID this stored session token belongs to. It lets callers
+  /// avoid reusing a previous account's token after a different sign-in.
+  static Future<String?> getSessionUid() async {
+    await _loadSessionOnce();
+    return _cachedSessionUid;
+  }
+
+  static Future<void> saveSession({
+    required String token,
+    required String uid,
+  }) async {
+    _cachedSessionToken = token;
+    _cachedSessionUid = uid;
+    _sessionCacheLoaded = true;
+    try {
+      await _sessionStorage.write(key: _sessionTokenKey, value: token);
+      await _sessionStorage.write(key: _sessionUidKey, value: uid);
+    } catch (_) {
+      // Persisting the session is best effort; the in-memory cache still lets
+      // the current app run validate against the backend.
+    }
+  }
+
+  static Future<void> clearSession() async {
+    _cachedSessionToken = null;
+    _cachedSessionUid = null;
+    _sessionCacheLoaded = true;
+    try {
+      await _sessionStorage.delete(key: _sessionTokenKey);
+      await _sessionStorage.delete(key: _sessionUidKey);
+    } catch (_) {
+      // A storage failure must not block signing out.
+    }
   }
 }

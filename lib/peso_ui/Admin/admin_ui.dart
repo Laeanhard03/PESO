@@ -16,6 +16,7 @@ import '../Reusable_Designs/spotlight_tour.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../peso_services/peso_api_client.dart';
+import '../../peso_services/auth_service.dart';
 import '../../peso_services/presence_heartbeat.dart';
 import 'admin_user_management_section.dart';
 import 'admin_account_pages.dart';
@@ -293,15 +294,28 @@ class _AdminDashboardState extends State<AdminDashboard> {
     return int.tryParse(value?.toString() ?? '') ?? 0;
   }
 
-  Future<bool> _confirmMongoAdminRole() async {
+  Future<bool> _confirmMongoAdminRole({bool forceRefreshSession = false}) async {
     try {
+      // Claim this device's single active session before protected admin calls.
+      await AuthService.ensureActiveSessionForCurrentUser(
+        forceRefresh: forceRefreshSession,
+      );
       // The backend verifies the Firebase token and MongoDB users.role.
       await PesoApiClient.adminListUsers(limit: 1);
       return true;
+    } on StateError catch (error) {
+      if (mounted) {
+        setState(
+          () => _adminGateError = error
+              .toString()
+              .replaceFirst('Bad state: ', ''),
+        );
+      }
+      return false;
     } on PesoApiException catch (error) {
       if (error.statusCode == 401 || error.statusCode == 403) {
         try {
-          await FirebaseAuth.instance.signOut();
+          await AuthService.signOut();
         } catch (_) {
           // The server denial remains authoritative even if sign-out fails.
         }
@@ -519,7 +533,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
         return;
       }
 
-      if (!await _confirmMongoAdminRole()) return;
+      if (!await _confirmMongoAdminRole(forceRefreshSession: true)) return;
 
       if (!mounted || requestId != _googleVerifyRequestId) return;
       setState(() {
@@ -619,7 +633,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
         }
         return;
       }
-      if (!await _confirmMongoAdminRole()) return;
+      if (!await _confirmMongoAdminRole(forceRefreshSession: true)) return;
       if (!mounted) return;
       setState(() {
         _firebaseAdminVerified = true;
@@ -906,7 +920,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
     // when document cleanup is pending; another administrator can retry it.
     if (mounted) setState(() => _isLoggingOut = true);
     try {
-      await FirebaseAuth.instance.signOut();
+      await AuthService.signOut();
     } catch (error) {
       debugPrint('[ADMIN_PROFILE] Local sign-out after deletion: $error');
     }
@@ -922,11 +936,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
     setState(() => _isLoggingOut = true);
     _presence.stop();
     try {
-      try {
-        await PesoApiClient.sendPresence(online: false)
-            .timeout(const Duration(seconds: 3));
-      } catch (_) {}
-      await FirebaseAuth.instance.signOut();
+      await AuthService.signOut();
     } catch (_) {
       if (mounted) {
         setState(() => _isLoggingOut = false);

@@ -18,6 +18,11 @@ import 'peso_role_policy.dart';
 class AuthService {
   AuthService._();
 
+  /// Shown when the account already has an active device session.
+  static const String sessionAlreadyActiveMessage =
+      'Your account is already logged in on another device. '
+      'Please log out from your previous device first.';
+
   static FirebaseAuth get _auth {
     _requireFirebase();
     return FirebaseAuth.instance;
@@ -187,14 +192,72 @@ class AuthService {
   static Future<void> signOut() async {
     OnboardingDraftSync.live.stopRetry();
     if (Firebase.apps.isNotEmpty && FirebaseSetup.isConfigured) {
-      // Show "Offline" to the admin right away (best effort, quick).
       if (FirebaseAuth.instance.currentUser != null) {
+        // Show "Offline" to the admin right away (best effort, quick).
         try {
           await PesoApiClient.sendPresence(online: false)
               .timeout(const Duration(seconds: 3));
         } catch (_) {}
+        // Revoke the backend single-device session, not just local storage.
+        try {
+          await PesoApiClient.endSession(
+            sessionToken: await PesoAuthSession.getSessionToken(),
+          ).timeout(const Duration(seconds: 4));
+        } catch (_) {}
       }
+      await PesoAuthSession.clearSession();
       await FirebaseAuth.instance.signOut();
+    } else {
+      await PesoAuthSession.clearSession();
+    }
+  }
+
+  /// Ensures this device owns the account's single active session. When the
+  /// stored token already belongs to [user] and [forceRefresh] is false it is
+  /// reused. Otherwise a session is claimed on the backend. If another device
+  /// holds the live session, this device is signed out and
+  /// [sessionAlreadyActiveMessage] is thrown so the sign-in screens can show
+  /// it. Network problems defer the claim (return false) so an unavailable API
+  /// never masquerades as a wrong-account block.
+  static Future<bool> ensureActiveSessionForCurrentUser({
+    User? user,
+    bool forceRefresh = false,
+  }) async {
+    final current = user ??
+        (Firebase.apps.isNotEmpty && FirebaseSetup.isConfigured
+            ? FirebaseAuth.instance.currentUser
+            : null);
+    if (current == null) return false;
+
+    final storedUid = await PesoAuthSession.getSessionUid();
+    final storedToken = await PesoAuthSession.getSessionToken();
+    final ownsStoredToken =
+        storedUid == current.uid && storedToken != null && storedToken.isNotEmpty;
+    if (ownsStoredToken && !forceRefresh) return true;
+
+    final platform = kIsWeb ? 'web' : defaultTargetPlatform.name;
+    try {
+      final response = await PesoApiClient.startSession(
+        previousToken: ownsStoredToken ? storedToken : null,
+        platform: platform,
+      );
+      final token = response['sessionToken']?.toString() ?? '';
+      if (token.isEmpty) return false;
+      await PesoAuthSession.saveSession(token: token, uid: current.uid);
+      return true;
+    } on PesoApiException catch (error) {
+      if (error.statusCode == 409 || error.code == 'session_already_active') {
+        await PesoAuthSession.clearSession();
+        try {
+          await _auth.signOut();
+        } catch (_) {}
+        throw StateError(sessionAlreadyActiveMessage);
+      }
+      debugPrint('[AUTH] Session claim deferred (${error.code}).');
+      return false;
+    } catch (error) {
+      debugPrint('[AUTH] Session claim deferred (${error.runtimeType}).');
+      return false;
     }
   }
 
@@ -220,6 +283,10 @@ class AuthService {
       lastName,
       nameParts.length > 1 ? nameParts.skip(1).join(' ') : '',
     );
+
+    // Claim this device's single active session before any profile read/write.
+    // A conflict signs this device out and surfaces the exact restriction.
+    await ensureActiveSessionForCurrentUser(user: user, forceRefresh: true);
 
     try {
       final response = await PesoApiClient.ensureProfile(
@@ -319,6 +386,10 @@ class AuthService {
   static Future<String> getCurrentUserRole() async {
     final uid = await PesoAuthSession.currentUid();
     if (uid == null) return 'guest';
+
+    // Restored sessions adopt the account's persisted device session here.
+    // A conflict throws so the root gate can sign this device out.
+    await ensureActiveSessionForCurrentUser();
 
     try {
       final profile = await getUserProfile(uid);

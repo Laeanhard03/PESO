@@ -43,10 +43,21 @@ enum AuthView { login, register, emailVerification, onboarding }
 class AuthPage extends StatefulWidget {
   final bool initialIsLogin;
   final bool resumePendingVerification;
+
+  /// When true, the auth flow is rendered as a compact card for a modal popup
+  /// on the public site instead of a full page (no site nav, footer or video).
+  final bool embedded;
+
+  /// Called when the popup's close button is pressed. Defaults to popping the
+  /// current route.
+  final VoidCallback? onClose;
+
   const AuthPage({
     super.key,
     this.initialIsLogin = true,
     this.resumePendingVerification = false,
+    this.embedded = false,
+    this.onClose,
   });
 
   @override
@@ -690,6 +701,8 @@ class _AuthPageState extends State<AuthPage> {
 
   @override
   Widget build(BuildContext context) {
+    // Rendered inside a modal popup on the public site: show just the form.
+    if (widget.embedded) return _buildEmbeddedAuth();
     // The site navigation and footer keep the fixed brand green they use on
     // every public page; the auth content itself follows light/dark theme.
     // The installed app has its own sign-in screen with no website pages
@@ -737,6 +750,47 @@ class _AuthPageState extends State<AuthPage> {
             ),
           ),
           _buildStickyHeader(brandGreen),
+        ],
+      ),
+    );
+  }
+
+  /// Compact card used when the sign-in/registration flow is opened as a
+  /// popup over the landing page. Uses the same state machine, so email
+  /// verification and onboarding continue normally after the popup closes.
+  Widget _buildEmbeddedAuth() {
+    final close = widget.onClose ?? () => Navigator.maybePop(context);
+    return Material(
+      type: MaterialType.transparency,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: SingleChildScrollView(
+              controller: _scrollController,
+              padding: const EdgeInsets.fromLTRB(24, 56, 24, 24),
+              child: Container(
+                key: const ValueKey<String>('auth-form-card'),
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(
+                  color: context.pesoSurface,
+                  borderRadius: BorderRadius.circular(PesoTokens.radiusLG),
+                  border: Border.all(color: context.pesoBorder),
+                  boxShadow: context.isPesoDark ? null : PesoTokens.shadowMD,
+                ),
+                child: _authFormSwitcher(),
+              ),
+            ),
+          ),
+          Positioned(
+            top: 8,
+            right: 8,
+            child: IconButton(
+              key: const Key('auth-popup-close'),
+              tooltip: 'Close',
+              onPressed: close,
+              icon: const Icon(Icons.close_rounded),
+            ),
+          ),
         ],
       ),
     );
