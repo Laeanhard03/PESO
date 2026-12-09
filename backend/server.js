@@ -12,6 +12,7 @@ import { applicationDefault, cert, getApps, initializeApp } from 'firebase-admin
 import { getAuth } from 'firebase-admin/auth';
 import { GridFSBucket, MongoClient, ObjectId } from 'mongodb';
 import { verifyFirebaseIdToken } from './src/firebase-id-token.js';
+import { imageToPdf, pdfFileName } from './src/image-to-pdf.js';
 import { createGeminiKeyRotator, classifyGeminiFailure } from './src/gemini-key-rotator.js';
 import { createMongoGeminiKeyStore } from './src/gemini-key-store.js';
 import { createGeminiProvider } from './src/gemini-provider.js';
@@ -3165,11 +3166,25 @@ app.post('/api/artifacts', requireAuth, requireMongo, async (req, res, next) => 
   try {
     const body = req.body || {};
     const category = String(body.category || 'document');
-    const mimeType = String(body.mimeType || '').toLowerCase();
+    let mimeType = String(body.mimeType || '').toLowerCase();
     if (!isAllowedMimeType(mimeType)) {
       return res.status(415).json({ ok: false, error: 'unsupported_file_type' });
     }
-    const bytes = decodeArtifactBase64(body);
+    let bytes = decodeArtifactBase64(body);
+    let uploadFileName = body.fileName;
+    // An uploaded resume photo (JPG/PNG) is stored as a one-page PDF, so the
+    // applicant and PESO always see the uploaded resume as a PDF.
+    if (category === 'resume_upload' && mimeType.startsWith('image/')) {
+      try {
+        bytes = await imageToPdf(bytes);
+        mimeType = 'application/pdf';
+        uploadFileName = pdfFileName(body.fileName);
+      } catch (error) {
+        console.warn('[ARTIFACTS] Resume image could not be converted to PDF:', error?.message || error);
+        return res.status(415).json({ ok: false, error: 'invalid_resume_image',
+          message: 'This picture could not be read. Upload a clear JPG, PNG or PDF resume.' });
+      }
+    }
     const contentSha256 = crypto.createHash('sha256').update(bytes).digest('hex');
     // A retry after a lost HTTP acknowledgement must not duplicate an already
     // saved applicant's private resume/NSRP PDF. The content hash is computed
@@ -3195,7 +3210,7 @@ app.post('/api/artifacts', requireAuth, requireMongo, async (req, res, next) => 
           message: 'Choose a valid PNG or JPEG profile picture under 3 MB.' });
       }
     }
-    const filename = safeFileName(body.fileName);
+    const filename = safeFileName(uploadFileName);
     const upload = state.bucket.openUploadStream(filename, {
       contentType: mimeType,
       metadata: {

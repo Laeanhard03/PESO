@@ -53,10 +53,12 @@ test('a Montalban address on the resume qualifies the applicant (no admin wait)'
   assert.equal(residencyBasis(fromAi), 'resume');
   const builder = { resumeData: { fields: [{ section: 'CONTACT', label: 'Address', value: 'Brgy. San Jose, Rodriguez, Rizal' }] } };
   assert.equal(resumeShowsMontalban(builder), true);
-  // A surname or a work address is not a home address.
+  // "Rodriguez" alone is a surname, not the town.
   assert.equal(resumeShowsMontalban({ aiProfile: { fullName: 'Ana Rodriguez', city: 'Marikina' } }), false);
+  // PESO rule (2026-12-09): "Montalban" anywhere in the resume is enough.
   assert.equal(resumeShowsMontalban({ resumeData: { fields: [
-    { section: 'WORK EXPERIENCE', label: 'Company', value: 'Montalban Hardware' }] } }), false);
+    { section: 'WORK EXPERIENCE', label: 'Company', value: 'Montalban Hardware' }] } }), true);
+  assert.equal(resumeShowsMontalban({ resumeData: { plainText: 'Lives in San Rafael, Montalban' } }), true);
   assert.equal(isVerifiedResident({ aiProfile: { city: 'Quezon City' } }), false);
   // An admin's rejection still wins.
   const rejected = { ...fromAi, residency: { status: 'rejected' } };

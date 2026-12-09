@@ -8,6 +8,7 @@ import 'facebook_job_importer_section.dart';
 import 'dart:math' as math;
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
@@ -300,6 +301,30 @@ class _AdminDashboardState extends State<AdminDashboard> {
   String? _adminProfileLoadError;
 
   final PresenceHeartbeat _presence = PresenceHeartbeat();
+
+  @override
+  void initState() {
+    super.initState();
+    // Same browser, new tab or refresh: the admin is still signed in with
+    // Firebase, so confirm the role with the server automatically instead of
+    // showing the sign-in gate again. Another browser/Chrome profile has no
+    // saved Firebase session and still gets the gate.
+    User? existing;
+    try {
+      existing = Firebase.apps.isNotEmpty
+          ? FirebaseAuth.instance.currentUser
+          : null;
+    } catch (_) {
+      existing = null;
+    }
+    if (existing != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_firebaseAdminVerified && !_isVerifyingAdmin) {
+          unawaited(_verifyExistingFirebaseAdministrator());
+        }
+      });
+    }
+  }
 
   @override
   void dispose() {

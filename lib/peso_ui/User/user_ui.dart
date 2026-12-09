@@ -634,7 +634,7 @@ class _UserProfileState extends State<UserProfile> {
               : isHistoricalListing
               ? (job['vacancies'] ?? job['vacancyCount'] ?? 'Not specified')
                     .toString()
-              : (job['vacancies'] ?? 1).toString()),
+              : (job['vacancies'] ?? 'Not specified').toString()),
       'match': rawMatch is num ? rawMatch.toInt() : 0,
       'image': imageUrl.trim(),
       'imageFallback': PesoImageAssets.jobFallbackFor(job),

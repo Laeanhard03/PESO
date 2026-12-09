@@ -842,6 +842,17 @@ export default function App() {
               'white-space:pre-wrap;overflow:hidden;overflow-wrap:anywhere;word-break:break-word;' +
               'box-sizing:border-box;height:' + fieldHeight + 'px;max-height:' + fieldHeight + 'px;' +
               'font-family:Arial,sans-serif;font-size:' + fontSize + 'px;line-height:1.05;padding:0;';
+            if (type === 'date' && source.classList.contains('border-b')) {
+              // Signature/assessor dates: keep the underline and sit the date
+              // centred on it, level with the signature line beside it.
+              replacement.style.display = 'flex';
+              replacement.style.alignItems = 'flex-end';
+              replacement.style.justifyContent = 'center';
+              replacement.style.textAlign = 'center';
+              replacement.style.borderBottom = '1px solid #000';
+              replacement.style.fontSize = '10px';
+              replacement.style.paddingBottom = '1px';
+            }
           }
           target.replaceWith(replacement);
         });

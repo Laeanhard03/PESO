@@ -44,7 +44,7 @@ export const FACEBOOK_DRAFT_FIELDS = Object.freeze([
  * "not stated" instead.
  */
 export const FACEBOOK_REQUIRED_FIELDS = Object.freeze([
-  'title', 'company', 'location', 'vacancies',
+  'title', 'company', 'location',
 ]);
 // A poster often has no paragraph description. The job description is then
 // built from what the poster does state, so one of these is enough.

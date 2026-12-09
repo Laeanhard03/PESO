@@ -164,7 +164,7 @@ class _JobManagementSectionState extends State<JobManagementSection> {
             .map((item) => item.trim())
             .where((item) => item.isNotEmpty)
             .toList(),
-        'vacancies': int.parse(_vacancies.text.trim()),
+        'vacancies': int.tryParse(_vacancies.text.trim()),
         'category': _category,
         'imageUrl': _imageUrl.text.trim(),
         'logoUrl': _logoUrl.text.trim(),
@@ -404,7 +404,7 @@ class _JobManagementSectionState extends State<JobManagementSection> {
           ),
           const SizedBox(height: 8),
           Text(
-            '${job['salary'] ?? 'Salary not set'} • ${job['employmentType'] ?? 'Type not set'} • ${job['vacancies'] ?? 1} slot(s)',
+            '${job['salary'] ?? 'Salary not set'} • ${job['employmentType'] ?? 'Type not set'} • ${job['vacancies'] == null ? 'Vacancies not specified' : '${job['vacancies']} slot(s)'}',
             style: PesoType.label(context),
           ),
           const SizedBox(height: 8),
@@ -664,10 +664,12 @@ class _JobManagementSectionState extends State<JobManagementSection> {
                             width: fieldWidth,
                             child: _field(
                               _vacancies,
-                              'Number of vacancies',
+                              'Number of vacancies (optional)',
                               keyboardType: TextInputType.number,
                               validator: (value) {
-                                final count = int.tryParse(value?.trim() ?? '');
+                                final text = value?.trim() ?? '';
+                                if (text.isEmpty) return null;
+                                final count = int.tryParse(text);
                                 if (count == null ||
                                     count < 1 ||
                                     count > 100000) {

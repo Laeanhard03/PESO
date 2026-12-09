@@ -440,6 +440,12 @@ export default function ResumeApp() {
     document.querySelectorAll('#resume-node [data-validation-error]')
       .forEach(node => node.removeAttribute('data-validation-error'));
     setMissingEssentials([]);
+    // Everything typed in the builder, saved with the finished resume so that
+    // reopening the builder later shows the same entries instead of samples.
+    const builderSnapshot = snapshotDraft();
+    if (builderSnapshot.photoDataUri && builderSnapshot.photoDataUri.length > 700000) {
+      builderSnapshot.photoDataUri = null;
+    }
     submittingRef.current = true;
     setIsProcessing(true);
     const zoomWrapper = document.getElementById('zoom-wrapper');
@@ -633,6 +639,7 @@ export default function ResumeApp() {
         },
         plainText,
         aiText: plainText,
+        builderState: builderSnapshot,
         completedAt: new Date().toISOString(),
       };
       const delivered = sendToFlutter({        status: 'completed',

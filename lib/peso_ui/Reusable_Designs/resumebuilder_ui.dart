@@ -6,11 +6,42 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../peso_services/applicant_draft_service.dart';
 import '../../peso_services/peso_api_client.dart';
+
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../peso_services/react_message_bridge.dart';
 import '../../peso_services/workspace_webview_setup.dart';
+
+/// Rebuilds a builder draft from a resume finished before the builder state
+/// was saved. Each saved field carries the 1-based position of the text box
+/// it came from, so those boxes are refilled and the rest keep the template.
+/// Returns an empty map when there is nothing to restore.
+@visibleForTesting
+Map<String, dynamic> builderStateFromSavedFields(Map<String, dynamic> data) {
+  final fields = data['fields'];
+  if (fields is! List || fields.isEmpty) return <String, dynamic>{};
+  final byIndex = <int, String>{};
+  for (final raw in fields) {
+    if (raw is! Map) continue;
+    final index = raw['index'];
+    final value = raw['value'];
+    if (index is num && index >= 1 && index <= 400 && value is String) {
+      byIndex[index.toInt() - 1] = value;
+    }
+  }
+  if (byIndex.isEmpty) return <String, dynamic>{};
+  final length = byIndex.keys.reduce((a, b) => a > b ? a : b) + 1;
+  final essentials = data['applicantEssentials'];
+  return <String, dynamic>{
+    'draftUpdatedAt':
+        data['completedAt']?.toString() ?? DateTime.utc(2000).toIso8601String(),
+    'template': data['template']?.toString() ?? 'sally',
+    'editedText': List<String?>.generate(length, (i) => byIndex[i]),
+    if (essentials is Map)
+      'applicantEssentials': Map<String, dynamic>.from(essentials),
+  };
+}
 
 class ResumeBuilderWizard extends StatefulWidget {
   final ValueChanged<Map<String, dynamic>> onComplete;
@@ -19,6 +50,7 @@ class ResumeBuilderWizard extends StatefulWidget {
   /// the React workspace URL as query parameters so each template starts with
   /// the applicant's own name and contact details instead of sample text.
   final Map<String, String> initialValues;
+
   /// Career answers (education, experience, skills) the applicant already
   /// gave in the other editor, so they are pre-filled instead of asked twice.
   final Map<String, dynamic> knownEssentials;
@@ -53,7 +85,9 @@ class _ResumeBuilderWizardState extends State<ResumeBuilderWizard> {
     super.initState();
     _controller = WebViewController();
     _draftRetryTimer = Timer.periodic(const Duration(seconds: 25), (_) {
-      if (mounted && !_builderFinished && !_draftSyncRunning) unawaited(_retryEncryptedDraft());
+      if (mounted && !_builderFinished && !_draftSyncRunning) {
+        unawaited(_retryEncryptedDraft());
+      }
     });
 
     if (kIsWeb) {
@@ -156,6 +190,12 @@ class _ResumeBuilderWizardState extends State<ResumeBuilderWizard> {
         final data = profile['resumeData'] as Map;
         if (data['pendingDraft'] is Map) {
           remote = Map<String, dynamic>.from(data['pendingDraft'] as Map);
+        } else if (data['builderState'] is Map) {
+          // No unfinished draft: reopen the builder with the entries of the
+          // last finished resume, so the applicant sees what they typed.
+          remote = Map<String, dynamic>.from(data['builderState'] as Map);
+        } else {
+          remote = builderStateFromSavedFields(Map<String, dynamic>.from(data));
         }
       }
     } catch (_) {
@@ -185,7 +225,10 @@ class _ResumeBuilderWizardState extends State<ResumeBuilderWizard> {
     final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
     if (uid.isEmpty) return;
     final local = await ApplicantDraftService.read(uid, 'resume');
-    if (!mounted || _builderFinished || local == null || local.isEmpty ||
+    if (!mounted ||
+        _builderFinished ||
+        local == null ||
+        local.isEmpty ||
         local['draftUpdatedAt'] == _lastSyncedDraftAt) {
       return;
     }
@@ -209,7 +252,10 @@ class _ResumeBuilderWizardState extends State<ResumeBuilderWizard> {
         try {
           await ApplicantDraftService.write(uid, 'resume', draft);
         } catch (_) {
-          _postToWorkspace({'event': 'draft-sync-status', 'state': 'Sync Failed'});
+          _postToWorkspace({
+            'event': 'draft-sync-status',
+            'state': 'Sync Failed',
+          });
           continue;
         }
         if (_builderFinished) break;
@@ -218,10 +264,15 @@ class _ResumeBuilderWizardState extends State<ResumeBuilderWizard> {
           _lastSyncedDraftAt = draft['draftUpdatedAt']?.toString();
           _postToWorkspace({'event': 'draft-sync-status', 'state': 'Saved'});
         } on PesoApiException catch (error) {
-          _postToWorkspace({'event': 'draft-sync-status',
-            'state': error.statusCode == 0 ? 'Offline Draft' : 'Sync Failed'});
+          _postToWorkspace({
+            'event': 'draft-sync-status',
+            'state': error.statusCode == 0 ? 'Offline Draft' : 'Sync Failed',
+          });
         } catch (_) {
-          _postToWorkspace({'event': 'draft-sync-status', 'state': 'Sync Failed'});
+          _postToWorkspace({
+            'event': 'draft-sync-status',
+            'state': 'Sync Failed',
+          });
         }
       }
     } finally {
@@ -232,13 +283,17 @@ class _ResumeBuilderWizardState extends State<ResumeBuilderWizard> {
   void _handleBridgePayload(String rawMessage) {
     try {
       final decoded = jsonDecode(rawMessage);
-      if (decoded is Map && decoded['status'] == 'ready' &&
+      if (decoded is Map &&
+          decoded['status'] == 'ready' &&
           decoded['kind'] == 'resume_builder') {
         unawaited(_restoreDraft());
-      } else if (decoded is Map && decoded['status'] == 'draft' &&
-          decoded['kind'] == 'resume_builder' && decoded['formData'] is Map) {
+      } else if (decoded is Map &&
+          decoded['status'] == 'draft' &&
+          decoded['kind'] == 'resume_builder' &&
+          decoded['formData'] is Map) {
         _queueDraft(Map<String, dynamic>.from(decoded['formData'] as Map));
-      } else if (decoded is Map && decoded['status'] == 'completed' &&
+      } else if (decoded is Map &&
+          decoded['status'] == 'completed' &&
           decoded['kind'] == 'resume_builder') {
         // A second "completed" (double tap) must not save or pop twice.
         if (_builderFinished) return;

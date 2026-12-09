@@ -176,7 +176,11 @@ void main() {
     expect(find.text('0 roles shown'), findsOneWidget);
     expect(find.text('IT Support Intern'), findsNothing);
 
-    await tester.tap(find.widgetWithText(ChoiceChip, 'All roles'));
+    // Only the four PESO programs are filters; tapping the selected one
+    // again clears it. Job types such as "STORE CREW" or "2" never show.
+    expect(find.byType(ChoiceChip), findsNWidgets(4));
+    expect(find.widgetWithText(ChoiceChip, 'All roles'), findsNothing);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Walk-in Application'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, 'Prime BPO');
     await tester.pumpAndSettle();

@@ -5,10 +5,14 @@ import 'package:flutter/material.dart';
 import '../../peso_services/peso_api_client.dart';
 
 typedef AdminNotificationLoader = Future<Map<String, dynamic>> Function();
-typedef AdminNotificationMarker =
-    Future<Map<String, dynamic>> Function({List<String> ids, bool all});
-typedef AdminNotificationDeleter =
-    Future<Map<String, dynamic>> Function({List<String> ids, bool allRead});
+typedef AdminNotificationMarker = Future<Map<String, dynamic>> Function({
+  List<String> ids,
+  bool all,
+});
+typedef AdminNotificationDeleter = Future<Map<String, dynamic>> Function({
+  List<String> ids,
+  bool allRead,
+});
 
 /// Bell in the Admin top bar: new registrations, new applications and
 /// applications sent to PESO. Unread count, list, mark as read, history.
@@ -19,7 +23,8 @@ class AdminNotificationBell extends StatefulWidget {
     this.loader,
     this.marker,
     this.deleter,
-    this.refreshEvery = const Duration(seconds: 60),
+    this.refreshEvery = const Duration(seconds: 20),
+    this.showPopups = true,
   });
 
   /// Called with the tapped notification so Admin can open the right page.
@@ -28,6 +33,11 @@ class AdminNotificationBell extends StatefulWidget {
   final AdminNotificationMarker? marker;
   final AdminNotificationDeleter? deleter;
   final Duration refreshEvery;
+
+  /// Show a short message at the bottom of the screen when something new
+  /// arrives (a new registration, a concern, an application). It goes away
+  /// by itself; the bell keeps the full list.
+  final bool showPopups;
 
   @override
   State<AdminNotificationBell> createState() => _AdminNotificationBellState();
@@ -39,6 +49,8 @@ class _AdminNotificationBellState extends State<AdminNotificationBell> {
   Timer? _timer;
   bool _loading = false;
   String? _error;
+  final Set<String> _seenIds = <String>{};
+  bool _firstLoadDone = false;
 
   AdminNotificationLoader get _load =>
       widget.loader ?? () => PesoApiClient.adminListNotifications();
@@ -69,22 +81,86 @@ class _AdminNotificationBellState extends State<AdminNotificationBell> {
       final raw = data['notifications'];
       setState(() {
         _items = raw is List
-            ? raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+            ? raw
+                  .whereType<Map>()
+                  .map((e) => Map<String, dynamic>.from(e))
+                  .toList()
             : const [];
         _unread = (data['unreadCount'] as num?)?.toInt() ?? 0;
         _error = null;
       });
+      _announceNew();
     } catch (error) {
       if (!mounted) return;
-      setState(() => _error = error is PesoApiException
-          ? error.message
-          : 'Notifications could not be loaded.');
+      setState(
+        () => _error = error is PesoApiException
+            ? error.message
+            : 'Notifications could not be loaded.',
+      );
     } finally {
       _loading = false;
     }
   }
 
-  Future<void> _markRead({List<String> ids = const [], bool all = false}) async {
+  /// Pops up the notifications that appeared since the last refresh. The
+  /// first load only remembers what is already there, so opening Admin does
+  /// not replay old notifications.
+  void _announceNew() {
+    final fresh = <Map<String, dynamic>>[];
+    for (final item in _items) {
+      final id = item['id']?.toString() ?? '';
+      if (id.isEmpty || !_seenIds.add(id)) continue;
+      if (_firstLoadDone && item['read'] != true) fresh.add(item);
+    }
+    _firstLoadDone = true;
+    if (!widget.showPopups || fresh.isEmpty) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    final newest = fresh.first;
+    final title = newest['title']?.toString().trim() ?? '';
+    final message = newest['message']?.toString().trim() ?? '';
+    final more = fresh.length > 1 ? ' (+${fresh.length - 1} more)' : '';
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          key: const Key('admin-notification-popup'),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 6),
+          content: Row(
+            children: [
+              const Icon(
+                Icons.notifications_active_outlined,
+                color: Colors.white,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  [
+                        if (title.isNotEmpty) title,
+                        if (message.isNotEmpty) message,
+                      ].join(' — ') +
+                      more,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          action: widget.onOpen == null
+              ? null
+              : SnackBarAction(
+                  label: 'View',
+                  onPressed: () => widget.onOpen?.call(newest),
+                ),
+        ),
+      );
+  }
+
+  Future<void> _markRead({
+    List<String> ids = const [],
+    bool all = false,
+  }) async {
     try {
       final result = await _mark(ids: ids, all: all);
       if (!mounted) return;
@@ -101,7 +177,10 @@ class _AdminNotificationBellState extends State<AdminNotificationBell> {
   }
 
   /// Delete one notification, or every notification already read.
-  Future<void> _deleteItems({List<String> ids = const [], bool allRead = false}) async {
+  Future<void> _deleteItems({
+    List<String> ids = const [],
+    bool allRead = false,
+  }) async {
     try {
       final result = await _delete(ids: ids, allRead: allRead);
       if (!mounted) return;
@@ -109,12 +188,15 @@ class _AdminNotificationBellState extends State<AdminNotificationBell> {
         _unread = (result['unreadCount'] as num?)?.toInt() ?? _unread;
         _items = [
           for (final item in _items)
-            if (!(allRead ? item['read'] == true : ids.contains(item['id']))) item,
+            if (!(allRead ? item['read'] == true : ids.contains(item['id'])))
+              item,
         ];
         _error = null;
       });
     } catch (_) {
-      if (mounted) setState(() => _error = 'Could not delete. Please try again.');
+      if (mounted) {
+        setState(() => _error = 'Could not delete. Please try again.');
+      }
     }
   }
 
@@ -134,7 +216,9 @@ class _AdminNotificationBellState extends State<AdminNotificationBell> {
           unread: _unread,
           error: _error,
           onRefresh: () => run(_refresh),
-          onMarkAll: _unread == 0 ? null : () => run(() => _markRead(all: true)),
+          onMarkAll: _unread == 0
+              ? null
+              : () => run(() => _markRead(all: true)),
           onClearRead: _items.any((item) => item['read'] == true)
               ? () => run(() => _deleteItems(allRead: true))
               : null,
@@ -216,7 +300,9 @@ class _NotificationPanel extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        title: Text(unread == 0 ? 'Notifications' : 'Notifications ($unread new)'),
+        title: Text(
+          unread == 0 ? 'Notifications' : 'Notifications ($unread new)',
+        ),
         actions: [
           TextButton(
             key: const Key('admin-notifications-mark-all'),
@@ -263,9 +349,18 @@ class _NotificationPanel extends StatelessWidget {
                   final item = items[index];
                   final read = item['read'] == true;
                   final (icon, color) = switch (item['kind']) {
-                    'registration' => (Icons.person_add_alt_1_rounded, const Color(0xFF1F7A9C)),
-                    'peso_submission' => (Icons.mark_email_read_outlined, const Color(0xFF006D37)),
-                    'concern' => (Icons.forum_outlined, const Color(0xFF6B4FA0)),
+                    'registration' => (
+                      Icons.person_add_alt_1_rounded,
+                      const Color(0xFF1F7A9C),
+                    ),
+                    'peso_submission' => (
+                      Icons.mark_email_read_outlined,
+                      const Color(0xFF006D37),
+                    ),
+                    'concern' => (
+                      Icons.forum_outlined,
+                      const Color(0xFF6B4FA0),
+                    ),
                     _ => (Icons.work_outline_rounded, const Color(0xFFB7791F)),
                   };
                   return ListTile(
@@ -289,9 +384,15 @@ class _NotificationPanel extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         if (!read)
-                          const Icon(Icons.circle, size: 10, color: Color(0xFF006D37)),
+                          const Icon(
+                            Icons.circle,
+                            size: 10,
+                            color: Color(0xFF006D37),
+                          ),
                         IconButton(
-                          key: ValueKey('admin-notification-delete-${item['id']}'),
+                          key: ValueKey(
+                            'admin-notification-delete-${item['id']}',
+                          ),
                           tooltip: 'Delete',
                           visualDensity: VisualDensity.compact,
                           onPressed: () => onDelete(item),
@@ -316,6 +417,8 @@ String adminNotificationAge(Object? value, {DateTime? now}) {
   if (diff.inMinutes < 1) return 'Just now';
   if (diff.inMinutes < 60) return '${diff.inMinutes} min ago';
   if (diff.inHours < 24) return '${diff.inHours} h ago';
-  if (diff.inDays < 7) return '${diff.inDays} day${diff.inDays == 1 ? '' : 's'} ago';
+  if (diff.inDays < 7) {
+    return '${diff.inDays} day${diff.inDays == 1 ? '' : 's'} ago';
+  }
   return '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 }

@@ -60,8 +60,15 @@ export function createJobPostingRecord(body, createdBy, now = new Date()) {
     throw invalid('Choose Walk-in Application, Local Recruitment Activity, SEAP, or GIP.');
   }
 
-  const vacancies = Number(body.vacancies ?? 1);
-  if (!Number.isInteger(vacancies) || vacancies < 1 || vacancies > 100000) {
+  // The vacancy count is optional: many posts do not state it, and the job
+  // then shows "Vacancy count not specified".
+  const vacancyInput = body.vacancies;
+  const vacancies = vacancyInput === undefined || vacancyInput === null ||
+    String(vacancyInput).trim() === ''
+    ? null
+    : Number(vacancyInput);
+  if (vacancies !== null &&
+      (!Number.isInteger(vacancies) || vacancies < 1 || vacancies > 100000)) {
     throw invalid('vacancies must be a positive whole number.');
   }
 
@@ -171,7 +178,9 @@ export function publicJobPosting(job) {
     requirements: Array.isArray(job?.requirements) ? job.requirements.map(String) : [],
     imageUrl: String(job?.imageUrl ?? ''),
     logoUrl: String(job?.logoUrl ?? job?.companyLogoUrl ?? ''),
-    vacancies: job?.isPublicPdfListing ? null : Number(job?.vacancies ?? 1),
+    vacancies: job?.isPublicPdfListing || job?.vacancies == null
+      ? null
+      : Number(job.vacancies),
     category: String(job?.category ?? WALK_IN),
     status: String(job?.status ?? 'active'),
     createdAt: isoOrNull(job?.createdAt),

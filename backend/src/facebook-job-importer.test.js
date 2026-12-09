@@ -215,7 +215,7 @@ describe('draft fields', () => {
     assert.equal(drafts[0].experience, '', '"Not stated" is left blank, not kept as data');
     assert.equal(drafts[1].salary, '');
     assert.equal(drafts[1].vacancies, null);
-    assert.deepEqual(blockingMissingFields(drafts[1]), ['location', 'vacancies']);
+    assert.deepEqual(blockingMissingFields(drafts[1]), ['location']);
     assert.deepEqual(blockingMissingFields({ title: 'X', company: 'Y', location: 'Z', vacancies: 1, employmentType: 'Full-time' }),
       ['description'], 'a job needs some description or qualifications');
     assert.deepEqual(blockingMissingFields({ title: 'X', company: 'Y', location: 'Z', vacancies: 1, employmentType: 'Full-time',
@@ -294,7 +294,7 @@ describe('admin routes', () => {
     assert.equal(result.status, 201);
     assert.equal(result.body.imports.length, 2);
     assert.ok(result.body.imports.every((item) => item.status === 'draft' && item.extractedBy === 'gemini'));
-    assert.deepEqual(result.body.imports[1].blockingMissingFields, ['location', 'vacancies']);
+    assert.deepEqual(result.body.imports[1].blockingMissingFields, ['location']);
     assert.equal(collections.jobPostings?.rows.size ?? 0, 0, 'no job is written before approval');
     const parts = readCalls[0].parts;
     assert.ok(parts.some((part) => part.inlineData?.mimeType === 'image/png'));
@@ -356,7 +356,7 @@ describe('admin routes', () => {
     const cashier = body.imports[1];
     const blocked = await call('POST', `/api/admin/facebook-imports/${cashier.id}/approve`, {});
     assert.equal(blocked.status, 422);
-    assert.deepEqual(blocked.body.missingFields, ['location', 'vacancies']);
+    assert.deepEqual(blocked.body.missingFields, ['location']);
 
     const edited = await call('PATCH', `/api/admin/facebook-imports/${cashier.id}`, { fields: completeFields() });
     assert.equal(edited.status, 200);

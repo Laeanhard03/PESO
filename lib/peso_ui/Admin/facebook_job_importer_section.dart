@@ -268,7 +268,6 @@ const Set<String> _requiredFields = <String>{
   'title',
   'company',
   'location',
-  'vacancies',
 };
 const Set<String> _listFields = <String>{'qualifications', 'skills'};
 const Set<String> _longFields = <String>{

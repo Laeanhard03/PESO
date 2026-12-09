@@ -593,38 +593,6 @@ class _LandingPageState extends State<LandingPage> {
     }
   }
 
-  /// Opens the registration form as a popup over the landing page. The X
-  /// button (or tapping outside) dismisses it and returns to the page.
-  Future<void> _showRegistrationPopup() async {
-    final media = MediaQuery.sizeOf(context);
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: true,
-      barrierColor: Colors.black.withValues(alpha: 0.55),
-      builder: (dialogContext) {
-        return Dialog(
-          key: const Key('landing-registration-popup'),
-          insetPadding: const EdgeInsets.all(16),
-          clipBehavior: Clip.antiAlias,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(PesoTokens.radiusXL),
-          ),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: 600,
-              maxHeight: media.height * 0.9,
-            ),
-            child: AuthPage(
-              initialIsLogin: false,
-              embedded: true,
-              onClose: () => Navigator.of(dialogContext).pop(),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
   // ==========================================
   // TAB 0: HOME PAGE
   // ==========================================
@@ -647,7 +615,12 @@ class _LandingPageState extends State<LandingPage> {
               if (_spotlightKey.currentState?.isShowing ?? false) {
                 _spotlightKey.currentState?.finish();
               }
-              _showRegistrationPopup();
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const AuthPage(initialIsLogin: false),
+                ),
+              );
             },
           ),
         ),
@@ -897,25 +870,13 @@ class _LandingPageState extends State<LandingPage> {
   }
 
   Widget _buildJobsSearchAndFilters(bool isMobile) {
-    final filters = <String>[
-      'All roles',
+    // Only the four PESO programs are offered as filters. Tapping the
+    // selected one again clears it and shows every role.
+    const filters = <String>[
       'Walk-in Application',
       'Local Recruitment Activity',
       'SEAP Program',
       'Government Internship Program (GIP)',
-      ..._landingJobs
-          .map((job) => job.type)
-          .where((type) => type.isNotEmpty)
-          .toSet(),
-      if (!{
-            'All roles',
-            'Walk-in Application',
-            'Local Recruitment Activity',
-            'SEAP Program',
-            'Government Internship Program (GIP)',
-          }.contains(_selectedJobFilter) &&
-          !_landingJobs.any((job) => job.type == _selectedJobFilter))
-        _selectedJobFilter,
     ];
 
     return Container(
@@ -974,7 +935,9 @@ class _LandingPageState extends State<LandingPage> {
                 label: Text(filter),
                 selected: selected,
                 onSelected: (_) {
-                  setState(() => _selectedJobFilter = filter);
+                  setState(
+                    () => _selectedJobFilter = selected ? 'All roles' : filter,
+                  );
                   unawaited(_loadPublicJobs());
                 },
                 selectedColor: context.pesoSoftGreen,

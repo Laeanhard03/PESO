@@ -56,7 +56,6 @@ export function residencyStatus(profile) {
 // "Montalban" or "Rodriguez, Rizal" written in the applicant's own address.
 // "Rodriguez" alone is not enough: it is also a common surname.
 const MONTALBAN_PATTERN = /\bmontalban\b|\brodriguez\s*,?\s*rizal\b/i;
-const ADDRESS_LABEL = /address|location|city|municipal|residen|contact|personal|lives?\b|home/i;
 
 /**
  * PESO rule (2026-12-08): an applicant whose resume gives a Montalban
@@ -67,10 +66,18 @@ const ADDRESS_LABEL = /address|location|city|municipal|residen|contact|personal|
  */
 export function resumeShowsMontalban(profile) {
   const ai = profile?.aiProfile && typeof profile.aiProfile === 'object' ? profile.aiProfile : {};
-  if (MONTALBAN_PATTERN.test([ai.address, ai.city].filter(Boolean).join(' '))) return true;
-  const fields = Array.isArray(profile?.resumeData?.fields) ? profile.resumeData.fields : [];
+  if (MONTALBAN_PATTERN.test([ai.address, ai.city, ai.location].filter(Boolean).join(' '))) return true;
+  // The AI reading of an uploaded resume only repeats what the resume says,
+  // so "Montalban" anywhere in it also counts.
+  let aiText = '';
+  try { aiText = JSON.stringify(ai).slice(0, 200000); } catch { aiText = ''; }
+  if (MONTALBAN_PATTERN.test(aiText)) return true;
+  // PESO rule (2026-12-09): "Montalban" anywhere in the applicant's resume
+  // text is enough; the applicant no longer has to put it in an address line.
+  const resume = profile?.resumeData && typeof profile.resumeData === 'object' ? profile.resumeData : {};
+  if (MONTALBAN_PATTERN.test(String(resume.plainText || resume.aiText || ''))) return true;
+  const fields = Array.isArray(resume.fields) ? resume.fields : [];
   return fields.some((field) => field && typeof field === 'object' &&
-    ADDRESS_LABEL.test(String(field.label || '') + ' ' + String(field.section || '')) &&
     MONTALBAN_PATTERN.test(String(field.value || '')));
 }
 
