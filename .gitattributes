@@ -1,0 +1,4 @@
+# Shell scripts must stay LF so Linux build hosts (Vercel, Docker) can run them.
+# core.autocrlf on Windows otherwise rewrites them to CRLF and `set -o pipefail`
+# fails with "invalid option name".
+*.sh text eol=lf
