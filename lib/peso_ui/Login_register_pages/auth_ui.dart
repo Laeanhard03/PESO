@@ -954,6 +954,21 @@ class _AuthPageState extends State<AuthPage> {
     );
   }
 
+  /// Leaves the website sign-in/registration page and returns to the public
+  /// home. When the page was opened from the landing page, this pops back to
+  /// the exact home state; when it is the root screen, it replaces itself
+  /// with the landing page instead of leaving a dead end.
+  void _closeToHome() {
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      navigator.pop();
+      return;
+    }
+    navigator.pushReplacement(
+      MaterialPageRoute(builder: (_) => const LandingPage()),
+    );
+  }
+
   /// Desktop (>= 900px): one card split into a photo brand panel and the
   /// form. Phones and tablets: a small brand header above a single form card.
   Widget _buildAuthLayout() {
@@ -984,6 +999,27 @@ class _AuthPageState extends State<AuthPage> {
         key: ValueKey<AuthView>(_currentView),
         child: _buildCurrentAuthView(context.pesoAccent, !dark),
       ),
+    );
+    // A visible close control on the website Login/Register page returns to
+    // the public home. The modal popup variant has its own close button and
+    // the installed app has no public home, so this only renders here.
+    final formWithClose = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Align(
+          alignment: Alignment.centerRight,
+          child: IconButton(
+            key: const Key('auth-page-close'),
+            tooltip: 'Close',
+            onPressed: _closeToHome,
+            icon: const Icon(Icons.close_rounded, size: 22),
+            visualDensity: VisualDensity.compact,
+          ),
+        ),
+        const SizedBox(height: 4),
+        form,
+      ],
     );
     final cardDecoration = BoxDecoration(
       color: context.pesoSurface.withValues(
@@ -1019,7 +1055,7 @@ class _AuthPageState extends State<AuthPage> {
                     key: const ValueKey<String>('auth-form-card'),
                     padding: EdgeInsets.all(compact ? 20 : 32),
                     decoration: cardDecoration,
-                    child: form,
+                    child: formWithClose,
                   ),
                 ),
               ],
@@ -1071,7 +1107,7 @@ class _AuthPageState extends State<AuthPage> {
                               constraints: BoxConstraints(
                                 maxWidth: formMaxWidth,
                               ),
-                              child: form,
+                              child: formWithClose,
                             ),
                           ),
                         ),
