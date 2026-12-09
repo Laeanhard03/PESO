@@ -49,7 +49,9 @@ class _ProfilePdfViewState extends State<ProfilePdfView> {
   Widget build(BuildContext context) {
     if (!_supported) {
       return const Center(
-        child: Text('Open or download the PDF using your browser to preview it.'),
+        child: Text(
+          'Open or download the PDF using your browser to preview it.',
+        ),
       );
     }
     return FutureBuilder<List<Uint8List>>(
@@ -115,5 +117,9 @@ class _ProfilePdfViewState extends State<ProfilePdfView> {
 
 class ProfilePdfDownload {
   static Future<bool> openForPrint(Uint8List bytes) async => false;
+  static Future<bool> openInNewTab(
+    Uint8List bytes, {
+    String mimeType = 'application/pdf',
+  }) async => false;
   static Future<bool> save(Uint8List bytes, String fileName) async => false;
 }

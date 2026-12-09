@@ -126,7 +126,7 @@ class PesoApiClient {
       request.headers['Authorization'] = 'Bearer $token';
     }
     if (authenticated) {
-      final sessionToken = await PesoAuthSession.getSessionToken();
+      final sessionToken = await PesoAuthSession.sessionTokenForCurrentUser();
       if (sessionToken != null && sessionToken.isNotEmpty) {
         request.headers['X-PESO-Session-Token'] = sessionToken;
       }
@@ -488,7 +488,7 @@ class PesoApiClient {
         message: 'Sign in before viewing your document.',
       );
     }
-    final sessionToken = await PesoAuthSession.getSessionToken();
+    final sessionToken = await PesoAuthSession.sessionTokenForCurrentUser();
     final base = Uri.parse(baseUrl);
     final uri = base.replace(
       path: [
@@ -874,7 +874,7 @@ class PesoApiClient {
         message: 'Sign in as an administrator to view this file.',
       );
     }
-    final sessionToken = await PesoAuthSession.getSessionToken();
+    final sessionToken = await PesoAuthSession.sessionTokenForCurrentUser();
     final base = Uri.parse(baseUrl);
     final uri = base.replace(
       path:

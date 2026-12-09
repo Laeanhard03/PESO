@@ -71,6 +71,28 @@ class ProfilePdfDownload {
     }
   }
 
+  /// Opens the private bytes in a new browser tab with the browser's own
+  /// viewer (zoom, page fit, print). The tab keeps working for 30 minutes.
+  static Future<bool> openInNewTab(
+    Uint8List bytes, {
+    String mimeType = 'application/pdf',
+  }) async {
+    final url = html.Url.createObjectUrlFromBlob(
+      html.Blob(<dynamic>[bytes], mimeType),
+    );
+    try {
+      html.window.open(url, '_blank');
+    } catch (_) {
+      html.Url.revokeObjectUrl(url);
+      return false;
+    }
+    Future<void>.delayed(
+      const Duration(minutes: 30),
+      () => html.Url.revokeObjectUrl(url),
+    );
+    return true;
+  }
+
   static Future<bool> save(Uint8List bytes, String fileName) async {
     final url = html.Url.createObjectUrlFromBlob(
       html.Blob(<dynamic>[bytes], 'application/pdf'),

@@ -20,6 +20,7 @@ import '../../peso_models/profile_artifact.dart';
 import '../../peso_services/profile_artifact_service.dart';
 import '../../peso_services/peso_api_client.dart';
 import '../../peso_services/presence_heartbeat.dart';
+import '../../peso_services/last_tab_memory.dart';
 import '../../peso_services/applicant_draft_service.dart';
 
 import 'package:firebase_auth/firebase_auth.dart';
@@ -106,7 +107,37 @@ class _UserProfileState extends State<UserProfile> {
     5 => _tourVacanciesKey,
     _ => null,
   };
-  int _selectedIndex = 0;
+  int _selectedIndexValue = 0;
+  bool _tabChosenThisVisit = false;
+  int get _selectedIndex => _selectedIndexValue;
+
+  /// Every tab change is remembered so a refresh or a new browser tab opens
+  /// the same page as the original tab.
+  set _selectedIndex(int value) {
+    _selectedIndexValue = value;
+    _tabChosenThisVisit = true;
+    unawaited(LastTabMemory.save('user', _currentUidOrNull(), '$value'));
+  }
+
+  String? _currentUidOrNull() {
+    try {
+      return Firebase.apps.isNotEmpty
+          ? FirebaseAuth.instance.currentUser?.uid
+          : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _restoreLastTab() async {
+    final saved = int.tryParse(
+      await LastTabMemory.read('user', _currentUidOrNull()) ?? '',
+    );
+    if (!mounted || _tabChosenThisVisit || saved == null) return;
+    if (saved < 0 || saved > 5 || saved == _selectedIndexValue) return;
+    setState(() => _selectedIndexValue = saved);
+  }
+
   String? _submittingReportId;
   bool _isLoggingOut = false;
   String _selectedLanguage = 'English';
@@ -245,6 +276,7 @@ class _UserProfileState extends State<UserProfile> {
     // Walk-in & LRA Desk details edited by IT Admin.
     unawaited(PesoDeskStore.load());
     _welcomeFinished = !widget.newRegistration;
+    if (!widget.newRegistration) unawaited(_restoreLastTab());
     if (widget.newRegistration) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         await _welcomeNewApplicant();

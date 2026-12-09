@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -16,6 +17,7 @@ class ProfileDocumentDialog extends StatefulWidget {
     this.onReplacePdf,
     this.onEditNsrp,
     this.fetchBytes,
+    this.startFullScreen = false,
   });
   final Map<String, dynamic> artifact;
   final Future<bool> Function()? onReplacePdf;
@@ -23,6 +25,10 @@ class ProfileDocumentDialog extends StatefulWidget {
 
   /// Test seam for deterministic owner-checked bytes without network calls.
   final Future<Uint8List> Function(String artifactId)? fetchBytes;
+
+  /// Opens the preview filling the whole window (used by the admin, who
+  /// needs to read applicant forms closely).
+  final bool startFullScreen;
 
   @override
   State<ProfileDocumentDialog> createState() => _ProfileDocumentDialogState();
@@ -33,6 +39,9 @@ class _ProfileDocumentDialogState extends State<ProfileDocumentDialog> {
   String? _loadError;
   bool _busy = true;
   bool _replacing = false;
+  late bool _fullScreen = widget.startFullScreen;
+  String get _mimeType =>
+      widget.artifact['mimeType']?.toString() ?? 'application/pdf';
   Color get _green => const Color(0xFF006D37);
   String get _fileName =>
       widget.artifact['fileName']?.toString() ?? 'document.pdf';
@@ -137,6 +146,24 @@ class _ProfileDocumentDialogState extends State<ProfileDocumentDialog> {
     }
   }
 
+  Future<void> _openInNewTab() async {
+    final bytes = _bytes;
+    if (bytes == null) return;
+    final opened = await ProfilePdfDownload.openInNewTab(
+      bytes,
+      mimeType: _mimeType,
+    );
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Could not open a new tab. Allow pop-ups for this site, or use Full screen.',
+          ),
+        ),
+      );
+    }
+  }
+
   Future<void> _replace() async {
     if (_replacing || widget.onReplacePdf == null) return;
     setState(() => _replacing = true);
@@ -153,14 +180,23 @@ class _ProfileDocumentDialogState extends State<ProfileDocumentDialog> {
     final screen = MediaQuery.sizeOf(context);
     final canShowPdf = _isPdf && _bytes != null;
     return Dialog(
-      insetPadding: EdgeInsets.all(screen.width < 600 ? 10 : 25),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      insetPadding: _fullScreen
+          ? EdgeInsets.zero
+          : EdgeInsets.all(screen.width < 600 ? 10 : 25),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(_fullScreen ? 0 : 22),
+      ),
       child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 1000,
-          maxHeight: screen.height * .92,
-          minHeight: screen.height < 600 ? 320 : 450,
-        ),
+        constraints: _fullScreen
+            ? BoxConstraints.tightFor(
+                width: screen.width,
+                height: screen.height,
+              )
+            : BoxConstraints(
+                maxWidth: 1200,
+                maxHeight: screen.height * .95,
+                minHeight: screen.height < 600 ? 320 : 450,
+              ),
         child: Column(
           children: [
             Padding(
@@ -196,6 +232,21 @@ class _ProfileDocumentDialogState extends State<ProfileDocumentDialog> {
                         ),
                       ],
                     ),
+                  ),
+                  if (kIsWeb)
+                    IconButton(
+                      key: const Key('document-open-new-tab'),
+                      icon: const Icon(Icons.open_in_new),
+                      tooltip: 'Open in new tab',
+                      onPressed: _busy || _bytes == null ? null : _openInNewTab,
+                    ),
+                  IconButton(
+                    key: const Key('document-fullscreen-toggle'),
+                    icon: Icon(
+                      _fullScreen ? Icons.fullscreen_exit : Icons.fullscreen,
+                    ),
+                    tooltip: _fullScreen ? 'Exit full screen' : 'Full screen',
+                    onPressed: () => setState(() => _fullScreen = !_fullScreen),
                   ),
                   IconButton(
                     icon: const Icon(Icons.close),
@@ -234,7 +285,11 @@ class _ProfileDocumentDialogState extends State<ProfileDocumentDialog> {
                     : canShowPdf
                     ? ProfilePdfView(bytes: _bytes!)
                     : _bytes != null
-                    ? Image.memory(_bytes!, fit: BoxFit.contain)
+                    ? InteractiveViewer(
+                        minScale: 1,
+                        maxScale: 5,
+                        child: Image.memory(_bytes!, fit: BoxFit.contain),
+                      )
                     : const Center(
                         child: Text('No document bytes were returned.'),
                       ),

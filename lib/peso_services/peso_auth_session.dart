@@ -81,6 +81,22 @@ class PesoAuthSession {
     return _cachedSessionUid;
   }
 
+  /// The stored session token, but only when it belongs to the account that
+  /// is signed in right now. After switching accounts in the same browser the
+  /// old account's token must not be sent, or the API rejects every request.
+  static Future<String?> sessionTokenForCurrentUser() async {
+    await _loadSessionOnce();
+    final token = _cachedSessionToken;
+    if (token == null || token.isEmpty) return null;
+    String? uid;
+    try {
+      uid = FirebaseAuth.instance.currentUser?.uid;
+    } catch (_) {
+      uid = null;
+    }
+    return uid != null && uid == _cachedSessionUid ? token : null;
+  }
+
   static Future<void> saveSession({
     required String token,
     required String uid,

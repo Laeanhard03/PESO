@@ -18,6 +18,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../peso_services/peso_api_client.dart';
 import '../../peso_services/auth_service.dart';
 import '../../peso_services/presence_heartbeat.dart';
+import '../../peso_services/last_tab_memory.dart';
 import 'admin_user_management_section.dart';
 import 'admin_account_pages.dart';
 import 'admin_applicant_document_viewer.dart';
@@ -246,7 +247,42 @@ class _AdminDashboardState extends State<AdminDashboard> {
     AdminTab.applications: GlobalKey(debugLabel: 'admin-applications'),
     AdminTab.siteContent: GlobalKey(debugLabel: 'admin-gallery-editor'),
   };
-  AdminTab _activeTab = AdminTab.analytics;
+  AdminTab _activeTabValue = AdminTab.analytics;
+  bool _adminTabChosenThisVisit = false;
+  bool _adminTabRestoreTried = false;
+  AdminTab get _activeTab => _activeTabValue;
+
+  /// Every page change is remembered so a refresh or a new browser tab opens
+  /// the same admin page as the original tab.
+  set _activeTab(AdminTab value) {
+    _activeTabValue = value;
+    _adminTabChosenThisVisit = true;
+    unawaited(
+      LastTabMemory.save(
+        'admin',
+        FirebaseAuth.instance.currentUser?.uid,
+        value.name,
+      ),
+    );
+  }
+
+  Future<void> _restoreLastAdminTab() async {
+    if (_adminTabRestoreTried) return;
+    _adminTabRestoreTried = true;
+    final saved = await LastTabMemory.read(
+      'admin',
+      FirebaseAuth.instance.currentUser?.uid,
+    );
+    if (!mounted || _adminTabChosenThisVisit || saved == null) return;
+    // Settings was merged into My Account; never restore a retired page.
+    if (saved == AdminTab.settings.name) return;
+    for (final tab in AdminTab.values) {
+      if (tab.name == saved && tab != _activeTabValue) {
+        setState(() => _activeTabValue = tab);
+        return;
+      }
+    }
+  }
   final _adminGateEmailController = TextEditingController();
   final _adminGatePasswordController = TextEditingController();
   bool _isVerifyingAdmin = false;
@@ -360,6 +396,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
   Future<void> _loadAdminDashboardProfiles() async {
     // Signed in and allowed: count this admin as online too.
     _presence.start();
+    unawaited(_restoreLastAdminTab());
     final currentUser = FirebaseAuth.instance.currentUser;
     if (currentUser == null) return;
 

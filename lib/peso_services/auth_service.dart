@@ -21,7 +21,8 @@ class AuthService {
   /// Shown when the account already has an active device session.
   static const String sessionAlreadyActiveMessage =
       'Your account is already logged in on another device. '
-      'Please log out from your previous device first.';
+      'Please log out from your previous device first, or try again '
+      'after 10 minutes if that device is no longer in use.';
 
   static FirebaseAuth get _auth {
     _requireFirebase();
@@ -201,7 +202,7 @@ class AuthService {
         // Revoke the backend single-device session, not just local storage.
         try {
           await PesoApiClient.endSession(
-            sessionToken: await PesoAuthSession.getSessionToken(),
+            sessionToken: await PesoAuthSession.sessionTokenForCurrentUser(),
           ).timeout(const Duration(seconds: 4));
         } catch (_) {}
       }

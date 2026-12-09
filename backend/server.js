@@ -391,12 +391,25 @@ function serviceUnavailable(res, dependency) {
 // so clients that predate this feature keep working; once a client holds a
 // token it must present it on every authenticated request.
 const SESSION_TOKEN_HEADER = 'x-peso-session-token';
+// The one-device-per-account lock is OFF by default: the website and the
+// mobile app (and several browser tabs) may be signed in at the same time.
+// Set PESO_SINGLE_SESSION=1 to turn the lock back on.
+const SINGLE_SESSION_ENABLED = process.env.PESO_SINGLE_SESSION === '1';
 const SESSION_INACTIVITY_MS = (() => {
   const days = Number(process.env.PESO_SESSION_INACTIVITY_DAYS || 7);
   const safeDays = Number.isFinite(days) && days > 0 ? Math.min(days, 90) : 7;
   return safeDays * 24 * 60 * 60 * 1000;
 })();
-const SESSION_RENEW_EVERY_MS = 30 * 60 * 1000;
+// The app sends a presence beat every 2 minutes while open, so lastUsedAt is
+// refreshed at about that pace. A session nobody has used for
+// SESSION_ACTIVE_LOCK_MS (closed tab, cleared browser, other phone) no longer
+// blocks a new sign-in; before this the account stayed locked for 7 days.
+const SESSION_RENEW_EVERY_MS = 2 * 60 * 1000;
+const SESSION_ACTIVE_LOCK_MS = (() => {
+  const minutes = Number(process.env.PESO_SESSION_LOCK_MINUTES || 10);
+  const safe = Number.isFinite(minutes) && minutes > 0 ? Math.min(minutes, 24 * 60) : 10;
+  return safe * 60 * 1000;
+})();
 const sessionRenewedAt = new Map();
 
 function hashSessionToken(token) {
@@ -429,6 +442,13 @@ function activeSessionExpired(session, now = Date.now()) {
   return !Number.isFinite(expires) || expires <= now;
 }
 
+// True when the device holding the session has been quiet long enough that a
+// new sign-in may take the session over.
+function activeSessionIdle(session, now = Date.now()) {
+  const last = new Date(session?.lastUsedAt || session?.createdAt || 0).getTime();
+  return !Number.isFinite(last) || now - last >= SESSION_ACTIVE_LOCK_MS;
+}
+
 function sessionConflict(res) {
   return res.status(409).json({
     ok: false,
@@ -450,6 +470,8 @@ function sessionResponse(res, token, now = Date.now()) {
 async function enforceActiveSession(req, profile) {
   // Injected test verifiers and the session-management routes are exempt.
   if (state.tokenVerifierOverride) return null;
+  // Default: like Facebook, an account may stay signed in on many devices.
+  if (!SINGLE_SESSION_ENABLED) return null;
   if (req.path === '/api/session/start' || req.path === '/api/session/logout') return null;
   const presented = sessionTokenFromRequest(req);
   // Legacy clients that predate per-account sessions send no header yet.
@@ -1700,6 +1722,9 @@ app.post('/api/profile/ensure', requireAuth, requireMongo, async (req, res, next
 app.post('/api/session/start', requireAuth, requireMongo, async (req, res, next) => {
   try {
     await ensureProfile(req.user);
+    // Multi-device mode (default): every device and tab gets its own token
+    // and no device is ever refused or logged out by another one.
+    if (!SINGLE_SESSION_ENABLED) return sessionResponse(res, randomSessionToken());
     const users = usersCollection();
     const previousToken = String(req.body?.previousToken || '').trim();
     for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -1708,7 +1733,9 @@ app.post('/api/session/start', requireAuth, requireMongo, async (req, res, next)
       const active = profile?.activeSession;
       const now = Date.now();
       const hasActive = Boolean(active);
-      const expired = hasActive ? activeSessionExpired(active, now) : false;
+      const expired = hasActive
+        ? activeSessionExpired(active, now) || activeSessionIdle(active, now)
+        : false;
       const sameDevice = hasActive && Boolean(previousToken) &&
         active.tokenHash === hashSessionToken(previousToken);
 
