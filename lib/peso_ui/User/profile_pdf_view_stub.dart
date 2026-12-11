@@ -1,14 +1,17 @@
-import 'dart:io' show Platform;
+﻿import 'dart:io' show Platform;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:pdfrx/pdfrx.dart';
 
 /// PDF preview outside the browser. On Android the pages are drawn by the
 /// phone's built-in PDF renderer (MainActivity, channel "jobkonek/pdf");
-/// the PDF never leaves the app.
+/// the PDF never leaves the app. Desktop uses pdfrx for mouse pan/zoom.
 class ProfilePdfView extends StatefulWidget {
-  const ProfilePdfView({super.key, required this.bytes});
+  const ProfilePdfView({super.key, required this.bytes, this.interactive = false});
   final Uint8List bytes;
+  final bool interactive;
 
   static const channel = MethodChannel('jobkonek/pdf');
 
@@ -18,19 +21,21 @@ class ProfilePdfView extends StatefulWidget {
 
 class _ProfilePdfViewState extends State<ProfilePdfView> {
   Future<List<Uint8List>>? _pages;
+  final PdfViewerController _pdfController = PdfViewerController();
 
-  bool get _supported => Platform.isAndroid;
+  bool get _isAndroid => Platform.isAndroid;
+  bool get _useDesktopPdf => !_isAndroid;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_supported && _pages == null) _pages = _render();
+    if (_isAndroid && _pages == null) _pages = _render();
   }
 
   @override
   void didUpdateWidget(covariant ProfilePdfView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_supported && !identical(oldWidget.bytes, widget.bytes)) {
+    if (_isAndroid && !identical(oldWidget.bytes, widget.bytes)) {
       _pages = _render();
     }
   }
@@ -45,13 +50,60 @@ class _ProfilePdfViewState extends State<ProfilePdfView> {
     return pages ?? const <Uint8List>[];
   }
 
+  void _zoomBy(double factor) {
+    if (!_pdfController.isReady) return;
+    final center = _pdfController.viewSize.center(Offset.zero);
+    final next = (_pdfController.currentZoom * factor).clamp(0.5, 6.0);
+    _pdfController.setZoom(center, next);
+  }
+
+  void _handlePointerSignal(PointerSignalEvent event) {
+    if (!widget.interactive || !_useDesktopPdf) return;
+    if (event is PointerScrollEvent && event.scrollDelta.dy != 0) {
+      _zoomBy(event.scrollDelta.dy < 0 ? 1.12 : 0.9);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    if (!_supported) {
-      return const Center(
-        child: Text(
-          'Open or download the PDF using your browser to preview it.',
+    if (_useDesktopPdf) {
+      final viewer = PdfViewer.data(
+        widget.bytes,
+        sourceName: 'document.pdf',
+        controller: _pdfController,
+        params: PdfViewerParams(
+          panEnabled: true,
+          scaleEnabled: true,
+          backgroundColor: const Color(0xFFF4F6F5),
         ),
+      );
+      if (!widget.interactive) return viewer;
+      return Stack(
+        children: [
+          Positioned.fill(child: Listener(onPointerSignal: _handlePointerSignal, child: viewer)),
+          Positioned(
+            right: 12,
+            bottom: 12,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.55),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(icon: const Icon(Icons.zoom_out, color: Colors.white), tooltip: 'Zoom out', onPressed: () => _zoomBy(0.9)),
+                  IconButton(icon: const Icon(Icons.center_focus_strong, color: Colors.white), tooltip: 'Reset zoom', onPressed: () {
+                    if (_pdfController.isReady) {
+                      _pdfController.setZoom(_pdfController.viewSize.center(Offset.zero), 1.0);
+                    }
+                  }),
+                  IconButton(icon: const Icon(Icons.zoom_in, color: Colors.white), tooltip: 'Zoom in', onPressed: () => _zoomBy(1.12)),
+                ],
+              ),
+            ),
+          ),
+        ],
       );
     }
     return FutureBuilder<List<Uint8List>>(
@@ -82,10 +134,11 @@ class _ProfilePdfViewState extends State<ProfilePdfView> {
             ),
           );
         }
-        // Pinch to zoom; pages scroll vertically like a PDF reader.
         return InteractiveViewer(
-          minScale: 1,
-          maxScale: 4,
+          minScale: widget.interactive ? 0.5 : 1,
+          maxScale: widget.interactive ? 6 : 4,
+          panEnabled: true,
+          scaleEnabled: true,
           child: ListView.separated(
             key: const Key('android-pdf-pages'),
             padding: const EdgeInsets.all(8),

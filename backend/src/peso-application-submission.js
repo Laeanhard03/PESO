@@ -103,6 +103,18 @@ export function fileNamePart(fullName) {
   return ascii.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60) || 'Applicant';
 }
 
+/** Combine several PDF buffers into one PDF: resume pages first, then the form. */
+async function mergePdfAttachments(items) {
+  const { PDFDocument } = await import('pdf-lib');
+  const merged = await PDFDocument.create();
+  for (const item of items) {
+    const source = await PDFDocument.load(item.bytes, { ignoreEncryption: true, updateMetadata: false });
+    const pages = await merged.copyPages(source, source.getPageIndices());
+    for (const page of pages) merged.addPage(page);
+  }
+  return Buffer.from(await merged.save());
+}
+
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -423,6 +435,24 @@ export function installPesoSubmissionRoutes({
             : 'This application is being sent. Please wait.', 409);
       }
 
+      // The email carries one PDF that combines the Resume and the PESO Form.
+      // If merging ever fails, fall back to the two separate source PDFs so the
+      // application can still be sent.
+      let emailAttachments;
+      try {
+        const merged = await mergePdfAttachments(prepared.attachments);
+        emailAttachments = [{
+          filename: fileNamePart(prepared.applicant.fullName) + '_Resume_and_PESO_Form.pdf',
+          content: merged,
+          contentType: 'application/pdf',
+        }];
+      } catch (error) {
+        log('[PESO send] PDF merge failed; sending separate attachments', error);
+        emailAttachments = prepared.attachments.map((item) => ({
+          filename: item.fileName, content: item.bytes, contentType: 'application/pdf',
+        }));
+      }
+
       let outcome;
       try {
         const transport = mailer.createTransport({
@@ -435,9 +465,7 @@ export function installPesoSubmissionRoutes({
           subject: email.subject,
           text: email.text,
           html: email.html,
-          attachments: prepared.attachments.map((item) => ({
-            filename: item.fileName, content: item.bytes, contentType: 'application/pdf',
-          })),
+          attachments: emailAttachments,
         });
         const accepted = (info?.accepted || []).map((item) => String(item?.address || item).toLowerCase());
         if (!info?.messageId || !accepted.includes(config.to.toLowerCase())) {

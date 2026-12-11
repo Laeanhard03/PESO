@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import express from 'express';
 import { ObjectId } from 'mongodb';
+import { PDFDocument, StandardFonts } from 'pdf-lib';
 
 import {
   applicantDetails, buildPesoApplicationEmail, fileNamePart, installPesoSubmissionRoutes,
@@ -214,6 +215,36 @@ test('preview, confirm, send once, then refuse a second send', async () => {
     assert.equal(again.status, 409);
     assert.equal(again.body.error, 'already_sent');
     assert.equal(h.sent.length, 1);
+  });
+});
+
+async function onePagePdf(label) {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([200, 200]);
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  page.drawText(label, { x: 12, y: 100, size: 12, font });
+  return Buffer.from(await doc.save());
+}
+
+test('the email attaches one PDF that combines the resume and the PESO form', async () => {
+  const resumePdf = await onePagePdf('Resume');
+  const formPdf = await onePagePdf('PESO Form');
+  const h = harness({ files: [
+    { category: 'resume_builder', bytes: resumePdf },
+    { category: 'nsrp_form', bytes: formPdf },
+  ] });
+  await withServer(h.app, async (call) => {
+    const result = await call('/api/applications/' + h.appId + '/peso-submission', {
+      method: 'POST', body: { confirm: true },
+    });
+    assert.equal(result.status, 200);
+    assert.equal(h.sent.length, 1);
+    const message = h.sent[0];
+    assert.equal(message.attachments.length, 1);
+    assert.equal(message.attachments[0].filename, 'Juan_Cruz_Resume_and_PESO_Form.pdf');
+    assert.equal(message.attachments[0].contentType, 'application/pdf');
+    const combined = await PDFDocument.load(message.attachments[0].content);
+    assert.equal(combined.getPageCount(), 2);
   });
 });
 

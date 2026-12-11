@@ -52,6 +52,7 @@ dependencies:
   video_player: ^2.14.1
   shared_preferences: ^2.5.6
   google_sign_in: ^6.3.0 # Native Google sign-in so Android uses the same Google account as the website
+  pdfrx: ^3.0.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

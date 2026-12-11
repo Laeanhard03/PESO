@@ -1,5 +1,7 @@
 /// A single live export source for every registered job seeker (with or
 /// without an application) and every saved application status.
+/// The "All Applicants" sheet holds every record, while each application is
+/// also grouped into a monthly sheet based on its submitted date.
 /// Normalization is pure for regression testing without a database.
 
 const STATUS_LABELS = Object.freeze({
@@ -38,13 +40,38 @@ const ANSWER_COLUMNS = Object.freeze([
   ['learning', 'Interest in additional training'],
 ]);
 
+// Column order: the submitted date leads, followed by the applicant identity
+// block (including age, birth date and school), the job block, and finally the
+// screening answers.
 const COLUMNS = Object.freeze([
-  'Applicant Name', 'Email', 'Barangay / Location', 'Phone', 'Years Experience',
-  'Job Title', 'Employer', 'Job Location', 'Match Score', 'Application Status',
-  'Pipeline Category', 'Submitted Date', 'Registered Date',
+  'Submitted Date',
+  'Applicant Name',
+  'Email',
+  'Barangay / Location',
+  'AGE',
+  'DATE OF BIRTH',
+  'SCHOOL',
+  'Phone',
+  'Years Experience',
+  'Job Title',
+  'Employer',
+  'Job Location',
+  'Match Score',
+  'Application Status',
+  'Pipeline Category',
+  'Registered Date',
   ...ANSWER_COLUMNS.map(([, label]) => label),
   'Additional screening responses',
 ]);
+
+const MONTH_NAMES = Object.freeze([
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+]);
+
+// The report always carries these tabs even when a month has no applicants.
+const MONTH_RANGE_START = Object.freeze({ year: 2026, month: 11 });
+const MONTH_RANGE_END = Object.freeze({ year: 2027, month: 11 });
 
 function excelSafe(value) {
   const text = String(value ?? '').slice(0, 32000);
@@ -58,11 +85,105 @@ function when(value) {
   return String(value ?? '');
 }
 
+function toDate(value) {
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value;
+  }
+  if (typeof value === 'number') {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+  if (typeof value === 'string' && value.trim() !== '') {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+  return null;
+}
+
+function monthStart(value) {
+  const date = toDate(value);
+  if (!date) return null;
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
+}
+
+function monthLabel(date) {
+  return MONTH_NAMES[date.getUTCMonth()] + ' ' + date.getUTCFullYear();
+}
+
+function numberOrBlank(value) {
+  if (value === null || value === undefined || value === '') return '';
+  const number = Number(value);
+  return Number.isFinite(number) ? number : '';
+}
+
 function category(status, hasApplication) {
   if (!hasApplication) return 'Not Yet Applied';
   if (status === 'matched' || status === 'accepted') return 'Successful';
   if (status === 'rejected' || status === 'not_matched') return 'Needs Support';
   return 'Under Review';
+}
+
+function answerCells(answerData) {
+  const cells = {};
+  for (const [key, label] of ANSWER_COLUMNS) cells[label] = excelSafe(answerData[key]);
+  return cells;
+}
+
+function recordToRow(record) {
+  return COLUMNS.map((column) => record[column] ?? '');
+}
+
+function applicationRecord(app, profile) {
+  const answerData = app.answers && typeof app.answers === 'object' && !Array.isArray(app.answers)
+    ? app.answers : {};
+  const status = String(app.status || 'submitted');
+  return {
+    'Submitted Date': excelSafe(when(app.submittedAt)),
+    'Applicant Name': excelSafe(app.applicantName || profile.displayName || profile.email || ''),
+    'Email': excelSafe(app.email || profile.email),
+    'Barangay / Location': excelSafe(profile.barangay || profile.location || app.location || ''),
+    'AGE': numberOrBlank(profile.age ?? profile.pesoFormData?.age),
+    'DATE OF BIRTH': excelSafe(profile.dateOfBirth || profile.pesoFormData?.dateOfBirth || ''),
+    'SCHOOL': excelSafe(profile.educationLevel || profile.school || profile.pesoFormData?.educationLevel || ''),
+    'Phone': excelSafe(profile.phoneNumber),
+    'Years Experience': numberOrBlank(profile.yearsExperience),
+    'Job Title': excelSafe(app.jobTitle),
+    'Employer': excelSafe(app.employer),
+    'Job Location': excelSafe(app.location),
+    'Match Score': numberOrBlank(app.matchScore),
+    'Application Status': STATUS_LABELS[status] || excelSafe(status),
+    'Pipeline Category': category(status, true),
+    'Registered Date': excelSafe(when(profile.createdAt)),
+    ...answerCells(answerData),
+    'Additional screening responses': excelSafe(Object.entries(answerData)
+      .filter(([key]) => !ANSWER_COLUMNS.some(([name]) => name === key))
+      .map(([key, value]) => key + ': ' + String(value ?? '')).join('\n')),
+  };
+}
+
+function registeredRecord(profile) {
+  return {
+    'Submitted Date': '',
+    'Applicant Name': excelSafe(profile.displayName ||
+      [profile.firstName, profile.lastName].filter(Boolean).join(' ') ||
+      profile.email || ''),
+    'Email': excelSafe(profile.email),
+    'Barangay / Location': excelSafe(profile.barangay || profile.location),
+    'AGE': numberOrBlank(profile.age ?? profile.pesoFormData?.age),
+    'DATE OF BIRTH': excelSafe(profile.dateOfBirth || profile.pesoFormData?.dateOfBirth || ''),
+    'SCHOOL': excelSafe(profile.educationLevel || profile.school || profile.pesoFormData?.educationLevel || ''),
+    'Phone': excelSafe(profile.phoneNumber),
+    'Years Experience': numberOrBlank(profile.yearsExperience),
+    'Job Title': excelSafe(profile.professionalTitle || ''),
+    'Employer': '',
+    'Job Location': '',
+    'Match Score': '',
+    'Application Status': 'Not Yet Applied',
+    'Pipeline Category': 'Not Yet Applied',
+    'Registered Date': excelSafe(when(profile.createdAt)),
+    ...answerCells({}),
+    'Additional screening responses': '',
+  };
 }
 
 export function buildAdminWorkbookRows({ profiles = [], applications = [] } = {}) {
@@ -71,67 +192,70 @@ export function buildAdminWorkbookRows({ profiles = [], applications = [] } = {}
       .map((profile) => [String(profile.uid), profile]),
   );
   const matchedUids = new Set();
-  const rows = [];
+  const entries = [];
 
   for (const app of applications) {
     if (!app) continue;
     const uid = String(app.uid || app.applicantUid || '');
     const profile = profileByUid.get(uid) || {};
-    const answerData = app.answers && typeof app.answers === 'object' && !Array.isArray(app.answers)
-      ? app.answers : {};
-    const status = String(app.status || 'submitted');
-    const classified = category(status, true);
-    rows.push([
-      excelSafe(app.applicantName || profile.displayName || profile.email || ''),
-      excelSafe(app.email || profile.email),
-      excelSafe(profile.barangay || profile.location || app.location || ''),
-      excelSafe(profile.phoneNumber),
-      Number.isFinite(Number(profile.yearsExperience)) && String(profile.yearsExperience ?? '') !== ''
-        ? Number(profile.yearsExperience) : '',
-      excelSafe(app.jobTitle), excelSafe(app.employer), excelSafe(app.location),
-      Number.isFinite(Number(app.matchScore)) && app.matchScore != null
-        ? Number(app.matchScore) : '',
-      STATUS_LABELS[status] || excelSafe(status),
-      classified,
-      excelSafe(when(app.submittedAt)),
-      excelSafe(when(profile.createdAt)),
-      ...ANSWER_COLUMNS.map(([key]) => excelSafe(answerData[key])),
-      excelSafe(Object.entries(answerData)
-        .filter(([key]) => !ANSWER_COLUMNS.some(([name]) => name === key))
-        .map(([key, value]) => key + ': ' + String(value ?? '')).join('\n')),
-    ]);
+    entries.push({
+      row: recordToRow(applicationRecord(app, profile)),
+      submittedDate: toDate(app.submittedAt),
+      name: String(app.applicantName || profile.displayName || profile.email || ''),
+      title: String(app.jobTitle || ''),
+    });
     if (uid) matchedUids.add(uid);
   }
 
   for (const [uid, profile] of profileByUid) {
     if (matchedUids.has(uid)) continue;
-    rows.push([
-      excelSafe(profile.displayName ||
+    entries.push({
+      row: recordToRow(registeredRecord(profile)),
+      submittedDate: null,
+      name: String(profile.displayName ||
         [profile.firstName, profile.lastName].filter(Boolean).join(' ') ||
         profile.email || ''),
-      excelSafe(profile.email),
-      excelSafe(profile.barangay || profile.location),
-      excelSafe(profile.phoneNumber),
-      Number.isFinite(Number(profile.yearsExperience)) && String(profile.yearsExperience ?? '') !== ''
-        ? Number(profile.yearsExperience) : '',
-      excelSafe(profile.professionalTitle || ''),
-      '', '', '', 'Not Yet Applied', 'Not Yet Applied', '',
-      excelSafe(when(profile.createdAt)), ...ANSWER_COLUMNS.map(() => ''), '',
-    ]);
+      title: String(profile.professionalTitle || ''),
+    });
   }
 
-  const rank = { Successful: 0, 'Under Review': 1, 'Needs Support': 2, 'Not Yet Applied': 3 };
-  rows.sort((a, b) => (rank[a[10]] ?? 9) - (rank[b[10]] ?? 9) ||
-    String(a[0]).localeCompare(String(b[0])) ||
-    String(a[5]).localeCompare(String(b[5])));
+  // Newest applications first; registered-only profiles (no submitted date) last.
+  entries.sort((a, b) => {
+    const at = a.submittedDate ? a.submittedDate.getTime() : -Infinity;
+    const bt = b.submittedDate ? b.submittedDate.getTime() : -Infinity;
+    if (bt !== at) return bt - at;
+    return a.name.localeCompare(b.name) || a.title.localeCompare(b.title);
+  });
 
-  const sections = {
-    'All Applicants': rows,
-    Successful: rows.filter((row) => row[10] === 'Successful'),
-    'Under Review': rows.filter((row) => row[10] === 'Under Review'),
-    'Needs Support': rows.filter((row) => row[10] === 'Needs Support'),
-    'Not Yet Applied': rows.filter((row) => row[10] === 'Not Yet Applied'),
-  };
+  const monthGroups = new Map();
+  function groupFor(date) {
+    const start = monthStart(date);
+    const key = start.getTime();
+    if (!monthGroups.has(key)) {
+      monthGroups.set(key, { label: monthLabel(start), sortKey: key, rows: [] });
+    }
+    return monthGroups.get(key);
+  }
+
+  // Guarantee the base month tabs exist even when empty.
+  let cursor = new Date(Date.UTC(MONTH_RANGE_START.year, MONTH_RANGE_START.month, 1));
+  const end = new Date(Date.UTC(MONTH_RANGE_END.year, MONTH_RANGE_END.month, 1));
+  while (cursor <= end) {
+    groupFor(cursor);
+    cursor = new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, 1));
+  }
+
+  // Group each application into its submitted month; any month outside the base
+  // range (e.g. 2028) is auto-added with its year.
+  for (const entry of entries) {
+    if (!entry.submittedDate) continue;
+    groupFor(entry.submittedDate).rows.push(entry.row);
+  }
+
+  const sections = { 'All Applicants': entries.map((entry) => entry.row) };
+  for (const group of [...monthGroups.values()].sort((a, b) => a.sortKey - b.sortKey)) {
+    sections[group.label] = group.rows;
+  }
   return { headers: [...COLUMNS], sections };
 }
 

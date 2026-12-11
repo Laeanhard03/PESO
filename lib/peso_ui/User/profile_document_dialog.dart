@@ -1,8 +1,9 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../peso_services/peso_api_client.dart';
@@ -18,6 +19,7 @@ class ProfileDocumentDialog extends StatefulWidget {
     this.onEditNsrp,
     this.fetchBytes,
     this.startFullScreen = false,
+    this.enableMousePanZoom = false,
   });
   final Map<String, dynamic> artifact;
   final Future<bool> Function()? onReplacePdf;
@@ -30,6 +32,9 @@ class ProfileDocumentDialog extends StatefulWidget {
   /// needs to read applicant forms closely).
   final bool startFullScreen;
 
+  /// Enables mouse-wheel zoom + drag pan controls (admin desktop use).
+  final bool enableMousePanZoom;
+
   @override
   State<ProfileDocumentDialog> createState() => _ProfileDocumentDialogState();
 }
@@ -40,6 +45,8 @@ class _ProfileDocumentDialogState extends State<ProfileDocumentDialog> {
   bool _busy = true;
   bool _replacing = false;
   late bool _fullScreen = widget.startFullScreen;
+  final TransformationController _transformController =
+      TransformationController();
   String get _mimeType =>
       widget.artifact['mimeType']?.toString() ?? 'application/pdf';
   Color get _green => const Color(0xFF006D37);
@@ -176,6 +183,62 @@ class _ProfileDocumentDialogState extends State<ProfileDocumentDialog> {
   }
 
   @override
+  void dispose() {
+    _transformController.dispose();
+    super.dispose();
+  }
+
+  void _resetZoom() => _transformController.value = Matrix4.identity();
+
+  void _zoomBy(double factor, {Offset? focalPoint}) {
+    final current = _transformController.value.getMaxScaleOnAxis();
+    final next = (current * factor).clamp(0.5, 6.0);
+    final scale = next / (current == 0 ? 1 : current);
+    if (focalPoint != null) {
+      final focal = Matrix4.identity()
+        ..translateByDouble(focalPoint.dx, focalPoint.dy, 0, 1);
+      final invFocal = Matrix4.identity()
+        ..translateByDouble(-focalPoint.dx, -focalPoint.dy, 0, 1);
+      _transformController.value = _transformController.value.clone()
+        ..multiply(focal)
+        ..multiply(Matrix4.identity()..scaleByDouble(scale, scale, scale, 1))
+        ..multiply(invFocal);
+    } else {
+      _transformController.value = _transformController.value.clone()
+        ..multiply(Matrix4.identity()..scaleByDouble(scale, scale, scale, 1));
+    }
+  }
+
+  void _handlePointerSignal(PointerSignalEvent event) {
+    if (!widget.enableMousePanZoom) return;
+    if (event is PointerScrollEvent) {
+      final dy = event.scrollDelta.dy;
+      if (dy == 0) return;
+      final factor = dy < 0 ? 1.12 : 0.9;
+      _zoomBy(factor, focalPoint: event.localPosition);
+    }
+  }
+
+  Widget _buildPdfViewer(Uint8List bytes) {
+    return ProfilePdfView(
+      bytes: bytes,
+      interactive: widget.enableMousePanZoom,
+    );
+  }
+
+  Widget _buildImageViewer(Uint8List bytes) {
+    final viewer = InteractiveViewer(
+      transformationController:
+          widget.enableMousePanZoom ? _transformController : null,
+      minScale: widget.enableMousePanZoom ? 0.5 : 1,
+      maxScale: widget.enableMousePanZoom ? 6 : 5,
+      child: Image.memory(bytes, fit: BoxFit.contain),
+    );
+    if (!widget.enableMousePanZoom) return viewer;
+    return Listener(onPointerSignal: _handlePointerSignal, child: viewer);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final screen = MediaQuery.sizeOf(context);
     final canShowPdf = _isPdf && _bytes != null;
@@ -233,6 +296,26 @@ class _ProfileDocumentDialogState extends State<ProfileDocumentDialog> {
                       ],
                     ),
                   ),
+                  if (widget.enableMousePanZoom && !_isPdf) ...[
+                    IconButton(
+                      key: const Key('document-zoom-out'),
+                      icon: const Icon(Icons.zoom_out),
+                      tooltip: 'Zoom out',
+                      onPressed: _busy || _bytes == null ? null : () => _zoomBy(0.9),
+                    ),
+                    IconButton(
+                      key: const Key('document-zoom-in'),
+                      icon: const Icon(Icons.zoom_in),
+                      tooltip: 'Zoom in',
+                      onPressed: _busy || _bytes == null ? null : () => _zoomBy(1.12),
+                    ),
+                    IconButton(
+                      key: const Key('document-zoom-reset'),
+                      icon: const Icon(Icons.center_focus_strong_outlined),
+                      tooltip: 'Reset zoom',
+                      onPressed: _busy || _bytes == null ? null : _resetZoom,
+                    ),
+                  ],
                   if (kIsWeb)
                     IconButton(
                       key: const Key('document-open-new-tab'),
@@ -283,13 +366,9 @@ class _ProfileDocumentDialogState extends State<ProfileDocumentDialog> {
                         ),
                       )
                     : canShowPdf
-                    ? ProfilePdfView(bytes: _bytes!)
+                    ? _buildPdfViewer(_bytes!)
                     : _bytes != null
-                    ? InteractiveViewer(
-                        minScale: 1,
-                        maxScale: 5,
-                        child: Image.memory(_bytes!, fit: BoxFit.contain),
-                      )
+                    ? _buildImageViewer(_bytes!)
                     : const Center(
                         child: Text('No document bytes were returned.'),
                       ),

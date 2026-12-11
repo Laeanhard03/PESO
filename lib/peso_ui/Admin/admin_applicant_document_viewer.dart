@@ -116,6 +116,7 @@ class AdminApplicantDocumentViewer {
           builder: (_) => ProfileDocumentDialog(
             artifact: artifact,
             startFullScreen: true,
+            enableMousePanZoom: true,
             fetchBytes: (_) => PesoApiClient.adminReadApplicantDocument(
               uid, kind, artifactId: artifactId,
             ),
