@@ -152,6 +152,9 @@ export function publicKeyMetadata(record) {
   return {
     id,
     label: typeof safe.label === 'string' ? safe.label : '',
+    project: typeof safe.project === 'string' && safe.project.trim()
+      ? safe.project.slice(0, 80)
+      : null,
     maskedSuffix: typeof safe.maskedSuffix === 'string' && safe.maskedSuffix
       ? safe.maskedSuffix
       : '••••',
@@ -170,6 +173,7 @@ export function publicKeyMetadata(record) {
     quotaScope: ['daily', 'minute', 'unknown'].includes(safe.quotaScope) ? safe.quotaScope : null,
     quotaMetric: ['RPD', 'RPM', 'TPM', 'unspecified'].includes(safe.quotaMetric) ? safe.quotaMetric : null,
     lastUsedAt: safe.lastUsedAt == null ? null : safeDate(safe.lastUsedAt),
+    lastAttemptAt: safe.lastAttemptAt == null ? null : safeDate(safe.lastAttemptAt),
     lastTestedAt: safe.lastTestedAt == null ? null : safeDate(safe.lastTestedAt),
     lastErrorCategory: typeof safe.lastErrorCategory === 'string'
       ? safe.lastErrorCategory.slice(0, 64)

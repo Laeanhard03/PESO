@@ -168,6 +168,36 @@ test('HTTP 429 stops the pool immediately and records the quota without a cooldo
   assert.equal(store.keys[0].enabled, true);
 });
 
+test('a quota-limited key fails over to a key from a different declared project', async () => {
+  const store = createStore([
+    makeKey('key-a', { project: 'Project A' }),
+    makeKey('key-b', { project: 'Project B' }),
+  ]);
+  const calls = [];
+  const rotator = createGeminiKeyRotator({
+    store,
+    decryptKey,
+    providerCall: async ({ apiKey }) => {
+      calls.push(apiKey);
+      if (apiKey.endsWith('key-a')) {
+        throw providerError(429, 'RESOURCE_EXHAUSTED', { retryAfterSeconds: 47 });
+      }
+      return { text: 'served by project B' };
+    },
+    now: () => 5000,
+    sleep: async () => {},
+  });
+
+  const result = await rotator.generate({ operation: 'query', payload: { prompt: 'hi' } });
+  assert.equal(result.ok, true);
+  assert.deepEqual(calls, ['fake-key-key-a', 'fake-key-key-b']);
+  assert.equal(store.failures.length, 1);
+  assert.equal(store.failures[0].category, 'quota_limited');
+  // Per-key quota is recorded for the next request without a key cooldown.
+  assert.equal(store.failures[0].cooldownUntil, null);
+  assert.equal(store.successes[0].id, 'key-b');
+});
+
 test('quota exhaustion retries once on the configured fallback model', async () => {
   const store = createStore([makeKey('key-a'), makeKey('key-b')]);
   const calls = [];

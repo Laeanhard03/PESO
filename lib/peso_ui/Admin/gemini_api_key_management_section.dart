@@ -29,12 +29,14 @@ abstract interface class GeminiKeyManagementApi {
   Future<Map<String, dynamic>> createKey({
     required String label,
     required String apiKey,
+    String? project,
   });
 
   Future<Map<String, dynamic>> updateKey(
     String id, {
     String? label,
     String? apiKey,
+    String? project,
   });
 
   Future<Map<String, dynamic>> setKeyEnabled(
@@ -149,10 +151,17 @@ class PesoGeminiKeyAdminApi implements GeminiKeyManagementApi {
   Future<Map<String, dynamic>> createKey({
     required String label,
     required String apiKey,
+    String? project,
   }) => _send(
     'POST',
     '/api/admin/gemini-keys',
-    body: <String, dynamic>{'label': label, 'apiKey': apiKey},
+    body: <String, dynamic>{
+      'label': label,
+      'apiKey': apiKey,
+      ...?(project == null || project.trim().isEmpty
+          ? null
+          : <String, dynamic>{'project': project.trim()}),
+    },
   );
 
   @override
@@ -160,9 +169,11 @@ class PesoGeminiKeyAdminApi implements GeminiKeyManagementApi {
     String id, {
     String? label,
     String? apiKey,
+    String? project,
   }) {
     final body = <String, dynamic>{
       ...?(label == null ? null : <String, dynamic>{'label': label}),
+      ...?(project == null ? null : <String, dynamic>{'project': project}),
       ...?(apiKey == null || apiKey.isEmpty
           ? null
           : <String, dynamic>{'apiKey': apiKey}),
@@ -210,6 +221,7 @@ class GeminiApiKeyManagementSection extends StatefulWidget {
 class _GeminiApiKeyManagementSectionState
     extends State<GeminiApiKeyManagementSection> {
   final TextEditingController _labelController = TextEditingController();
+  final TextEditingController _projectController = TextEditingController();
   final TextEditingController _keyController = TextEditingController();
 
   List<Map<String, dynamic>> _keys = <Map<String, dynamic>>[];
@@ -224,6 +236,7 @@ class _GeminiApiKeyManagementSectionState
   String? _notice;
   String? _editingId;
   Timer? _healthTimer;
+  Timer? _tickTimer;
 
   @override
   void initState() {
@@ -237,7 +250,9 @@ class _GeminiApiKeyManagementSectionState
   @override
   void dispose() {
     _healthTimer?.cancel();
+    _tickTimer?.cancel();
     _labelController.dispose();
+    _projectController.dispose();
     _keyController.dispose();
     super.dispose();
   }
@@ -287,6 +302,7 @@ class _GeminiApiKeyManagementSectionState
             : null;
         _loading = false;
       });
+      _syncTickTimer();
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -298,6 +314,7 @@ class _GeminiApiKeyManagementSectionState
 
   void _clearForm() {
     _labelController.clear();
+    _projectController.clear();
     _keyController.clear();
     _editingId = null;
     _obscureKey = true;
@@ -328,11 +345,17 @@ class _GeminiApiKeyManagementSectionState
       _notice = null;
     });
     try {
+      final project = _projectController.text.trim();
       final response = _editingId == null
-          ? await widget.api.createKey(label: label, apiKey: submittedKey)
+          ? await widget.api.createKey(
+              label: label,
+              apiKey: submittedKey,
+              project: project,
+            )
           : await widget.api.updateKey(
               _editingId!,
               label: label,
+              project: project,
               apiKey: submittedKey.trim().isEmpty ? null : submittedKey,
             );
       if (response['ok'] != true) {
@@ -365,6 +388,7 @@ class _GeminiApiKeyManagementSectionState
     setState(() {
       _editingId = key['id']?.toString();
       _labelController.text = key['label']?.toString() ?? '';
+      _projectController.text = key['project']?.toString() ?? '';
       _keyController.clear();
       _obscureKey = true;
       _error = null;
@@ -523,12 +547,118 @@ class _GeminiApiKeyManagementSectionState
         '${local.minute.toString().padLeft(2, '0')}';
   }
 
+  DateTime? _parseDate(dynamic value) {
+    if (value == null) return null;
+    final text = value.toString();
+    if (text.isEmpty) return null;
+    return DateTime.tryParse(text)?.toLocal();
+  }
+
+  String _countdownLabel(DateTime until) {
+    final diff = until.difference(DateTime.now());
+    if (diff.isNegative || diff.inSeconds <= 0) return 'now';
+    final days = diff.inDays;
+    final hours = diff.inHours % 24;
+    final minutes = diff.inMinutes % 60;
+    final seconds = diff.inSeconds % 60;
+    if (days > 0) return '${days}d ${hours}h';
+    if (hours > 0) return '${hours}h ${minutes}m';
+    if (minutes > 0) return '${minutes}m ${seconds}s';
+    return '${seconds}s';
+  }
+
+  bool _isEligibleNow(Map<String, dynamic> key) {
+    if (key['enabled'] != true) return false;
+    final health = key['health']?.toString();
+    if (health == 'attention_required' ||
+        health == 'configuration_error' ||
+        health == 'disabled') {
+      return false;
+    }
+    final now = DateTime.now();
+    final cooldown = _parseDate(key['cooldownUntil']);
+    if (cooldown != null && cooldown.isAfter(now)) return false;
+    final quota = _parseDate(key['quotaUntil']);
+    if (quota != null && quota.isAfter(now)) return false;
+    return true;
+  }
+
+  int _compareDates(dynamic a, dynamic b) {
+    final left = _parseDate(a);
+    final right = _parseDate(b);
+    if (left == null && right == null) return 0;
+    if (left == null) return -1;
+    if (right == null) return 1;
+    return left.compareTo(right);
+  }
+
+  /// Mirrors the server's reserveNextKey ordering: the least recently attempted
+  /// eligible key is tried first, then keys waiting to recover.
+  List<Map<String, dynamic>> _orderedKeys() {
+    final eligible = <Map<String, dynamic>>[];
+    final others = <Map<String, dynamic>>[];
+    for (final key in _keys) {
+      (_isEligibleNow(key) ? eligible : others).add(key);
+    }
+    eligible.sort((a, b) {
+      var result = _compareDates(a['lastAttemptAt'], b['lastAttemptAt']);
+      if (result != 0) return result;
+      result = _compareDates(a['lastUsedAt'], b['lastUsedAt']);
+      if (result != 0) return result;
+      result = _compareDates(a['createdAt'], b['createdAt']);
+      if (result != 0) return result;
+      return (a['id']?.toString() ?? '').compareTo(b['id']?.toString() ?? '');
+    });
+    others.sort((a, b) {
+      final result = _compareDates(
+        a['quotaUntil'] ?? a['cooldownUntil'],
+        b['quotaUntil'] ?? b['cooldownUntil'],
+      );
+      if (result != 0) return result;
+      return (a['id']?.toString() ?? '').compareTo(b['id']?.toString() ?? '');
+    });
+    return <Map<String, dynamic>>[...eligible, ...others];
+  }
+
+  bool _hasKeyCountdowns() {
+    final now = DateTime.now();
+    for (final key in _keys) {
+      final cooldown = _parseDate(key['cooldownUntil']);
+      if (cooldown != null && cooldown.isAfter(now)) return true;
+      final quota = _parseDate(key['quotaUntil']);
+      if (quota != null && quota.isAfter(now)) return true;
+    }
+    return false;
+  }
+
+  void _syncTickTimer() {
+    final needsTicks = _hasKeyCountdowns();
+    if (needsTicks && _tickTimer == null) {
+      _tickTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+        if (!mounted) {
+          timer.cancel();
+          return;
+        }
+        if (!_hasKeyCountdowns()) {
+          timer.cancel();
+          _tickTimer = null;
+        }
+        setState(() {});
+      });
+    } else if (!needsTicks && _tickTimer != null) {
+      _tickTimer!.cancel();
+      _tickTimer = null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxWidth < 600;
+        final orderedKeys = _orderedKeys();
+        final eligibleCount = orderedKeys.where(_isEligibleNow).length;
         return SingleChildScrollView(
           child: Center(
             child: ConstrainedBox(
@@ -585,6 +715,8 @@ class _GeminiApiKeyManagementSectionState
                     const SizedBox(height: 20),
                     _buildEditor(compact),
                     const SizedBox(height: 24),
+                    _buildPoolSummary(theme),
+                    const SizedBox(height: 20),
                     Row(
                       children: [
                         const Expanded(
@@ -617,7 +749,14 @@ class _GeminiApiKeyManagementSectionState
                         ),
                       )
                     else
-                      ..._keys.map(_buildKeyCard),
+                      ...orderedKeys.asMap().entries.map(
+                        (entry) => _buildKeyCard(
+                          entry.value,
+                          rank: entry.key < eligibleCount
+                              ? entry.key + 1
+                              : null,
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -653,6 +792,127 @@ class _GeminiApiKeyManagementSectionState
     );
   }
 
+  Widget _buildPoolSummary(ThemeData theme) {
+    final now = DateTime.now();
+    final enabled = _keys.where((key) => key['enabled'] == true).length;
+    final eligible = _keys.where(_isEligibleNow).length;
+    final cooling = _keys.where((key) {
+      final cooldown = _parseDate(key['cooldownUntil']);
+      return key['enabled'] == true &&
+          cooldown != null &&
+          cooldown.isAfter(now);
+    }).length;
+    final quotaLimited = _keys.where((key) {
+      final quota = _parseDate(key['quotaUntil']);
+      return quota != null && quota.isAfter(now);
+    }).length;
+    final disabled = _keys.length - enabled;
+
+    final ordered = _orderedKeys();
+    final next = ordered.isEmpty ? null : ordered.first;
+    final nextIsEligible = next != null && _isEligibleNow(next);
+    final nextProject = next == null
+        ? ''
+        : (next['project']?.toString().trim() ?? '');
+    final nextSuffix = nextProject.isEmpty ? '' : ' · $nextProject';
+    final nextText = next == null
+        ? 'Next in rotation: add a key to start the pool.'
+        : nextIsEligible
+        ? 'Next in rotation: ${next['label']} ${next['maskedSuffix'] ?? ''}$nextSuffix'
+        : 'No eligible key right now. Next to recover: ${next['label']}$nextSuffix';
+
+    return Container(
+      key: const Key('gemini-pool-summary'),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Pool overview',
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                Icons.arrow_forward_rounded,
+                size: 18,
+                color: theme.colorScheme.primary,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  nextText,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _countPill('Eligible', eligible),
+              _countPill('Cooling', cooling),
+              _countPill('Quota', quotaLimited),
+              _countPill('Disabled', disabled),
+              _countPill('Total', _keys.length),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'Keys are tried in the order shown, least recently used first. '
+            'Switching keys only adds capacity when the keys come from different '
+            'Google Cloud projects, because Gemini quotas apply per project and model.',
+            style: theme.textTheme.bodySmall,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _countPill(String label, int value) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: theme.textTheme.labelMedium?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            '$value',
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildEditor(bool compact) {
     return Card(
       child: Padding(
@@ -673,6 +933,19 @@ class _GeminiApiKeyManagementSectionState
               decoration: const InputDecoration(
                 labelText: 'Key label',
                 hintText: 'e.g. Main project key',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const Key('gemini-key-project-field'),
+              controller: _projectController,
+              enabled: !_saving,
+              maxLength: 80,
+              decoration: const InputDecoration(
+                labelText: 'Project name (optional)',
+                hintText: 'e.g. PESO Project A',
+                helperText: 'Shown in the admin so keys from different Google Cloud projects are easy to tell apart.',
                 border: OutlineInputBorder(),
               ),
             ),
@@ -747,12 +1020,14 @@ class _GeminiApiKeyManagementSectionState
     );
   }
 
-  Widget _buildKeyCard(Map<String, dynamic> key) {
+  Widget _buildKeyCard(Map<String, dynamic> key, {int? rank}) {
     final id = key['id'].toString();
     final enabled = key['enabled'] == true;
     final status = _healthLabel(key);
-    final cooldown = key['cooldownUntil'];
-    final quotaUntil = DateTime.tryParse(key['quotaUntil']?.toString() ?? '');
+    final cooldownUntil = _parseDate(key['cooldownUntil']);
+    final quotaUntil = _parseDate(key['quotaUntil']);
+    final cooldownActive =
+        cooldownUntil != null && cooldownUntil.isAfter(DateTime.now());
     final exhausted = quotaUntil != null && quotaUntil.isAfter(DateTime.now());
     return Card(
       key: Key('gemini-key-card-$id'),
@@ -768,6 +1043,25 @@ class _GeminiApiKeyManagementSectionState
               spacing: 8,
               runSpacing: 8,
               children: [
+                if (rank != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.primaryContainer,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      rank == 1 ? '#$rank · Next up' : '#$rank',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: Theme.of(context).colorScheme.onPrimaryContainer,
+                      ),
+                    ),
+                  ),
                 Text(
                   key['label']?.toString() ?? 'Unnamed key',
                   style: const TextStyle(
@@ -784,19 +1078,34 @@ class _GeminiApiKeyManagementSectionState
               spacing: 16,
               runSpacing: 6,
               children: [
+                if (key['project'] != null &&
+                    key['project'].toString().isNotEmpty)
+                  Text(
+                    'Project: ${key['project']}',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
                 Text('Last used: ${_dateLabel(key['lastUsedAt'])}'),
                 Text('Last tested: ${_dateLabel(key['lastTestedAt'])}'),
                 if (key['lastErrorCategory'] != null)
                   Text('Last error: ${key['lastErrorCategory']}'),
-                if (cooldown != null)
-                  Text('Cooldown until: ${_dateLabel(cooldown)}'),
+                if (cooldownActive)
+                  Text(
+                    'Cooling down: ${_countdownLabel(cooldownUntil)} left',
+                    style: TextStyle(
+                      color: PesoToneColors.of(
+                        context,
+                        PesoTone.warning,
+                      ).foreground,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 if (exhausted)
                   Text(
                     'Model: ${key['quotaModel'] ?? 'unknown'}; ${key['quotaScope'] == 'daily'
                         ? 'Daily quota (resets midnight Pacific)'
                         : key['quotaScope'] == 'minute'
                         ? 'Per-minute quota'
-                        : 'Quota limit detected'}; retry after ${_dateLabel(key['quotaUntil'])}',
+                        : 'Quota limit detected'}; resets in ${_countdownLabel(quotaUntil)}',
                     style: TextStyle(
                       color: PesoToneColors.of(
                         context,

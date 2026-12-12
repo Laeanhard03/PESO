@@ -17,10 +17,15 @@ class FakeGeminiKeyManagementApi implements GeminiKeyManagementApi {
   bool failSave = false;
   Map<String, dynamic>? modelQuota;
 
-  Map<String, dynamic> _metadata(String id, String label, String key) =>
-      <String, dynamic>{
+  Map<String, dynamic> _metadata(
+    String id,
+    String label,
+    String key, {
+    String? project,
+  }) => <String, dynamic>{
         'id': id,
         'label': label,
+        'project': project,
         'maskedSuffix': '••••${key.substring(key.length - 4)}',
         'enabled': true,
         'health': 'ready',
@@ -46,12 +51,18 @@ class FakeGeminiKeyManagementApi implements GeminiKeyManagementApi {
   Future<Map<String, dynamic>> createKey({
     required String label,
     required String apiKey,
+    String? project,
   }) async {
     calls.add('create');
     if (failSave) throw StateError('Server rejected the submitted key.');
     lastCreatedKey = apiKey;
     activated = true;
-    final metadata = _metadata('key-${records.length + 1}', label, apiKey);
+    final metadata = _metadata(
+      'key-${records.length + 1}',
+      label,
+      apiKey,
+      project: project,
+    );
     records.add(metadata);
     return <String, dynamic>{'ok': true, 'key': metadata};
   }
@@ -61,6 +72,7 @@ class FakeGeminiKeyManagementApi implements GeminiKeyManagementApi {
     String id, {
     String? label,
     String? apiKey,
+    String? project,
   }) async {
     calls.add('update');
     lastUpdatedKey = apiKey;
@@ -68,8 +80,12 @@ class FakeGeminiKeyManagementApi implements GeminiKeyManagementApi {
     if (index < 0) throw StateError('Not found');
     final old = records[index];
     final key = apiKey ?? 'fake-default-key-0000';
-    records[index] = _metadata(id, label ?? old['label'] as String, key)
-      ..['enabled'] = old['enabled'];
+    records[index] = _metadata(
+      id,
+      label ?? old['label'] as String,
+      key,
+      project: project ?? old['project'] as String?,
+    )..['enabled'] = old['enabled'];
     return <String, dynamic>{'ok': true, 'key': records[index]};
   }
 

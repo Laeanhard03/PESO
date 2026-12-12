@@ -42,6 +42,20 @@ function validateLabel(value) {
   return label;
 }
 
+// Optional administrator-supplied Google Cloud project name so keys from
+// separate projects can be told apart in the admin UI. This is descriptive
+// metadata only; it is never used to verify or bypass provider quota.
+function validateProjectLabel(value) {
+  if (value == null) return null;
+  if (typeof value !== 'string') throw new Error('Project name must be text.');
+  const project = value.trim();
+  if (!project) return null;
+  if (project.length > MAX_LABEL_LENGTH || /[\u0000-\u001f\u007f]/.test(project)) {
+    throw new Error('Project name must be 1 to 80 printable characters.');
+  }
+  return project;
+}
+
 function safeCategory(value) {
   const category = typeof value === 'string' ? value.trim() : '';
   return SAFE_ERROR_CATEGORIES.has(category) ? category : 'unknown_upstream_failure';
@@ -155,9 +169,10 @@ export function createMongoGeminiKeyStore(db, {
     return toPublicOrNull(await getKeyRecord(id));
   }
 
-  async function createKey({ label, apiKey, actorUid }) {
+  async function createKey({ label, apiKey, project, actorUid }) {
     const actor = safeActorUid(actorUid);
     const safeLabel = validateLabel(label);
+    const safeProject = validateProjectLabel(project);
     const key = validateApiKeyInput(apiKey);
     const id = new ObjectId();
     const idString = id.toHexString();
@@ -170,6 +185,7 @@ export function createMongoGeminiKeyStore(db, {
     const record = {
       _id: id,
       label: safeLabel,
+      project: safeProject,
       ...encrypted,
       enabled: true,
       health: 'ready',
@@ -217,6 +233,9 @@ export function createMongoGeminiKeyStore(db, {
       updatedBy: actor,
     };
     if (Object.hasOwn(changes, 'label')) set.label = validateLabel(changes.label);
+    if (Object.hasOwn(changes, 'project')) {
+      set.project = validateProjectLabel(changes.project);
+    }
     if (Object.hasOwn(changes, 'apiKey')) {
       const key = validateApiKeyInput(changes.apiKey);
       Object.assign(set, encryptApiKey({
@@ -229,7 +248,7 @@ export function createMongoGeminiKeyStore(db, {
       set.lastErrorCategory = null;
     }
     if (Object.keys(set).length <= 2) {
-      throw new Error('Provide a key label or replacement key.');
+      throw new Error('Provide a key label, project, or replacement key.');
     }
     await keys.updateOne({ _id: objectId }, { $set: set });
     if (Object.hasOwn(changes, 'apiKey')) {

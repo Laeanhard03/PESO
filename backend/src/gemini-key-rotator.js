@@ -418,7 +418,29 @@ export function createGeminiKeyRotator({
                 retryAfterSeconds: failure.retryAfterSeconds,
                 at: toDate(now()),
               });
-              if (typeof store.markModelQuota === 'function') {
+            } catch {
+              // Do not mask the safe provider limit result with storage detail.
+            }
+
+            const quotaProject = typeof record.project === 'string'
+              ? record.project.trim()
+              : '';
+            if (quotaProject) {
+              // Keys that declare a distinct Google Cloud project have
+              // independent quota scopes, so one spent project must not end the
+              // whole request. Try the next eligible key; the exhausted key is
+              // already skipped for this model through its per-key quotaUntil.
+              lastFailure = failure;
+              if (attempts < attemptsLimit) {
+                await sleep(Math.min(250 * (2 ** (attempts - 1)), 1000));
+              }
+              continue;
+            }
+
+            // No project scope declared: keep the conservative behavior and do
+            // not rotate keys to bypass a shared project quota.
+            if (typeof store.markModelQuota === 'function') {
+              try {
                 await store.markModelQuota({
                   model: String(request?.model || ''),
                   retryAfterSeconds: failure.retryAfterSeconds,
@@ -426,9 +448,9 @@ export function createGeminiKeyRotator({
                   metric: failure.quotaMetric,
                   at: toDate(now()),
                 });
+              } catch {
+                // Preserve the provider result if quota bookkeeping is unavailable.
               }
-            } catch {
-              // Do not mask the safe provider limit result with storage detail.
             }
           }
           return safeFailure(failure, attempts);
@@ -462,6 +484,12 @@ export function createGeminiKeyRotator({
           await sleep(Math.min(250 * (2 ** (attempts - 1)), 1000));
         }
       }
+    }
+
+    if (lastFailure?.category === 'quota_limited') {
+      // Every eligible project-scoped key was exhausted for this model. Report
+      // the provider limit (429) so the caller can wait or use the fallback.
+      return safeFailure(lastFailure, attempts);
     }
 
     if (budgetExhausted && lastFailure?.action === 'failover') {
