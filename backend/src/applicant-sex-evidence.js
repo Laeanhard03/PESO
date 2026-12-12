@@ -11,12 +11,15 @@ export function explicitSexFromResumeText(raw) {
     source: 'uploaded_resume_pdf_text' };
 }
 
-export async function verifyUploadedResumeSex(artifacts, decodeBytes) {
+export async function verifyUploadedResumeSex(artifacts, decodeBytes, preExtractedText = null) {
   const pdf = (Array.isArray(artifacts) ? artifacts : []).find(
     item => item?.category === 'resume_upload' &&
       String(item?.mimeType || '').toLowerCase() === 'application/pdf'
   );
   if (!pdf) return null;
+  if (typeof preExtractedText === 'string') {
+    return preExtractedText.trim() ? explicitSexFromResumeText(preExtractedText) : null;
+  }
   try {
     const bytes = decodeBytes(pdf);
     if (bytes.length > 4 * 1024 * 1024 || bytes.length < 5) return null;
