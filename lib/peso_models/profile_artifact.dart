@@ -10,7 +10,7 @@ class ProfileArtifactInput {
     required this.mimeType,
     required this.bytes,
     this.storedArtifactId,
-    this.aiAllowed = true,
+    this.localProcessingAllowed = true,
   });
 
   final String fileName;
@@ -19,10 +19,11 @@ class ProfileArtifactInput {
   final Uint8List bytes;
 
   /// Owner-scoped GridFS ID returned by the authenticated upload API.
-  /// When present, Gemini requests send this ID rather than re-encoding bytes.
+  /// When present, extraction requests send this ID rather than re-encoding bytes.
   final String? storedArtifactId;
-  /// False when the applicant declined consent for AI document reading.
-  final bool aiAllowed;
+
+  /// False when the applicant declined consent for local document reading.
+  final bool localProcessingAllowed;
 
   ProfileArtifactInput withStoredArtifactId(String id) => ProfileArtifactInput(
     fileName: fileName,
@@ -30,23 +31,34 @@ class ProfileArtifactInput {
     mimeType: mimeType,
     bytes: bytes,
     storedArtifactId: id,
-    aiAllowed: aiAllowed,
+    localProcessingAllowed: localProcessingAllowed,
   );
 
-  /// Keep the original document for storage while withholding it from AI.
-  ProfileArtifactInput withoutAi() => ProfileArtifactInput(
+  /// Keep the original document for storage while withholding it from extraction.
+  ProfileArtifactInput withoutLocalProcessing() => ProfileArtifactInput(
     fileName: fileName,
     category: category,
     mimeType: mimeType,
     bytes: bytes,
     storedArtifactId: storedArtifactId,
-    aiAllowed: false,
+    localProcessingAllowed: false,
   );
 
-  /// Only an original uploaded resume is sent as file bytes to Gemini.
+  /// Re-enable extraction after the applicant gives local-processing consent.
+  ProfileArtifactInput withLocalProcessingConsent() => ProfileArtifactInput(
+    fileName: fileName,
+    category: category,
+    mimeType: mimeType,
+    bytes: bytes,
+    storedArtifactId: storedArtifactId,
+    localProcessingAllowed: true,
+  );
+
+  /// Only an original uploaded resume is included in profile extraction.
   /// Resume-builder templates contain example content, so send only their
   /// changed field text. NSRP PDFs may contain government identifiers.
-  bool get includeInAi => aiAllowed && category == 'resume_upload';
+  bool get includeInProfileExtraction =>
+      localProcessingAllowed && category == 'resume_upload';
 
   static ProfileArtifactInput? fromBridgePayload(Object? rawPayload) {
     if (rawPayload is! Map) return null;

@@ -1,8 +1,8 @@
-// Fills the NSRP Form 1 with suggestions that the JobKonek app's AI read from
-// the applicant's resume (sent as `autofill` in the "nsrp-prefill" message).
+// Fills the NSRP Form 1 with suggestions extracted from the applicant's resume
+// (sent as `autofill` in the "nsrp-prefill" message).
 // Rules: only EMPTY fields are filled (a name that only came from the account
 // may be replaced by the resume's name), nothing typed is overwritten, and every
-// filled control is marked with data-ai-filled so the applicant reviews it.
+// filled control gets a review mark so the applicant checks it before saving.
 
 import { educationChoices, experienceChoices, skillsChoices } from './applicantEssentials.js';
 
@@ -71,7 +71,7 @@ const setControlValue = (input, value) => {
 };
 
 /**
- * Applies AI suggestions to the printable NSRP controls in `root`.
+ * Applies resume suggestions to the printable NSRP controls in `root`.
  * Returns how many controls were filled.
  */
 export function applyNsrpAutofill(autofill, root = document) {
@@ -98,7 +98,7 @@ export function applyNsrpAutofill(autofill, root = document) {
   fillText(q('[data-prefill="middleName"]'), fields.middleName, { overAccount: true });
   fillText(q('[data-applicant-field="email"]'), fields.email);
   fillText(q('[data-applicant-field="phone"]'), fields.phone);
-  // The first present-address box is "House No./Street": the AI gives one line.
+  // The first present-address box is "House No./Street": the extractor gives one line.
   fillText(q('[data-nsrp-group="presentAddress"]'), fields.address);
   fillText(q('[data-applicant-field="city"]'), fields.city);
   fillText(q('[data-applicant-field="preferredOccupation"]'), fields.preferredOccupation);
@@ -165,7 +165,7 @@ export function religionChoice(text) {
   return found ? found[0] : 'Other';
 }
 
-/** Birthday, sex and religion suggested by the AI (only when stated). */
+/** Birthday, sex and religion suggested from the resume (only when stated). */
 export function autofillPersonal(autofill) {
   const raw = autofill?.personal && typeof autofill.personal === 'object'
     ? autofill.personal : {};
@@ -177,7 +177,7 @@ export function autofillPersonal(autofill) {
   };
 }
 
-/** Career answers suggested by the AI, limited to the form's own choices. */
+/** Career answers suggested from the resume, limited to the form's own choices. */
 export function autofillEssentials(autofill) {
   const raw = autofill?.essentials && typeof autofill.essentials === 'object'
     ? autofill.essentials : {};

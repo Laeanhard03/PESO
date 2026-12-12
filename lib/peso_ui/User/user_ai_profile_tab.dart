@@ -112,12 +112,12 @@ class UserAiProfileTab extends StatelessWidget {
                   title: translate(
                     aiExtractionUnavailable
                         ? 'Saved Profile & Forms'
-                        : 'AI Extracted Profile',
+                        : 'Resume & NSRP Details',
                   ),
                   description: translate(
                     aiExtractionUnavailable
-                        ? 'Review your submitted resume and saved NSRP Form 1. AI extraction can be retried.'
-                        : 'Review your AI-extracted background, submitted resume, and saved NSRP Form 1 details below.',
+                        ? 'Review your submitted resume and saved NSRP Form 1. Resume reading can be retried.'
+                        : 'Review the resume and NSRP details JobKonek extracted below.',
                   ),
                   eyebrow: 'A clearer picture of your strengths',
                   icon: Icons.auto_awesome_rounded,
@@ -149,7 +149,7 @@ class UserAiProfileTab extends StatelessWidget {
                     ),
                     if (_hasAiBackground)
                       jumpChip(
-                        'AI background',
+                        'Resume background',
                         Icons.auto_awesome_outlined,
                         backgroundAnchor,
                       ),
@@ -281,8 +281,8 @@ class UserAiProfileTab extends StatelessWidget {
               ),
               PesoStatusChip(
                 label: aiExtractionUnavailable
-                    ? 'AI extraction pending'
-                    : 'AI profile ready',
+                    ? 'Resume reading pending'
+                    : 'Resume details ready',
                 tone: aiExtractionUnavailable
                     ? PesoTone.warning
                     : PesoTone.info,
@@ -369,7 +369,7 @@ class UserAiProfileTab extends StatelessWidget {
               children: [
                 Text(
                   sourcesSaved
-                      ? 'Your source forms are saved. AI extraction and matching are unavailable or pending.'
+                      ? 'Your source forms are saved. Resume details could not be read yet; try reading them again.'
                       : 'Your source forms are available here but saving failed. Please save them again when connected.',
                   style: TextStyle(
                     color: context.pesoTextPrimary,
@@ -390,8 +390,8 @@ class UserAiProfileTab extends StatelessWidget {
                         : const Icon(Icons.refresh_rounded),
                     label: Text(
                       retryingAi
-                          ? 'Retrying AI extraction...'
-                          : 'Retry AI extraction',
+                          ? 'Reading resume details...'
+                          : 'Read resume again',
                     ),
                   ),
                 ],
@@ -452,9 +452,7 @@ class UserAiProfileTab extends StatelessWidget {
           ),
           const SizedBox(height: 20),
           _FieldLabel(
-            aiExtractionUnavailable
-                ? 'Biography (not AI generated)'
-                : 'AI Generated Bilingual Bio',
+            aiExtractionUnavailable ? 'Biography' : 'Bilingual profile summary',
           ),
           const SizedBox(height: 8),
           TextField(
@@ -490,8 +488,8 @@ class UserAiProfileTab extends StatelessWidget {
             children: [
               _FieldLabel(
                 aiExtractionUnavailable
-                    ? 'Skills pending AI extraction'
-                    : 'AI Extracted Skills',
+                    ? 'Skills not read yet'
+                    : 'Extracted Skills',
               ),
               if (onEditQualifications != null)
                 TextButton.icon(
@@ -506,7 +504,7 @@ class UserAiProfileTab extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            'AI-extracted qualifications must be verified from your submitted sources.',
+            'Extracted qualifications should be checked against your submitted sources.',
             style: TextStyle(color: context.pesoTextMuted, fontSize: 13),
           ),
           const SizedBox(height: 14),
@@ -550,8 +548,8 @@ class UserAiProfileTab extends StatelessWidget {
   Widget _buildAiBackgroundSection(BuildContext context) {
     final years = aiProfileData['yearsExperience'];
     return SectionWrapper(
-      title: 'AI Extracted Background',
-      subtitle: 'What the AI read from your resume and NSRP form.',
+      title: 'Resume & NSRP Details',
+      subtitle: 'What JobKonek extracted from your resume and NSRP form.',
       icon: Icons.auto_awesome_outlined,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -688,8 +686,7 @@ class UserAiProfileTab extends StatelessWidget {
                 const PesoEmptyState(
                   icon: Icons.folder_off_outlined,
                   title: 'No saved documents yet',
-                  message:
-                      'Make your resume and NSRP Form 1 to see them here.',
+                  message: 'Make your resume and NSRP Form 1 to see them here.',
                 )
               else
                 for (final artifact in artifacts)

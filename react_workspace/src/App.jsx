@@ -16,9 +16,9 @@ const GreenLabel = ({ children, className = '', required = false }) => (
     {required && <span aria-hidden="true" className="ml-0.5 font-black text-red-600">*</span>}
   </span>
 );
-// "AI" tag next to a career answer that was suggested from the resume.
-const AiTag = ({ show }) => show ? (
-  <span className="ml-2 inline-block rounded-full bg-sky-100 text-sky-800 border border-sky-300 px-2 py-0.5 text-[11px] font-bold align-middle">AI</span>
+// Tag career answers that were suggested from the applicant's resume.
+const ResumeTag = ({ show }) => show ? (
+  <span className="ml-2 inline-block rounded-full bg-sky-100 text-sky-800 border border-sky-300 px-2 py-0.5 text-[11px] font-bold align-middle">Resume</span>
 ) : null;
 
 export default function App() {
@@ -60,7 +60,7 @@ export default function App() {
   // the form until then so a late restore cannot overwrite what was typed.
   const prefillAppliedRef = useRef(false);
   const [waitingForSaved, setWaitingForSaved] = useState(isEmbeddedInApp);
-  // Fields filled by AI from the resume must be reviewed before saving.
+  // Fields suggested from the resume must be reviewed before saving.
   const [aiFilledCount, setAiFilledCount] = useState(0);
   const [aiEssentialKeys, setAiEssentialKeys] = useState([]);
   const [aiReviewed, setAiReviewed] = useState(false);
@@ -454,7 +454,7 @@ export default function App() {
       prefillAppliedRef.current = true;
       setWaitingForSaved(false);
       if (data.autofill && typeof data.autofill === 'object') {
-        // After saved answers (restored below) and their re-render, so AI
+        // After saved answers (restored below) and their re-render, so resume
         // suggestions only go into fields that are still empty.
         window.setTimeout(() => applyAiRef.current?.(data.autofill), 250);
       }
@@ -504,7 +504,7 @@ export default function App() {
         input.dispatchEvent(new Event('input', { bubbles: true }));
         input.dispatchEvent(new Event('change', { bubbles: true }));
       });
-      // Keep the "filled by AI" marks of a saved draft that was not reviewed yet.
+      // Keep resume-filled marks of a saved draft that was not reviewed yet.
       const aiIndexes = Array.isArray(data.formData?.aiFilled) ? data.formData.aiFilled : [];
       aiIndexes.slice(0, 400).forEach(position => {
         const control = controls[Number(position) - 1];
@@ -570,7 +570,7 @@ export default function App() {
   // Chrome has finished changing the selected option.
   const commitCareerChoice = (key, value, updateState) => {
     updateState(value);
-    // Changing an AI-suggested answer counts as checking it.
+    // Changing a resume-suggested answer counts as checking it.
     setAiEssentialKeys(previous => previous.filter(item => item !== key));
     if (!value.trim()) return;
     setMissingEssentials(previous => {
@@ -582,7 +582,7 @@ export default function App() {
     });
   };
 
-  // Puts AI suggestions into empty fields only and marks each one.
+  // Puts resume suggestions into empty fields only and marks each one.
   const applyAiSuggestions = autofill => {
     restoringRef.current = true;
     let count;
@@ -606,7 +606,7 @@ export default function App() {
       keys.push('skillsStage');
     }
     // Birthday, sex and religion are React-controlled: set them only when
-    // still empty, and mark their controls like the other AI-filled fields.
+    // still empty, and mark their controls like the other resume-filled fields.
     const personal = autofillPersonal(autofill);
     let personalCount = 0;
     const markControl = selector => {
@@ -632,7 +632,7 @@ export default function App() {
     document.dispatchEvent(new Event('input', { bubbles: true }));
   };
 
-  // Editing an AI-filled field counts as checking it: remove its blue mark.
+  // Editing a resume-filled field counts as checking it: remove its blue mark.
   useEffect(() => {
     const reviewed = event => {
       if (restoringRef.current) return;
@@ -1194,9 +1194,9 @@ export default function App() {
         <h2 className="font-bold text-xl text-slate-900 mt-1">Additional career details</h2>
         {aiFilledCount > 0 && (
           <div data-testid="ai-autofill-banner" className="text-sm text-sky-950 bg-sky-50 border border-sky-300 rounded-lg px-3 py-2 mt-2">
-            <strong>{aiFilledCount} {aiFilledCount === 1 ? 'field was' : 'fields were'} filled in by AI from your resume.</strong>{' '}
-            They have a <span className="font-bold text-sky-800">blue background</span> (and an “AI” tag here).
-            AI can make mistakes: check each one, correct it if needed, and fill in what is still empty.
+            <strong>{aiFilledCount} {aiFilledCount === 1 ? 'field was' : 'fields were'} filled in from your resume.</strong>{' '}
+            They have a <span className="font-bold text-sky-800">blue background</span> (and a “Resume” tag here).
+            These suggestions can be wrong or incomplete. Review each one, correct it if needed, and fill in what is still empty.
           </div>
         )}
         {essentialsFromResume && (
@@ -1212,7 +1212,7 @@ export default function App() {
 
         <div className="grid sm:grid-cols-2 gap-4 mt-4">
           <label className="text-sm font-semibold text-slate-800">
-            Highest education / currently studying<AiTag show={aiEssentialKeys.includes('education')} />
+            Highest education / currently studying<ResumeTag show={aiEssentialKeys.includes('education')} />
             <select aria-label="Highest education" data-testid="career-education-select" data-applicant-field="education"
               value={careerEducation}
               onInput={event => commitCareerChoice('education', event.currentTarget.value, setCareerEducation)}
@@ -1226,7 +1226,7 @@ export default function App() {
             </output>
           </label>
           <label className="text-sm font-semibold text-slate-800">
-            Work experience<AiTag show={aiEssentialKeys.includes('experience')} />
+            Work experience<ResumeTag show={aiEssentialKeys.includes('experience')} />
             <select aria-label="Work experience status" data-testid="career-experience-select" data-applicant-field="experience"
               value={experienceStatus}
               onInput={event => commitCareerChoice('experience', event.currentTarget.value, setExperienceStatus)}
@@ -1240,7 +1240,7 @@ export default function App() {
             </output>
           </label>
           <label className="text-sm font-semibold text-slate-800 sm:col-span-2">
-            Skills or training<AiTag show={aiEssentialKeys.includes('skillsStage')} />
+            Skills or training<ResumeTag show={aiEssentialKeys.includes('skillsStage')} />
             <select aria-label="Skills stage" data-testid="career-skills-select" data-applicant-field="skillsStage"
               value={skillsStage}
               onInput={event => commitCareerChoice('skillsStage', event.currentTarget.value, setSkillsStage)}
@@ -1801,7 +1801,7 @@ export default function App() {
               <input type="checkbox" data-testid="ai-review-confirm" className="mt-0.5 h-6 w-6 shrink-0"
                 checked={aiReviewed}
                 onChange={event => { setAiReviewed(event.currentTarget.checked); setAiReviewError(false); }} />
-              <span>I checked the blue AI-filled fields and corrected any mistakes.</span>
+              <span>I reviewed the blue fields filled from my resume and corrected any mistakes.</span>
             </label>
           )}
           {submitError && (

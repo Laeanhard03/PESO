@@ -2,7 +2,8 @@ import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb, TargetPlatform;
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:camera/camera.dart';
@@ -82,7 +83,7 @@ class _AuthPageState extends State<AuthPage> {
       defaultTargetPlatform == TargetPlatform.iOS;
 
   /// Values captured by the register form (or resolved from the signed-in
-  /// account) that the resume builder, the AI extractor, and the NSRP form
+  /// account) that the resume builder, local resume reader, and NSRP form
   /// must inherit.
   Map<String, String> _registrationIdentity = const <String, String>{};
   RegistrationVerificationRequest? _verificationRequest;
@@ -152,7 +153,7 @@ class _AuthPageState extends State<AuthPage> {
   }
 
   /// Stores the original owner-scoped resume bytes before the non-persisting
-  /// AI preview. Returns false when the upload did not go through.
+  /// local extraction preview. Returns false when the upload did not go through.
   Future<String?> _storeUploadedResume(ProfileArtifactInput uploaded) async {
     try {
       final stored = await ProfileArtifactService.saveArtifacts([uploaded]);
@@ -192,7 +193,7 @@ class _AuthPageState extends State<AuthPage> {
     }
   }
 
-  /// Checks the picked resume before anything is uploaded or read by AI.
+  /// Checks the picked resume before anything is uploaded or read on the PESO server.
   /// Returns a message for the applicant, or null when the file is usable.
   String? _resumeFileProblem(PlatformFile file) {
     final bytes = file.bytes;
@@ -202,17 +203,20 @@ class _AuthPageState extends State<AuthPage> {
     if (bytes.length > ProfileArtifactService.maxArtifactBytes) {
       return 'That file is too large. Choose a PDF, JPG or PNG under 20 MB.';
     }
-    final isPdf = bytes.length >= 5 &&
+    final isPdf =
+        bytes.length >= 5 &&
         bytes[0] == 0x25 &&
         bytes[1] == 0x50 &&
         bytes[2] == 0x44 &&
         bytes[3] == 0x46;
-    final isPng = bytes.length >= 4 &&
+    final isPng =
+        bytes.length >= 4 &&
         bytes[0] == 0x89 &&
         bytes[1] == 0x50 &&
         bytes[2] == 0x4e &&
         bytes[3] == 0x47;
-    final isJpg = bytes.length >= 3 &&
+    final isJpg =
+        bytes.length >= 3 &&
         bytes[0] == 0xff &&
         bytes[1] == 0xd8 &&
         bytes[2] == 0xff;
@@ -308,7 +312,8 @@ class _AuthPageState extends State<AuthPage> {
         builder: (_) => const _ResumeCameraCaptureDialog(),
       );
       if (!mounted || bytes == null) return;
-      if (bytes.isEmpty || bytes.length > ProfileArtifactService.maxArtifactBytes) {
+      if (bytes.isEmpty ||
+          bytes.length > ProfileArtifactService.maxArtifactBytes) {
         AppToast.warning(
           context,
           'The captured image must be no larger than 20 MB. Please retake it or choose a smaller image.',
@@ -348,7 +353,7 @@ class _AuthPageState extends State<AuthPage> {
     }
   }
 
-  /// Resume builder finished: with consent, the AI reads the finished resume
+  /// Resume builder finished: with consent, the PESO server reads the resume
   /// text and its findings pre-fill the NSRP form.
   Future<void> _continueAfterBuiltResume({
     required BuildContext builderContext,
@@ -362,156 +367,154 @@ class _AuthPageState extends State<AuthPage> {
       builderContext,
       rawText: resumeText.isEmpty ? '' : '--- RESUME BUILDER ---\n$resumeText',
       source: 'resume_builder',
+      profileWillBeSaved: true,
     );
-    // Declined consent: the resume text is not sent to the AI later either.
+    // Declined consent: the resume text is not processed for suggestions later either.
     final aiResumeText = read.consented ? resumeText : '';
     navigator.pushReplacement(
-                MaterialPageRoute(
-                  builder: (context) => PesoRegistrationWizard(
-                    initialValues: identity,
-                    aiAutofill: read.autofill,
-                    verifiedResumeSex: explicitResumeSex(resumeText),
-                    // Education/experience/skills were just answered in the
-                    // resume builder; do not ask for them again.
-                    knownEssentials: _asStringMap(
-                      resumeData['applicantEssentials'],
-                    ),
-                    onComplete: (pesoPayload) {
-                      final pesoFormData = _asStringMap(
-                        pesoPayload['formData'],
-                      );
-                      final pesoText = _aiTextFromPayload(pesoPayload);
-                      final pesoArtifact =
-                          ProfileArtifactInput.fromBridgePayload(
-                            pesoPayload['artifact'],
-                          );
-                      if (pesoArtifact != null) artifacts.add(pesoArtifact);
+      MaterialPageRoute(
+        builder: (context) => PesoRegistrationWizard(
+          initialValues: identity,
+          aiAutofill: read.autofill,
+          verifiedResumeSex: consentedResumeSex(
+            resumeText,
+            processingAllowed: read.consented,
+          ),
+          // Education/experience/skills were just answered in the
+          // resume builder; do not ask for them again.
+          knownEssentials: _asStringMap(resumeData['applicantEssentials']),
+          onComplete: (pesoPayload) {
+            final pesoFormData = _asStringMap(pesoPayload['formData']);
+            final pesoText = _aiTextFromPayload(pesoPayload);
+            final pesoArtifact = ProfileArtifactInput.fromBridgePayload(
+              pesoPayload['artifact'],
+            );
+            if (pesoArtifact != null) artifacts.add(pesoArtifact);
 
-                      final supplementalText = <String>[
-                        if (aiResumeText.isNotEmpty)
-                          '--- RESUME BUILDER ---\n$aiResumeText',
-                        if (pesoText.isNotEmpty)
-                          '--- NSRP FORM (sensitive ID numbers removed) ---\n$pesoText',
-                      ].join('\n\n');
+            final supplementalText = <String>[
+              if (aiResumeText.isNotEmpty)
+                '--- RESUME BUILDER ---\n$aiResumeText',
+              if (pesoText.isNotEmpty)
+                '--- NSRP FORM (sensitive ID numbers removed) ---\n$pesoText',
+            ].join('\n\n');
 
-                      navigator.pushReplacement(
-                        MaterialPageRoute(
-                          builder: (context) => AIProcessingScreen(
-                            artifacts: List<ProfileArtifactInput>.unmodifiable(
-                              artifacts,
-                            ),
-                            rawTextData: supplementalText,
-                            resumeData: resumeData,
-                            pesoFormData: pesoFormData,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
+            navigator.pushReplacement(
+              MaterialPageRoute(
+                builder: (context) => AIProcessingScreen(
+                  artifacts: List<ProfileArtifactInput>.unmodifiable(artifacts),
+                  rawTextData: supplementalText,
+                  resumeData: resumeData,
+                  pesoFormData: pesoFormData,
                 ),
-              );
+              ),
+            );
+          },
+        ),
+      ),
+    );
   }
 
-  /// Uploaded resume: with consent, the AI reads the file and its findings
+  /// Uploaded resume: with consent, the PESO server reads the file and its findings
   /// pre-fill the NSRP form.
   Future<void> _continueWithUploadedResume({
     required NavigatorState navigator,
     required Map<String, String> identity,
     required PlatformFile platformFile,
   }) async {
-      final extension = (platformFile.extension ?? 'pdf').toLowerCase();
-      final uploaded = ProfileArtifactInput(
-        fileName: platformFile.name,
-        category: 'resume_upload',
-        mimeType: _mimeTypeForExtension(extension),
-        bytes: platformFile.bytes!,
-      );
+    final extension = (platformFile.extension ?? 'pdf').toLowerCase();
+    final uploaded = ProfileArtifactInput(
+      fileName: platformFile.name,
+      category: 'resume_upload',
+      mimeType: _mimeTypeForExtension(extension),
+      bytes: platformFile.bytes!,
+    );
 
-      // With the applicant's consent (RA 10173), read the uploaded resume
-      // through the existing Gemini reader and turn what it found into
-      // suggestions for the NSRP form. Nothing is saved to the profile yet.
-      var uploadedArtifactId = '';
-      final read = await readResumeForNsrpAutofill(
-        context,
-        artifacts: <ProfileArtifactInput>[uploaded],
-        source: 'resume_upload',
-        prepareArtifacts: () async {
-          final artifactId = await _storeUploadedResume(uploaded);
-          if (artifactId == null) return null;
-          uploadedArtifactId = artifactId;
-          return <ProfileArtifactInput>[
-            uploaded.withStoredArtifactId(artifactId),
-          ];
-        },
+    // With the applicant's consent (RA 10173), read the uploaded resume
+    // through the built-in document reader and turn what it found into
+    // suggestions for the NSRP form. Nothing is saved to the profile yet.
+    var uploadedArtifactId = '';
+    final read = await readResumeForNsrpAutofill(
+      context,
+      artifacts: <ProfileArtifactInput>[uploaded],
+      source: 'resume_upload',
+      profileWillBeSaved: true,
+      prepareArtifacts: () async {
+        final artifactId = await _storeUploadedResume(uploaded);
+        if (artifactId == null) return null;
+        uploadedArtifactId = artifactId;
+        return <ProfileArtifactInput>[
+          uploaded.withStoredArtifactId(artifactId),
+        ];
+      },
+    );
+    if (!mounted) return;
+    // Declined consent: the file remains saved, but is excluded from extraction.
+    final storedResume = uploadedArtifactId.isEmpty
+        ? uploaded
+        : uploaded.withStoredArtifactId(uploadedArtifactId);
+    final artifacts = <ProfileArtifactInput>[
+      read.consented ? storedResume : storedResume.withoutLocalProcessing(),
+    ];
+    final extractedProfile = read.extracted;
+    final sourceReading = extractedProfile['_sourceReading'];
+    if (sourceReading is Map && sourceReading['imageOcr'] is Map) {
+      final imageOcr = Map<String, dynamic>.from(
+        sourceReading['imageOcr'] as Map,
       );
-      if (!mounted) return;
-      // Declined consent: the file is still saved, but never sent to the AI.
-      final storedResume = uploadedArtifactId.isEmpty
-          ? uploaded
-          : uploaded.withStoredArtifactId(uploadedArtifactId);
-      final artifacts = <ProfileArtifactInput>[
-        read.consented ? storedResume : storedResume.withoutAi(),
-      ];
-      final extractedProfile = read.extracted;
-      final sourceReading = extractedProfile['_sourceReading'];
-      if (sourceReading is Map && sourceReading['imageOcr'] is Map) {
-        final imageOcr = Map<String, dynamic>.from(
-          sourceReading['imageOcr'] as Map,
+      final imageCount = int.tryParse('${imageOcr['imageCount'] ?? 0}') ?? 0;
+      final readableImages =
+          int.tryParse('${imageOcr['readableImages'] ?? 0}') ?? 0;
+      if (imageCount > 0 && readableImages < imageCount) {
+        AppToast.warning(
+          context,
+          readableImages == 0
+              ? 'Resume photo text could not be independently verified. Review the document yourself before relying on AI matching.'
+              : 'Only $readableImages of $imageCount resume photo(s) could be independently verified. Review the remaining page(s) before relying on AI matching.',
+          duration: const Duration(seconds: 10),
         );
-        final imageCount = int.tryParse('${imageOcr['imageCount'] ?? 0}') ?? 0;
-        final readableImages =
-            int.tryParse('${imageOcr['readableImages'] ?? 0}') ?? 0;
-        if (imageCount > 0 && readableImages < imageCount) {
-          AppToast.warning(
-            context,
-            readableImages == 0
-                ? 'Resume photo text could not be independently verified. Review the document yourself before relying on AI matching.'
-                : 'Only $readableImages of $imageCount resume photo(s) could be independently verified. Review the remaining page(s) before relying on AI matching.',
-            duration: const Duration(seconds: 10),
-          );
-        }
       }
-      final nsrpIdentity = _nsrpIdentityFromExtraction(
-        extractedProfile,
-        identity,
-      );
+    }
+    final nsrpIdentity = _nsrpIdentityFromExtraction(
+      extractedProfile,
+      identity,
+    );
 
-      if (mounted) {
-        navigator.pushReplacement(
-          MaterialPageRoute(
-            builder: (context) => PesoRegistrationWizard(
-              initialValues: nsrpIdentity,
-              aiAutofill: read.autofill,
-              verifiedResumeSex: verifiedResumeSex(extractedProfile),
-              onComplete: (pesoPayload) {
-                final pesoFormData = _asStringMap(pesoPayload['formData']);
-                final pesoText = _aiTextFromPayload(pesoPayload);
-                final pesoArtifact = ProfileArtifactInput.fromBridgePayload(
-                  pesoPayload['artifact'],
-                );
-                if (pesoArtifact != null) artifacts.add(pesoArtifact);
+    if (mounted) {
+      navigator.pushReplacement(
+        MaterialPageRoute(
+          builder: (context) => PesoRegistrationWizard(
+            initialValues: nsrpIdentity,
+            aiAutofill: read.autofill,
+            verifiedResumeSex: verifiedResumeSex(extractedProfile),
+            onComplete: (pesoPayload) {
+              final pesoFormData = _asStringMap(pesoPayload['formData']);
+              final pesoText = _aiTextFromPayload(pesoPayload);
+              final pesoArtifact = ProfileArtifactInput.fromBridgePayload(
+                pesoPayload['artifact'],
+              );
+              if (pesoArtifact != null) artifacts.add(pesoArtifact);
 
-                navigator.pushReplacement(
-                  MaterialPageRoute(
-                    builder: (context) => AIProcessingScreen(
-                      artifacts: List<ProfileArtifactInput>.unmodifiable(
-                        artifacts,
-                      ),
-                      rawTextData: pesoText,
-                      resumeData: <String, dynamic>{
-                        'documentType': 'Uploaded Resume',
-                        'fileName': platformFile.name,
-                        'fileExtension': extension,
-                      },
-                      pesoFormData: pesoFormData,
+              navigator.pushReplacement(
+                MaterialPageRoute(
+                  builder: (context) => AIProcessingScreen(
+                    artifacts: List<ProfileArtifactInput>.unmodifiable(
+                      artifacts,
                     ),
+                    rawTextData: pesoText,
+                    resumeData: <String, dynamic>{
+                      'documentType': 'Uploaded Resume',
+                      'fileName': platformFile.name,
+                      'fileExtension': extension,
+                    },
+                    pesoFormData: pesoFormData,
                   ),
-                );
-              },
-            ),
+                ),
+              );
+            },
           ),
-        );
-      }
+        ),
+      );
+    }
   }
 
   void _requireRegistrationVerification(
@@ -596,8 +599,10 @@ class _AuthPageState extends State<AuthPage> {
   }
 
   Future<void> _resendVerificationEmail({bool automatic = false}) async {
-    if (_sendingVerification || _verificationCooldownRemaining > Duration.zero) {
-      if (!automatic && mounted &&
+    if (_sendingVerification ||
+        _verificationCooldownRemaining > Duration.zero) {
+      if (!automatic &&
+          mounted &&
           _verificationCooldownRemaining > Duration.zero) {
         AppToast.info(
           context,
@@ -802,7 +807,7 @@ class _AuthPageState extends State<AuthPage> {
     }
   }
 
-  /// Registration data inherited by the resume builder, the AI extractor, and
+  /// Registration data inherited by the resume builder, local resume reader, and
   /// the NSRP form. Values captured by the register form are preferred; when
   /// they are missing (for example after a Google sign-up), they are resolved
   /// from the authenticated PESO profile and the Firebase account.
@@ -1389,7 +1394,8 @@ class _AuthPageState extends State<AuthPage> {
               : 'Resend verification email',
           variant: PesoButtonVariant.secondary,
           loading: _sendingVerification,
-          onPressed: _verificationBusy ||
+          onPressed:
+              _verificationBusy ||
                   _sendingVerification ||
                   _verificationCooldownRemaining > Duration.zero
               ? null
@@ -1508,7 +1514,9 @@ class _AuthPageState extends State<AuthPage> {
           const SizedBox(height: 10),
           PesoButton(
             key: const Key('resume-camera-capture'),
-            label: _isCapturingResume ? 'Opening camera…' : 'Photograph my resume',
+            label: _isCapturingResume
+                ? 'Opening camera…'
+                : 'Photograph my resume',
             icon: Icons.camera_alt_outlined,
             variant: PesoButtonVariant.secondary,
             loading: _isCapturingResume,
@@ -2177,7 +2185,6 @@ class _AuthVideoBackgroundState extends State<_AuthVideoBackground>
     );
   }
 }
-
 
 class _ResumeCameraCaptureDialog extends StatefulWidget {
   const _ResumeCameraCaptureDialog();

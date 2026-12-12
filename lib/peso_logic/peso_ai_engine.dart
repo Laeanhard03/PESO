@@ -1,12 +1,20 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 
 import '../peso_models/profile_artifact.dart';
 import '../peso_services/peso_api_client.dart';
 
+typedef ProfileExtractionRequest = Future<Map<String, dynamic>> Function({
+  required String rawText,
+  required List<Map<String, dynamic>> artifacts,
+  required List<String> artifactIds,
+  required bool persist,
+  required bool localOnly,
+});
+
 /// Extracts supported profile facts through the authenticated server-side
-/// MongoDB-backed PESO API. Gemini credentials never enter the Flutter runtime.
+/// PESO API's built-in PDF and image readers. Extraction stays server-side.
 class PesoAIEngine {
   // Inline base64 bodies must stay below Vercel Functions' 4.5 MB request
   // limit. Normal onboarding uploads use owner-scoped GridFS IDs instead.
@@ -16,12 +24,14 @@ class PesoAIEngine {
     required List<ProfileArtifactInput> artifacts,
     String? rawText,
     bool persist = true,
+    required bool localOnly,
+    @visibleForTesting ProfileExtractionRequest? requestProfile,
   }) async {
     final supplementalText = rawText?.trim() ?? '';
     final includedArtifacts = artifacts
         .where(
           (item) =>
-              item.includeInAi &&
+              item.includeInProfileExtraction &&
               item.bytes.isNotEmpty &&
               _isSupportedMimeType(item.mimeType),
         )
@@ -55,19 +65,20 @@ class PesoAIEngine {
     }
 
     debugPrint(
-      '[PESO AI] Sending profile request to the authenticated PESO API (${encodedArtifacts.length} inline resume attachment(s), ${storedArtifactIds.length} stored resume reference(s)).',
+      '[PESO Reader] Sending profile request to the authenticated PESO API (${encodedArtifacts.length} inline resume attachment(s), ${storedArtifactIds.length} stored resume reference(s)).',
     );
-    final response = await PesoApiClient.extractProfile(
+    final response = await (requestProfile ?? PesoApiClient.extractProfile)(
       rawText: supplementalText,
       artifacts: encodedArtifacts,
       artifactIds: storedArtifactIds,
       persist: persist,
+      localOnly: localOnly,
     );
     final profile = response['profile'];
     if (profile is! Map) {
       throw StateError('The PESO API returned an invalid extracted profile.');
     }
-    debugPrint('[PESO AI] Secure profile extraction completed.');
+    debugPrint('[PESO Reader] Secure profile extraction completed.');
     final result = Map<String, dynamic>.from(profile);
     final sourceReading = response['sourceReading'];
     if (sourceReading is Map) {

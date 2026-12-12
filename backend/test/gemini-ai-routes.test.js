@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { Readable, Writable } from 'node:stream';
 import { ObjectId } from 'mongodb';
+import { PDFDocument, StandardFonts } from 'pdf-lib';
 
 import { app, state } from '../server.js';
 
@@ -272,7 +273,7 @@ test('profile extraction routes through the rotator and persists returned profil
   calls.length = 0;
   const result = await request('/api/ai/profile', {
     method: 'POST',
-    body: { rawText: 'A test applicant with typing experience.' },
+    body: { rawText: 'A test applicant with typing experience.', localOnly: false },
   });
   assert.equal(result.status, 200);
   assert.equal(result.body.ok, true);
@@ -285,6 +286,20 @@ test('profile extraction routes through the rotator and persists returned profil
   assert.equal(stored.aiProfile.fullName, 'Example Applicant');
   assert.ok(['ready', 'no_live_jobs', 'unavailable'].includes(result.body.jobMatching?.status));
   assert.equal(stored.latestAiJobMatch?.status, result.body.jobMatching.status);
+});
+
+test('profile extraction defaults to local reading when the provider mode is omitted', async () => {
+  calls.length = 0;
+  const result = await request('/api/ai/profile', {
+    method: 'POST',
+    body: { rawText: 'Skills: Carpentry, tailoring', persist: false },
+  });
+
+  assert.equal(result.status, 200);
+  assert.equal(result.body.saved, false);
+  assert.equal(calls.length, 0, 'omitting a provider mode must not fall back to Gemini');
+  assert.deepEqual(result.body.profile.skills, ['Carpentry', 'tailoring']);
+  assert.deepEqual(result.body.aiMatchingExtraction.sourceEvidenceTypes, ['applicant_form_text']);
 });
 
 test('applicant source or education edits invalidate the cached AI match without altering account identity', async () => {
@@ -474,14 +489,14 @@ test('large resume uploads use bounded chunks and owner-scoped GridFS IDs for Ge
   const denied = await request('/api/ai/profile', {
     token: 'test-other-user-token',
     method: 'POST',
-    body: { artifactIds: [artifactId], persist: false },
+    body: { artifactIds: [artifactId], localOnly: true, persist: false },
   });
   assert.equal(denied.status, 404);
   assert.equal(calls.length, 0);
 
   const extracted = await request('/api/ai/profile', {
     method: 'POST',
-    body: { artifactIds: [artifactId], persist: false },
+    body: { artifactIds: [artifactId], persist: false, localOnly: false },
   });
   assert.equal(extracted.status, 200);
   assert.equal(extracted.body.saved, false);
@@ -529,6 +544,7 @@ test('photographed resumes use independent OCR text to verify Gemini qualificati
           base64: imageBytes.toString('base64'),
         }],
         persist: false,
+        localOnly: false,
       },
     });
     assert.equal(result.status, 200);
@@ -574,6 +590,7 @@ test('low-confidence resume OCR cannot verify Gemini-only claims for matching', 
           base64: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).toString('base64'),
         }],
         persist: false,
+        localOnly: false,
       },
     });
     assert.equal(result.status, 200);
@@ -619,6 +636,7 @@ test('photographed resume OCR evidence is persisted for Go matching', async () =
           fileName: 'resume-photo.jpg', category: 'resume_upload', mimeType: 'image/jpeg',
           base64: Buffer.from([0xff, 0xd8, 0xff, 0x01]).toString('base64'),
         }],
+        localOnly: false,
       },
     });
     assert.equal(result.status, 200);
@@ -652,7 +670,7 @@ test('resume absorption preview returns the extracted profile without persisting
     const before = await users.findOne({ uid: 'gemini-integration-user' });
     const result = await request('/api/ai/profile', {
       method: 'POST',
-      body: { rawText: 'Preview this resume only.', persist: false },
+      body: { rawText: 'Preview this resume only.', persist: false, localOnly: false },
     });
     assert.equal(result.status, 200);
     assert.equal(result.body.ok, true);
@@ -670,6 +688,176 @@ test('resume absorption preview returns the extracted profile without persisting
     assert.equal(calls[0].payload.parts[0].text.includes('phoneNumber'), true);
   } finally {
     state.geminiProviderOverride = originalProvider;
+  }
+});
+
+test('local-only resume extraction maps local OCR text to a reviewable profile without calling Gemini or persisting', async () => {
+  calls.length = 0;
+  const originalOcr = state.resumeImageOcrOverride;
+  const users = state.db.collection('users');
+  const before = await users.findOne({ uid: 'gemini-integration-user' });
+  state.resumeImageOcrOverride = async () => [{
+    status: 'readable',
+    text: [
+      'Jordan Rivera',
+      'Email: jordan.rivera@example.test',
+      'Phone: 09171234567',
+      'Address: Barangay San Jose, Rodriguez, Rizal',
+      'EDUCATION',
+      'Bachelor of Science in Information Technology - Montalban College, 2022',
+      'SKILLS',
+      'Data entry, MS Excel, customer service',
+      'WORK EXPERIENCE',
+      'Office Assistant at Valley Service Center, 2022-2024',
+    ].join('\n'),
+    confidence: 96,
+    preparedBytes: Buffer.from('optimized-resume-image'),
+  }];
+  try {
+    const result = await request('/api/ai/profile', {
+      method: 'POST',
+      body: {
+        localOnly: true,
+        persist: false,
+        artifacts: [{
+          fileName: 'resume-photo.png', category: 'resume_upload', mimeType: 'image/png',
+          base64: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1]).toString('base64'),
+        }],
+      },
+    });
+    assert.equal(result.status, 200);
+    assert.equal(result.body.saved, false);
+    assert.equal(calls.length, 0, 'local-only extraction must not invoke the Gemini provider');
+    assert.equal(result.body.profile.fullName, 'Jordan Rivera');
+    assert.equal(result.body.profile.email, 'user@example.test', 'account email remains authoritative');
+    assert.equal(result.body.profile.phoneNumber, '09171234567');
+    assert.deepEqual(result.body.profile.skills, ['Data entry', 'MS Excel', 'customer service']);
+    assert.deepEqual(result.body.profile.education, [
+      'Bachelor of Science in Information Technology - Montalban College, 2022',
+    ]);
+    assert.equal(result.body.profile.employmentHistory[0], 'Office Assistant at Valley Service Center, 2022-2024');
+    assert.deepEqual(result.body.aiMatchingExtraction.sourceEvidenceTypes, ['resume_image_ocr']);
+    assert.equal(result.body.sourceReading.textEvidenceAvailable, true);
+    const after = await users.findOne({ uid: 'gemini-integration-user' });
+    assert.deepEqual(after?.aiProfile, before?.aiProfile ?? {}, 'preview must not persist extracted fields');
+  } finally {
+    state.resumeImageOcrOverride = originalOcr;
+  }
+});
+
+test('local-only PDF resume extraction transfers embedded text without Gemini', async () => {
+  calls.length = 0;
+  const pdf = await PDFDocument.create();
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  pdf.addPage([612, 792]).drawText([
+    'Maria Clara Santos',
+    'Email: maria.santos@example.test',
+    'Phone: 09181234567',
+    'Address: Barangay San Isidro, Rodriguez, Rizal',
+    'EDUCATION',
+    'Bachelor of Science in Accountancy - Eastwood College, 2023',
+    'SKILLS',
+    'Bookkeeping, MS Excel, customer service',
+  ].join('\n'), { x: 36, y: 750, size: 12, font, lineHeight: 16 });
+  const bytes = Buffer.from(await pdf.save());
+
+  const result = await request('/api/ai/profile', {
+    method: 'POST',
+    body: {
+      localOnly: true,
+      persist: false,
+      artifacts: [{
+        fileName: 'resume.pdf', category: 'resume_upload', mimeType: 'application/pdf',
+        base64: bytes.toString('base64'),
+      }],
+    },
+  });
+
+  assert.equal(result.status, 200);
+  assert.equal(result.body.saved, false);
+  assert.equal(calls.length, 0, 'local-only PDF extraction must not invoke Gemini');
+  assert.equal(result.body.sourceReading.resumePdfReading.status, 'complete');
+  assert.equal(result.body.profile.fullName, 'Maria Clara Santos');
+  assert.equal(result.body.profile.phoneNumber, '09181234567');
+  assert.deepEqual(result.body.profile.skills, ['Bookkeeping', 'MS Excel', 'customer service']);
+  assert.deepEqual(result.body.profile.education, [
+    'Bachelor of Science in Accountancy - Eastwood College, 2023',
+  ]);
+});
+
+test('local-only extraction ignores low-confidence OCR instead of filling guessed fields', async () => {
+  calls.length = 0;
+  const originalOcr = state.resumeImageOcrOverride;
+  state.resumeImageOcrOverride = async () => [{
+    status: 'low_confidence',
+    text: 'Name: Unclear Person\nPhone: 09170000000\nSkills: Carpentry',
+    confidence: 22,
+  }];
+  try {
+    const result = await request('/api/ai/profile', {
+      method: 'POST',
+      body: {
+        localOnly: true,
+        persist: false,
+        artifacts: [{
+          fileName: 'blurry-resume.png', category: 'resume_upload', mimeType: 'image/png',
+          base64: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1]).toString('base64'),
+        }],
+      },
+    });
+    assert.equal(result.status, 200);
+    assert.equal(calls.length, 0);
+    assert.equal(result.body.sourceReading.imageOcr.status, 'low_confidence');
+    assert.equal(result.body.sourceReading.textEvidenceAvailable, false);
+    assert.equal(result.body.profile.phoneNumber, '');
+    assert.deepEqual(result.body.profile.skills, []);
+    assert.equal(result.body.profile.fullNameFromAccount, true);
+  } finally {
+    state.resumeImageOcrOverride = originalOcr;
+  }
+});
+
+test('local-only persistent extraction rejects unreadable files before changing the profile', async () => {
+  calls.length = 0;
+  const originalOcr = state.resumeImageOcrOverride;
+  const users = state.db.collection('users');
+  const uid = 'gemini-integration-user';
+  const originalUser = await users.findOne({ uid });
+  await users.deleteOne({ uid });
+  await users.insertOne({
+    uid,
+    firstName: 'Gemini',
+    lastName: 'Integration',
+    email: 'user@example.test',
+    aiProfile: { preserved: true },
+    aiExtractionStatus: 'completed',
+  });
+  state.resumeImageOcrOverride = async () => [{
+    status: 'low_confidence',
+    text: 'Name: Unclear Person\nPhone: 09170000000\nSkills: Carpentry',
+    confidence: 22,
+  }];
+  try {
+    const result = await request('/api/ai/profile', {
+      method: 'POST',
+      body: {
+        localOnly: true,
+        artifacts: [{
+          fileName: 'blurry-resume.png', category: 'resume_upload', mimeType: 'image/png',
+          base64: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1]).toString('base64'),
+        }],
+      },
+    });
+    assert.equal(result.status, 422);
+    assert.equal(result.body.error, 'resume_text_not_readable');
+    assert.equal(calls.length, 0);
+    const after = await users.findOne({ uid });
+    assert.deepEqual(after.aiProfile, { preserved: true });
+    assert.equal(after.aiExtractionStatus, 'completed');
+  } finally {
+    state.resumeImageOcrOverride = originalOcr;
+    await users.deleteOne({ uid });
+    if (originalUser) await users.insertOne(originalUser);
   }
 });
 

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:peso_prototype/peso_ui/Login_register_pages/login_ui.dart';
 import 'package:peso_prototype/peso_ui/Login_register_pages/register_ui.dart';
@@ -202,11 +203,24 @@ void main() {
     await tester.tap(find.text('Continue to profile photo'));
     await tester.pumpAndSettle();
     expect(find.text('Step 1 of 2: Your account details'), findsOneWidget);
-
-    await tester.enterText(
-      find.byKey(const Key('registration-confirm-password-field')),
-      'PastedPassword1',
+    expect(find.text('Passwords do not match.'), findsOneWidget);
+    final confirmField = find.byKey(
+      const Key('registration-confirm-password-field'),
     );
+    expect(tester.widget<TextField>(confirmField).focusNode?.hasFocus, isTrue);
+
+    // A rejected paste returns focus to the confirmation field so keyboard
+    // editing works immediately, without dismissing a toast or reloading.
+    await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+    await tester.pump();
+    expect(
+      tester.widget<TextField>(confirmField).controller!.text,
+      'PastedPassword',
+    );
+
+    await tester.enterText(confirmField, 'PastedPassword1!');
+    await tester.pump();
+    expect(find.text('Passwords do not match.'), findsNothing);
     await tester.ensureVisible(find.text('Continue to profile photo'));
     await tester.tap(find.text('Continue to profile photo'));
     await tester.pumpAndSettle();

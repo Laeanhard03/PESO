@@ -20,7 +20,7 @@ test('education lines go to the matching NSRP education row', () => {
   assert.equal(educationRowFor('Basic Life Support seminar'), -1);
 });
 
-test('only the form\'s own career choices are accepted from AI suggestions', () => {
+test('only the form\'s own career choices are accepted from resume suggestions', () => {
   assert.deepEqual(autofillEssentials({ essentials: {
     education: 'College Graduate', experience: 'Has work experience',
     skillsStage: 'Has skills or training to list', skills: 'Excel, driving',
@@ -34,13 +34,21 @@ test('only the form\'s own career choices are accepted from AI suggestions', () 
     { education: '', experience: '', skillsStage: '', skills: '' });
 });
 
-test('NSRP form fills empty fields only, marks them and requires a review before saving', async () => {
+test('NSRP resume suggestions fill empty fields, mark them, and require review before saving', async () => {
   const autofill = await readFile(new URL('./nsrpAutofill.js', import.meta.url), 'utf8');
   const app = await readFile(new URL('./App.jsx', import.meta.url), 'utf8');
   assert.match(autofill, /if \(current && !fromAccount\) return;/);
   assert.match(autofill, /setAttribute\(AI_FILLED_ATTRIBUTE/);
   assert.match(app, /aiFilledCount > 0 && !aiReviewed/);
   assert.match(app, /data-testid="ai-review-confirm"/);
+  const reviewGuard = app.indexOf('if (aiFilledCount > 0 && !aiReviewed)');
+  const reviewReturn = app.indexOf('return;', reviewGuard);
+  const formRead = app.indexOf('const readField = key', reviewGuard);
+  assert.ok(reviewGuard >= 0 && reviewReturn > reviewGuard && formRead > reviewReturn,
+    'saving must stop at the review gate before reading and submitting form data');
+  assert.match(app, /I reviewed the blue fields filled from my resume and corrected any mistakes\./);
+  assert.match(app, /filled in from your resume/);
+  assert.doesNotMatch(app, /filled in by AI from your resume|AI-filled fields|“AI” tag/);
 });
 
 test('birthday, sex and religion are suggested only in the form\'s own formats', async () => {
@@ -57,7 +65,7 @@ test('birthday, sex and religion are suggested only in the form\'s own formats',
   assert.equal(religionChoice(undefined), '');
 });
 
-test('height and civil status are filled only when the AI read them', async () => {
+test('height and civil status are filled only when the resume reader found them', async () => {
   const source = await readFile(new URL('./nsrpAutofill.js', import.meta.url), 'utf8');
   assert.match(source, /fillText\(q\('\[data-nsrp-required="height"\]'\), personal\.height\)/);
   // Civil status is ticked only when no box is ticked yet.
@@ -85,4 +93,49 @@ test('the resume name replaces a name that only came from the account', () => {
   assert.equal(last.hasAttribute('data-ai-filled'), true);
   assert.equal(first.value, 'Typed By Me');
   assert.equal(middle.value, 'Santos');
+});
+
+test('resume suggestions never overwrite fields the applicant already entered', () => {
+  globalThis.HTMLTextAreaElement ??= class {};
+  globalThis.HTMLInputElement ??= class {};
+  const box = value => {
+    const attrs = new Map();
+    return { value, setAttribute: (k, v) => attrs.set(k, v), getAttribute: k => attrs.get(k) ?? null,
+      removeAttribute: k => attrs.delete(k), hasAttribute: k => attrs.has(k), dispatchEvent() {} };
+  };
+  const controls = new Map([
+    ['[data-prefill="lastName"]', box('Typed surname')],
+    ['[data-prefill="firstName"]', box('Typed first name')],
+    ['[data-prefill="middleName"]', box('Typed middle name')],
+    ['[data-applicant-field="email"]', box('typed@example.test')],
+    ['[data-applicant-field="phone"]', box('09170000000')],
+    ['[data-nsrp-group="presentAddress"]', box('Typed street address')],
+    ['[data-applicant-field="city"]', box('Typed municipality')],
+    ['[data-applicant-field="preferredOccupation"]', box('Typed occupation')],
+    ['[data-nsrp-required="placeOfBirth"]', box('Typed birthplace')],
+    ['[data-nsrp-required="height"]', box('Typed height')],
+  ]);
+  const root = {
+    querySelector: selector => controls.get(selector) ?? null,
+    querySelectorAll: () => [],
+  };
+
+  applyNsrpAutofill({
+    fields: {
+      lastName: 'Resume surname', firstName: 'Resume first', middleName: 'Resume middle',
+      email: 'resume@example.test', phone: '09990000000', address: 'Resume street',
+      city: 'Resume municipality', preferredOccupation: 'Resume occupation',
+    },
+    personal: { placeOfBirth: 'Resume birthplace', height: 'Resume height' },
+  }, root);
+
+  for (const [selector, control] of controls) {
+    assert.match(selector, /\[data-/);
+    assert.equal(control.hasAttribute('data-ai-filled'), false, `${selector} must not be marked as changed`);
+  }
+  assert.deepEqual(Array.from(controls.values(), control => control.value), [
+    'Typed surname', 'Typed first name', 'Typed middle name', 'typed@example.test',
+    '09170000000', 'Typed street address', 'Typed municipality', 'Typed occupation',
+    'Typed birthplace', 'Typed height',
+  ]);
 });

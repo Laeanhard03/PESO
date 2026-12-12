@@ -7,7 +7,10 @@ import 'package:peso_prototype/peso_ui/Reusable_Designs/peso_theme.dart';
 
 void main() {
   test('prototype privacy notice covers required processing disclosures', () {
-    expect(pesoPrivacyNoticeVersion, 'prototype-2026-11-14');
+    expect(
+      pesoPrivacyNoticeVersion,
+      'prototype-2026-12-12-local-resume-reader',
+    );
     expect(pesoPrivacyNoticeText, contains('PRIVACY NOTICE (PROTOTYPE)'));
     expect(pesoPrivacyNoticeText, contains('Municipality of Rodriguez'));
     expect(pesoPrivacyNoticeText, contains('Data Protection Officer'));
@@ -15,6 +18,16 @@ void main() {
     expect(pesoPrivacyNoticeText, contains('Google Gemini'));
     expect(pesoPrivacyNoticeText, contains('server-side OCR'));
     expect(pesoPrivacyNoticeText, contains('Tesseract'));
+    expect(
+      pesoPrivacyNoticeText,
+      contains(
+        'the uploaded file and extracted text are not sent to Google Gemini',
+      ),
+    );
+    expect(
+      pesoPrivacyNoticeText,
+      contains('saved to your profile for job recommendations'),
+    );
     expect(pesoPrivacyNoticeText, contains('low-confidence'));
     expect(pesoPrivacyNoticeText, contains('WHO MAY RECEIVE'));
     expect(pesoPrivacyNoticeText, contains('records-retention'));

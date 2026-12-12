@@ -9,8 +9,8 @@ import 'peso_theme.dart';
 
 /// Remembers the visitor's Light / Dark / System choice on this device.
 ///
-/// The saved mode is restored before the first frame; the landing page asks
-/// the visitor to confirm or change it on each fresh page load.
+/// The saved mode is restored before the first frame. The landing page asks
+/// only when this device has no saved choice.
 abstract final class ThemePreferences {
   static const FlutterSecureStorage _storage = FlutterSecureStorage();
   static const String _key = 'peso.theme-mode.v1';
@@ -43,6 +43,17 @@ abstract final class ThemePreferences {
     PesoTheme.setMode(mode);
   }
 
+  /// Whether this device already has a valid theme choice saved.
+  ///
+  /// Retry storage here in case the early startup read timed out.
+  static Future<bool> hasSavedChoice() async {
+    if (_parse(_sessionValue) != null) return true;
+    final stored = await _read();
+    if (_parse(stored) == null) return false;
+    _sessionValue = stored;
+    return true;
+  }
+
   /// Applies and remembers [mode]. Dismissing the prompt saves `system`.
   static Future<void> save(ThemeMode mode) async {
     _sessionValue = mode.name;
@@ -66,6 +77,7 @@ abstract final class ThemePreferences {
 /// trap, focus return, Esc and click-outside dismissal.
 abstract final class ThemeChoicePrompt {
   static Future<void> showOnPageLoad(BuildContext context) async {
+    if (!context.mounted || await ThemePreferences.hasSavedChoice()) return;
     if (!context.mounted) return;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final choice = await showGeneralDialog<ThemeMode>(

@@ -5,7 +5,7 @@ import 'package:peso_prototype/peso_ui/Reusable_Designs/peso_theme.dart';
 import 'package:peso_prototype/peso_ui/Reusable_Designs/theme_preferences.dart';
 
 void main() {
-  testWidgets('theme choice is offered again after a saved choice', (
+  testWidgets('theme choice is asked once and skipped on later page loads', (
     tester,
   ) async {
     const storageChannel = MethodChannel(
@@ -26,7 +26,7 @@ void main() {
     });
     addTearDown(() => messenger.setMockMethodCallHandler(storageChannel, null));
 
-    await ThemePreferences.save(ThemeMode.light);
+    await ThemePreferences.restore();
 
     late BuildContext pageContext;
     await tester.pumpWidget(
@@ -51,14 +51,14 @@ void main() {
     await tester.tap(find.byKey(const Key('theme-choice-dark')));
     await tester.pumpAndSettle();
     expect(PesoTheme.themeMode.value, ThemeMode.dark);
+    expect(storage['peso.theme-mode.v1'], 'dark');
 
+    // Simulate startup on a later website visit: the choice is read from
+    // persistent storage before the landing page decides whether to prompt.
+    await ThemePreferences.restore();
     await tester.tap(find.text('Open theme prompt'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('theme-choice-prompt')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('theme-choice-light')));
-    await tester.pumpAndSettle();
-    expect(PesoTheme.themeMode.value, ThemeMode.light);
-
-    await ThemePreferences.save(ThemeMode.system);
+    expect(find.byKey(const Key('theme-choice-prompt')), findsNothing);
+    expect(PesoTheme.themeMode.value, ThemeMode.dark);
   });
 }

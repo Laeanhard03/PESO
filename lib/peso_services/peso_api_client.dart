@@ -239,7 +239,6 @@ class PesoApiClient {
         timeout: const Duration(seconds: 8),
       );
 
-
   static Future<Map<String, dynamic>> getResidencyBarangays() =>
       _request('GET', '/api/residency/barangays', authenticated: false);
 
@@ -384,17 +383,34 @@ class PesoApiClient {
     required List<Map<String, dynamic>> artifacts,
     List<String> artifactIds = const <String>[],
     bool persist = true,
+    required bool localOnly,
   }) => _request(
     'POST',
     '/api/ai/profile',
-    body: <String, dynamic>{
-      'rawText': rawText,
-      'artifacts': artifacts,
-      'artifactIds': artifactIds,
-      'persist': persist,
-    },
+    body: profileExtractionRequestBody(
+      rawText: rawText,
+      artifacts: artifacts,
+      artifactIds: artifactIds,
+      persist: persist,
+      localOnly: localOnly,
+    ),
     timeout: const Duration(seconds: 245),
   );
+
+  @visibleForTesting
+  static Map<String, dynamic> profileExtractionRequestBody({
+    required String rawText,
+    required List<Map<String, dynamic>> artifacts,
+    required List<String> artifactIds,
+    required bool persist,
+    required bool localOnly,
+  }) => <String, dynamic>{
+    'rawText': rawText,
+    'artifacts': artifacts,
+    'artifactIds': artifactIds,
+    'persist': persist,
+    'localOnly': localOnly,
+  };
 
   /// The backend validates every selected role against one source-linked notice.
   static Future<Map<String, dynamic>> compareNoticeRoles({
@@ -733,8 +749,11 @@ class PesoApiClient {
       );
 
   /// "Mark all as read" for the signed-in applicant.
-  static Future<Map<String, dynamic>> markNotificationsSeen() =>
-      _request('POST', '/api/notifications/seen', body: const <String, dynamic>{});
+  static Future<Map<String, dynamic>> markNotificationsSeen() => _request(
+    'POST',
+    '/api/notifications/seen',
+    body: const <String, dynamic>{},
+  );
 
   static Future<List<Map<String, dynamic>>> listNotifications({
     int limit = 30,
@@ -757,29 +776,32 @@ class PesoApiClient {
 
   /// Lists only applications attached to the currently authenticated Firebase UID.
   /// Readiness, email preview and status of "Send Application to PESO".
-  static Future<Map<String, dynamic>> getPesoSubmission(String applicationId) =>
-      _request(
-        'GET',
-        '/api/applications/${Uri.encodeComponent(applicationId)}/peso-submission',
-        timeout: const Duration(seconds: 60),
-      );
+  static Future<Map<String, dynamic>> getPesoSubmission(
+    String applicationId,
+  ) => _request(
+    'GET',
+    '/api/applications/${Uri.encodeComponent(applicationId)}/peso-submission',
+    timeout: const Duration(seconds: 60),
+  );
 
   /// The server sends the email; this only confirms it. Sent once per job.
-  static Future<Map<String, dynamic>> sendPesoSubmission(String applicationId) =>
-      _request(
-        'POST',
-        '/api/applications/${Uri.encodeComponent(applicationId)}/peso-submission',
-        body: const <String, dynamic>{'confirm': true},
-        timeout: const Duration(seconds: 90),
-      );
+  static Future<Map<String, dynamic>> sendPesoSubmission(
+    String applicationId,
+  ) => _request(
+    'POST',
+    '/api/applications/${Uri.encodeComponent(applicationId)}/peso-submission',
+    body: const <String, dynamic>{'confirm': true},
+    timeout: const Duration(seconds: 90),
+  );
 
   /// Admin bell: new registrations, applications and PESO submissions.
-  static Future<Map<String, dynamic>> adminListNotifications({int limit = 50}) =>
-      _request(
-        'GET',
-        '/api/admin/notifications',
-        query: <String, String>{'limit': limit.toString()},
-      );
+  static Future<Map<String, dynamic>> adminListNotifications({
+    int limit = 50,
+  }) => _request(
+    'GET',
+    '/api/admin/notifications',
+    query: <String, String>{'limit': limit.toString()},
+  );
 
   static Future<Map<String, dynamic>> adminMarkNotificationsRead({
     List<String> ids = const <String>[],
@@ -787,7 +809,9 @@ class PesoApiClient {
   }) => _request(
     'POST',
     '/api/admin/notifications/read',
-    body: all ? const <String, dynamic>{'all': true} : <String, dynamic>{'ids': ids},
+    body: all
+        ? const <String, dynamic>{'all': true}
+        : <String, dynamic>{'ids': ids},
   );
 
   /// Online heartbeat; [online] false when signing out.
@@ -826,7 +850,10 @@ class PesoApiClient {
     final result = await _request('GET', '/api/concerns');
     final rows = result['concerns'];
     return rows is List
-        ? rows.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+        ? rows
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList()
         : <Map<String, dynamic>>[];
   }
 
@@ -845,8 +872,13 @@ class PesoApiClient {
   );
 
   /// Admin: all concerns (status 'all' | 'open' | 'resolved') and counts.
-  static Future<Map<String, dynamic>> adminListConcerns({String status = 'all'}) =>
-      _request('GET', '/api/admin/concerns', query: <String, String>{'status': status});
+  static Future<Map<String, dynamic>> adminListConcerns({
+    String status = 'all',
+  }) => _request(
+    'GET',
+    '/api/admin/concerns',
+    query: <String, String>{'status': status},
+  );
 
   static Future<Map<String, dynamic>> adminUpdateConcern(
     String id, {
@@ -855,10 +887,7 @@ class PesoApiClient {
   }) => _request(
     'PATCH',
     '/api/admin/concerns/${Uri.encodeComponent(id)}',
-    body: <String, dynamic>{
-      'reply': ?reply,
-      'resolved': ?resolved,
-    },
+    body: <String, dynamic>{'reply': ?reply, 'resolved': ?resolved},
   );
 
   static Future<Map<String, dynamic>> listMyApplications({
@@ -1281,7 +1310,9 @@ class PesoApiClient {
     timeout: const Duration(seconds: 20),
   );
 
-  static Future<Map<String, dynamic>> adminListFacebookJobs({String status = 'all'}) => _request(
+  static Future<Map<String, dynamic>> adminListFacebookJobs({
+    String status = 'all',
+  }) => _request(
     'GET',
     '/api/admin/facebook/jobs?status=${Uri.encodeQueryComponent(status)}',
     timeout: const Duration(seconds: 30),
@@ -1303,7 +1334,8 @@ class PesoApiClient {
       'sourceText': sourceText.trim(),
       if (pageId != null && pageId.trim().isNotEmpty) 'pageId': pageId.trim(),
       if (postId != null && postId.trim().isNotEmpty) 'postId': postId.trim(),
-      if (postedAt != null && postedAt.trim().isNotEmpty) 'postedAt': postedAt.trim(),
+      if (postedAt != null && postedAt.trim().isNotEmpty)
+        'postedAt': postedAt.trim(),
     },
     timeout: const Duration(seconds: 35),
   );
@@ -1370,13 +1402,19 @@ class PesoApiClient {
     }
     final base = Uri.parse(baseUrl);
     final uri = base.replace(
-      path: '${base.path.replaceFirst(RegExp(r'/$'), '')}/api/admin/facebook/jobs/${Uri.encodeComponent(intakeId)}/poster',
+      path:
+          '${base.path.replaceFirst(RegExp(r'/$'), '')}/api/admin/facebook/jobs/${Uri.encodeComponent(intakeId)}/poster',
     );
     try {
-      final response = await _http.get(uri, headers: <String, String>{
-        'Authorization': 'Bearer $token',
-        'Accept': 'image/png, image/jpeg, image/webp',
-      }).timeout(const Duration(seconds: 45));
+      final response = await _http
+          .get(
+            uri,
+            headers: <String, String>{
+              'Authorization': 'Bearer $token',
+              'Accept': 'image/png, image/jpeg, image/webp',
+            },
+          )
+          .timeout(const Duration(seconds: 45));
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw PesoApiException(
           statusCode: response.statusCode,
@@ -1384,11 +1422,13 @@ class PesoApiClient {
           message: _statusMessage(response.statusCode),
         );
       }
-      if (response.bodyBytes.isEmpty || response.bodyBytes.length > 5 * 1024 * 1024) {
+      if (response.bodyBytes.isEmpty ||
+          response.bodyBytes.length > 5 * 1024 * 1024) {
         throw const PesoApiException(
           statusCode: 502,
           code: 'invalid_facebook_poster',
-          message: 'The stored Facebook poster is empty or too large to preview.',
+          message:
+              'The stored Facebook poster is empty or too large to preview.',
         );
       }
       return response.bodyBytes;

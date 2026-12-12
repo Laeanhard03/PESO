@@ -186,6 +186,10 @@ class _RegisterFormState extends State<RegisterForm> {
   final TextEditingController _passwordController = TextEditingController();
   final TextEditingController _confirmPasswordController =
       TextEditingController();
+  final FocusNode _confirmPasswordFocusNode = FocusNode();
+  final GlobalKey _confirmPasswordAnchorKey = GlobalKey(
+    debugLabel: 'registration-confirm-password-anchor',
+  );
   final TextEditingController _firstNameController = TextEditingController();
   final TextEditingController _lastNameController = TextEditingController();
   final TextEditingController _phoneController = TextEditingController();
@@ -209,6 +213,13 @@ class _RegisterFormState extends State<RegisterForm> {
     ]) {
       controller.addListener(_onRegistrationEdited);
     }
+    _passwordController.addListener(_clearPasswordMismatch);
+    _confirmPasswordController.addListener(_clearPasswordMismatch);
+  }
+
+  void _clearPasswordMismatch() {
+    if (_confirmPasswordError == null || !mounted) return;
+    setState(() => _confirmPasswordError = null);
   }
 
   void _onRegistrationEdited() {
@@ -299,6 +310,7 @@ class _RegisterFormState extends State<RegisterForm> {
   bool _googlePending = false;
   int _googleRequestId = 0;
   bool _obscurePassword = true;
+  String? _confirmPasswordError;
   int _registrationStep = 0;
   String _avatarStyle = 'person';
   Uint8List? _pendingPhoto;
@@ -310,6 +322,7 @@ class _RegisterFormState extends State<RegisterForm> {
     _emailController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
+    _confirmPasswordFocusNode.dispose();
     _firstNameController.dispose();
     _lastNameController.dispose();
     _phoneController.dispose();
@@ -322,6 +335,27 @@ class _RegisterFormState extends State<RegisterForm> {
     isError
         ? AppToast.error(context, message)
         : AppToast.success(context, message);
+  }
+
+  void _showPasswordMismatch() {
+    setState(() {
+      _registrationStep = 0;
+      _confirmPasswordError = 'Passwords do not match.';
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      FocusScope.of(context).requestFocus(_confirmPasswordFocusNode);
+      final fieldContext = _confirmPasswordAnchorKey.currentContext;
+      if (fieldContext != null) {
+        unawaited(
+          Scrollable.ensureVisible(
+            fieldContext,
+            alignment: 0.45,
+            duration: const Duration(milliseconds: 180),
+          ),
+        );
+      }
+    });
   }
 
   String _friendlyError(Object error) {
@@ -477,7 +511,7 @@ class _RegisterFormState extends State<RegisterForm> {
       return;
     }
     if (_passwordController.text != _confirmPasswordController.text) {
-      _showMessage('Passwords do not match.');
+      _showPasswordMismatch();
       return;
     }
     if (_barangay == null ||
@@ -540,7 +574,7 @@ class _RegisterFormState extends State<RegisterForm> {
       return;
     }
     if (password != confirmPassword) {
-      _showMessage('Passwords do not match.');
+      _showPasswordMismatch();
       return;
     }
 
@@ -964,12 +998,17 @@ class _RegisterFormState extends State<RegisterForm> {
               helperText: 'At least 6 characters.',
             ),
             const SizedBox(height: 16),
-            _buildTextField(
-              'Confirm password',
-              Icons.lock_outline_rounded,
-              _confirmPasswordController,
-              isPassword: true,
-              fieldKey: const Key('registration-confirm-password-field'),
+            KeyedSubtree(
+              key: _confirmPasswordAnchorKey,
+              child: _buildTextField(
+                'Confirm password',
+                Icons.lock_outline_rounded,
+                _confirmPasswordController,
+                isPassword: true,
+                fieldKey: const Key('registration-confirm-password-field'),
+                focusNode: _confirmPasswordFocusNode,
+                errorText: _confirmPasswordError,
+              ),
             ),
             const SizedBox(height: 24),
             Container(
@@ -1191,6 +1230,8 @@ class _RegisterFormState extends State<RegisterForm> {
     bool isPassword = false,
     TextInputType? keyboardType,
     String? helperText,
+    String? errorText,
+    FocusNode? focusNode,
     List<TextInputFormatter>? inputFormatters,
     GlobalKey? tourAnchorKey,
     Key? fieldKey,
@@ -1201,6 +1242,7 @@ class _RegisterFormState extends State<RegisterForm> {
           tourAnchorKey ??
           (isPassword ? const Key('registration-password-field') : null),
       controller: controller,
+      focusNode: focusNode,
       obscureText: isPassword && _obscurePassword,
       keyboardType: isPassword ? TextInputType.visiblePassword : keyboardType,
       inputFormatters: inputFormatters,
@@ -1215,6 +1257,7 @@ class _RegisterFormState extends State<RegisterForm> {
         label: label,
         icon: icon,
         helperText: helperText,
+        errorText: errorText,
         suffixIcon: isPassword
             ? IconButton(
                 tooltip: _obscurePassword ? 'Show password' : 'Hide password',

@@ -1,10 +1,10 @@
 import 'registration_identity_merge.dart';
 
-/// Turns the existing Gemini resume reader's output (POST /api/ai/profile,
+/// Turns the server resume reader's output (POST /api/ai/profile,
 /// `persist: false`) into suggestions for the NSRP Form 1 page.
 ///
 /// Everything here is a suggestion: the React form fills only EMPTY fields,
-/// marks each one as AI-filled, and the applicant must review them before
+/// marks each one as resume-filled, and the applicant must review them before
 /// the form can be saved. Nothing is guessed that the reader did not return.
 
 String _text(Object? value) =>
@@ -25,14 +25,34 @@ bool resumeHasReadableFacts(Map<String, dynamic> extracted) {
   return _text(extracted['phoneNumber']).isNotEmpty ||
       _text(extracted['professionalTitle']).isNotEmpty ||
       _text(extracted['address']).isNotEmpty ||
+      _text(extracted['city']).isNotEmpty ||
       _text(extracted['dateOfBirth']).isNotEmpty ||
+      _text(extracted['sex']).isNotEmpty ||
       _text(extracted['religion']).isNotEmpty ||
+      _text(extracted['placeOfBirth']).isNotEmpty ||
       _text(extracted['height']).isNotEmpty ||
       _text(extracted['civilStatus']).isNotEmpty ||
       _list(extracted['skills']).isNotEmpty ||
       _list(extracted['education']).isNotEmpty ||
       _list(extracted['employmentHistory']).isNotEmpty ||
       _list(extracted['certifications']).isNotEmpty;
+}
+
+/// A local re-read must not erase editable profile fields it could not find.
+Map<String, dynamic> preserveEditableProfileFieldsOnEmptyExtraction({
+  required Map<String, dynamic> extracted,
+  required Map<String, dynamic> existing,
+}) {
+  final merged = Map<String, dynamic>.from(extracted);
+  for (final key in const ['professionalTitle', 'bilingualBio']) {
+    if (_text(merged[key]).isEmpty && _text(existing[key]).isNotEmpty) {
+      merged[key] = existing[key];
+    }
+  }
+  if (_list(merged['skills']).isEmpty && _list(existing['skills']).isNotEmpty) {
+    merged['skills'] = existing['skills'];
+  }
+  return merged;
 }
 
 // Same wording as react_workspace/src/applicantEssentials.js.
@@ -53,8 +73,9 @@ String highestEducationChoice(List<String> education) {
   for (final raw in education) {
     final line = raw.toLowerCase();
     var rank = -1;
-    if (RegExp(r'(master|doctor|\bph\.?d|\bmba\b|postgraduate|graduate studies)')
-        .hasMatch(line)) {
+    if (RegExp(
+      r'(master|doctor|\bph\.?d|\bmba\b|postgraduate|graduate studies)',
+    ).hasMatch(line)) {
       rank = 6;
     } else if (RegExp(
       r'(bachelor|college|university|\bb\.\s?s\.?|\bbs[a-z]{0,4}\b|\bb\.\s?a\.?|\bab\b)',
@@ -92,7 +113,9 @@ String resumeBirthDate(Object? value, {DateTime? today}) {
   // DateTime rolls over invalid dates (e.g. Feb 30); reject those.
   if (date.year != year || date.month != month || date.day != day) return '';
   final now = today ?? DateTime.now();
-  final age = now.year - year -
+  final age =
+      now.year -
+      year -
       ((now.month < month || (now.month == month && now.day < day)) ? 1 : 0);
   return age >= 14 && age <= 100 ? text : '';
 }
@@ -138,40 +161,49 @@ Map<String, String> resumeNameParts(Map<String, dynamic> extracted) {
   return result;
 }
 
-/// Height for the NSRP form in centimetres ("160 cm"), from "160 cm",
-/// "1.60 m" or "5'4\"" / "5 ft 4 in". '' when not stated or not believable.
+/// Height for the NSRP form in feet, from "160 cm", "1.60 m" or "5'4\"" /
+/// "5 ft 4 in". '' when not stated or not believable.
 String resumeHeight(Object? value) {
   final text = _text(value).toLowerCase();
   if (text.isEmpty) return '';
   double? cm;
-  final feet = RegExp(r"(\d)\s*(?:'|ft|feet|foot)\s*(\d{1,2}(?:\.\d+)?)?").firstMatch(text);
+  final feetMatch = RegExp(r"(\d)\s*(?:'|ft|feet|foot)\s*(\d{1,2}(?:\.\d+)?)?")
+      .firstMatch(text);
   final metres = RegExp(r'(\d(?:\.\d{1,2}))\s*m\b').firstMatch(text);
-  final centimetres = RegExp(r'(\d{2,3}(?:\.\d)?)\s*(?:cm|centimet)').firstMatch(text);
+  final centimetres = RegExp(r'(\d{2,3}(?:\.\d)?)\s*(?:cm|centimet)')
+      .firstMatch(text);
   if (centimetres != null) {
     cm = double.parse(centimetres.group(1)!);
   } else if (metres != null) {
     cm = double.parse(metres.group(1)!) * 100;
-  } else if (feet != null) {
-    final inches = double.tryParse(feet.group(2) ?? '') ?? 0;
-    cm = (int.parse(feet.group(1)!) * 12 + inches) * 2.54;
+  } else if (feetMatch != null) {
+    final inches = double.tryParse(feetMatch.group(2) ?? '') ?? 0;
+    cm = (int.parse(feetMatch.group(1)!) * 12 + inches) * 2.54;
   } else {
     final bare = double.tryParse(text.replaceAll(RegExp(r'[^0-9.]'), ''));
     if (bare != null && bare >= 100 && bare <= 230) cm = bare;
   }
   if (cm == null || cm < 100 || cm > 230) return '';
-  return '${cm.round()} cm';
+  final totalInches = (cm / 2.54).round();
+  final heightFeet = totalInches ~/ 12;
+  final inches = totalInches % 12;
+  return '$heightFeet ft $inches in';
 }
 
 /// One of the NSRP civil status boxes, only when the resume states it.
 String resumeCivilStatus(Object? value) {
-  final text = _text(value).toLowerCase();
+  final text = _text(value)
+      .toLowerCase()
+      .replaceFirst(RegExp(r'^(?:civil|marital) status\s*:\s*'), '')
+      .replaceFirst(RegExp(r'[.!]+$'), '')
+      .trim();
   if (text.isEmpty) return '';
-  if (RegExp(r'live[- ]?in|cohabit').hasMatch(text)) return 'Live-in';
-  if (RegExp(r'widow').hasMatch(text)) return 'Widowed';
-  if (RegExp(r'separat|annul|divorc').hasMatch(text)) return 'Separated';
-  if (RegExp(r'married').hasMatch(text)) return 'Married';
-  if (RegExp(r'single').hasMatch(text)) return 'Single';
-  return '';
+  return switch (text) {
+    'widow' || 'widowed' || 'widower' || 'widow/widower' => 'Widowed',
+    'married' => 'Married',
+    'single' => 'Single',
+    _ => '',
+  };
 }
 
 /// Suggestions for the React NSRP form (`autofill` in the `nsrp-prefill`

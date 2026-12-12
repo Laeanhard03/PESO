@@ -63,8 +63,14 @@ void main() {
               return const ProfileArtifactSaveResult(records: [], warnings: []);
             },
             extractProfile:
-                ({required artifacts, rawText, persist = true}) async {
+                ({
+                  required artifacts,
+                  rawText,
+                  persist = true,
+                  required localOnly,
+                }) async {
                   actions.add('extract');
+                  expect(localOnly, isTrue);
                   throw StateError('offline');
                 },
           ),
@@ -82,14 +88,14 @@ void main() {
     expect(actions, [
       'source-attempt',
       'documents',
-    ], reason: 'Gemini must not run before source persistence succeeds.');
+    ], reason: 'Local extraction must wait for source persistence.');
     expect(outcome!.sourceSaved, isFalse);
     expect(outcome!.aiProfile, isNull);
     expect(outcome!.extractionUnavailable, isTrue);
     expect(outcome!.warnings, isNotEmpty);
   });
 
-  testWidgets('reuses the stored GridFS ID for final Gemini extraction', (
+  testWidgets('reuses the stored GridFS ID for local profile extraction', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -124,10 +130,16 @@ void main() {
               );
             },
             extractProfile:
-                ({required artifacts, rawText, persist = true}) async {
+                ({
+                  required artifacts,
+                  rawText,
+                  persist = true,
+                  required localOnly,
+                }) async {
                   actions.add('extract');
                   expect(artifacts.single.storedArtifactId, artifactId);
                   expect(persist, isTrue);
+                  expect(localOnly, isTrue);
                   return {
                     'fullName': 'Verified Test Person',
                     'skills': ['Cash handling'],
@@ -153,8 +165,8 @@ void main() {
   for (final fails in [false, true]) {
     testWidgets(
       fails
-          ? 'Gemini outage still navigates with source-only unavailable status'
-          : 'Gemini success navigates with extracted profile',
+          ? 'local reader outage still navigates with source-only unavailable status'
+          : 'local reader success navigates with extracted profile',
       (tester) async {
         tester.view.physicalSize = const Size(390, 844);
         tester.view.devicePixelRatio = 1;
@@ -173,10 +185,16 @@ void main() {
             return const ProfileArtifactSaveResult(records: [], warnings: []);
           },
           extractProfile:
-              ({required artifacts, rawText, persist = true}) async {
+              ({
+                required artifacts,
+                rawText,
+                persist = true,
+                required localOnly,
+              }) async {
                 actions.add('extract');
                 expect(rawText, contains('Cash handling'));
                 expect(rawText, isNot(contains('1234567890')));
+                expect(localOnly, isTrue);
                 if (fails) throw StateError('offline');
                 return {
                   'fullName': 'Verified Test Person',

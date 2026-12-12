@@ -6,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../peso_services/applicant_draft_service.dart';
 import '../../peso_services/peso_api_client.dart';
+
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
@@ -21,10 +22,13 @@ class PesoRegistrationWizard extends StatefulWidget {
   final Map<String, String> initialValues;
   final Map<String, dynamic> savedFormData;
   final String? verifiedResumeSex;
+
   /// Career answers (education, experience, skills) the applicant already
   /// gave in the other editor, so they are pre-filled instead of asked twice.
   final Map<String, dynamic> knownEssentials;
-  /// Suggestions read by AI from the applicant's resume (after consent).
+
+  /// Suggestions read by the PESO JobKonek server from the applicant's resume
+  /// after local-processing consent.
   /// The form fills only empty fields with them and marks each one so the
   /// applicant reviews it before saving. Null = nothing to suggest.
   final Map<String, dynamic>? aiAutofill;
@@ -62,7 +66,8 @@ class _PesoRegistrationWizardState extends State<PesoRegistrationWizard> {
     super.initState();
     _controller = WebViewController();
     _draftRetryTimer = Timer.periodic(const Duration(seconds: 25), (_) {
-      if (mounted && !_formFinished && !_draftSyncRunning) unawaited(_retryEncryptedDraft());
+      if (mounted && !_formFinished && !_draftSyncRunning)
+        unawaited(_retryEncryptedDraft());
     });
 
     if (kIsWeb) {
@@ -162,10 +167,16 @@ class _PesoRegistrationWizardState extends State<PesoRegistrationWizard> {
       debugPrint('[NSRP] Local draft unavailable ($error).');
     }
     final pending = ApplicantDraftService.newest(remote, local);
-    final completedAt = DateTime.tryParse(saved['completedAt']?.toString() ?? '');
-    final pendingAt = DateTime.tryParse(pending['draftUpdatedAt']?.toString() ?? '');
-    final restorePending = pending.isNotEmpty &&
-        (completedAt == null || (pendingAt != null && pendingAt.isAfter(completedAt)));
+    final completedAt = DateTime.tryParse(
+      saved['completedAt']?.toString() ?? '',
+    );
+    final pendingAt = DateTime.tryParse(
+      pending['draftUpdatedAt']?.toString() ?? '',
+    );
+    final restorePending =
+        pending.isNotEmpty &&
+        (completedAt == null ||
+            (pendingAt != null && pendingAt.isAfter(completedAt)));
     final data = restorePending ? pending : saved;
     if (!mounted) return;
     _postToWorkspace(<String, dynamic>{
@@ -186,7 +197,10 @@ class _PesoRegistrationWizardState extends State<PesoRegistrationWizard> {
     final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
     if (uid.isEmpty) return;
     final local = await ApplicantDraftService.read(uid, 'nsrp');
-    if (!mounted || _formFinished || local == null || local.isEmpty ||
+    if (!mounted ||
+        _formFinished ||
+        local == null ||
+        local.isEmpty ||
         local['draftUpdatedAt'] == _lastSyncedDraftAt) {
       return;
     }
@@ -210,7 +224,10 @@ class _PesoRegistrationWizardState extends State<PesoRegistrationWizard> {
         try {
           await ApplicantDraftService.write(uid, 'nsrp', draft);
         } catch (_) {
-          _postToWorkspace({'event': 'draft-sync-status', 'state': 'Sync Failed'});
+          _postToWorkspace({
+            'event': 'draft-sync-status',
+            'state': 'Sync Failed',
+          });
           continue;
         }
         if (_formFinished) break;
@@ -219,10 +236,15 @@ class _PesoRegistrationWizardState extends State<PesoRegistrationWizard> {
           _lastSyncedDraftAt = draft['draftUpdatedAt']?.toString();
           _postToWorkspace({'event': 'draft-sync-status', 'state': 'Saved'});
         } on PesoApiException catch (error) {
-          _postToWorkspace({'event': 'draft-sync-status',
-            'state': error.statusCode == 0 ? 'Offline Draft' : 'Sync Failed'});
+          _postToWorkspace({
+            'event': 'draft-sync-status',
+            'state': error.statusCode == 0 ? 'Offline Draft' : 'Sync Failed',
+          });
         } catch (_) {
-          _postToWorkspace({'event': 'draft-sync-status', 'state': 'Sync Failed'});
+          _postToWorkspace({
+            'event': 'draft-sync-status',
+            'state': 'Sync Failed',
+          });
         }
       }
     } finally {
@@ -237,10 +259,13 @@ class _PesoRegistrationWizardState extends State<PesoRegistrationWizard> {
           decoded['status'] == 'ready' &&
           decoded['kind'] == 'nsrp_form') {
         unawaited(_restoreDraft());
-      } else if (decoded is Map && decoded['status'] == 'draft' &&
-          decoded['kind'] == 'nsrp_form' && decoded['formData'] is Map) {
+      } else if (decoded is Map &&
+          decoded['status'] == 'draft' &&
+          decoded['kind'] == 'nsrp_form' &&
+          decoded['formData'] is Map) {
         _queueDraft(Map<String, dynamic>.from(decoded['formData'] as Map));
-      } else if (decoded is Map && decoded['status'] == 'completed' &&
+      } else if (decoded is Map &&
+          decoded['status'] == 'completed' &&
           decoded['kind'] == 'nsrp_form') {
         // A second "completed" (double tap) must not save or navigate twice.
         if (_formFinished) return;

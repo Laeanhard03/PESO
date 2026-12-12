@@ -11,7 +11,14 @@ import '../../peso_services/app_toast.dart';
 import 'peso_components.dart';
 import 'peso_theme.dart';
 
-/// What happened when the applicant was offered AI reading of their resume.
+typedef LocalResumeProfileReader = Future<Map<String, dynamic>> Function({
+  required List<ProfileArtifactInput> artifacts,
+  required String rawText,
+  required bool persist,
+  required bool localOnly,
+});
+
+/// What happened when the applicant was offered local resume processing.
 class ResumeAutofillResult {
   const ResumeAutofillResult({
     required this.consented,
@@ -19,7 +26,7 @@ class ResumeAutofillResult {
     this.autofill,
   });
 
-  /// The applicant allowed the AI to read the resume (RA 10173 consent).
+  /// The applicant allowed local resume processing (RA 10173 consent).
   final bool consented;
 
   /// Raw reader output (empty when declined, unreadable or unavailable).
@@ -30,32 +37,42 @@ class ResumeAutofillResult {
 }
 
 /// Asks for consent under the Data Privacy Act of 2012 (RA 10173) before the
-/// resume is read by AI. Returns true only when the applicant agrees.
-Future<bool> askResumeAiConsent(BuildContext context) async {
+/// resume is processed by the PESO JobKonek server. Returns true only when
+/// the applicant agrees.
+Future<bool> askResumeLocalProcessingConsent(
+  BuildContext context, {
+  bool profileWillBeSaved = false,
+}) async {
   final agreed = await showDialog<bool>(
     context: context,
     barrierDismissible: false,
-    builder: (dialogContext) => const _ResumeAiConsentDialog(),
+    builder: (dialogContext) => _ResumeLocalProcessingConsentDialog(
+      profileWillBeSaved: profileWillBeSaved,
+    ),
   );
   return agreed == true;
 }
 
-/// Consent → AI reading (existing Gemini reader via the PESO API, nothing
-/// saved yet) → NSRP suggestions. Never throws: when the resume cannot be read
+/// Local-processing consent → PESO JobKonek server reader (nothing saved yet)
+/// → NSRP suggestions. The request is local-only; it does not use Gemini.
+/// Never throws: when the resume cannot be read
 /// the applicant gets a clear message and fills in the form themselves.
 ///
 /// [prepareArtifacts] runs after consent, inside the progress dialog (for
-/// example, to store an uploaded file and return its owner-scoped ID). The AI
-/// reader starts only after the prepared artifact list is available.
+/// example, to store an uploaded file and return its owner-scoped ID). The
+/// local profile reader starts only after the prepared artifact list is available.
 Future<ResumeAutofillResult> readResumeForNsrpAutofill(
   BuildContext context, {
   List<ProfileArtifactInput> artifacts = const <ProfileArtifactInput>[],
   String rawText = '',
   required String source,
   Future<List<ProfileArtifactInput>?> Function()? prepareArtifacts,
+  LocalResumeProfileReader? localProfileReader,
+  bool profileWillBeSaved = false,
 }) async {
   final hasSource =
-      rawText.trim().isNotEmpty || artifacts.any((item) => item.includeInAi);
+      rawText.trim().isNotEmpty ||
+      artifacts.any((item) => item.includeInProfileExtraction);
   if (!hasSource) {
     AppToast.info(
       context,
@@ -63,11 +80,14 @@ Future<ResumeAutofillResult> readResumeForNsrpAutofill(
     );
     return const ResumeAutofillResult(consented: false);
   }
-  if (!await askResumeAiConsent(context)) {
+  if (!await askResumeLocalProcessingConsent(
+    context,
+    profileWillBeSaved: profileWillBeSaved,
+  )) {
     if (context.mounted) {
       AppToast.info(
         context,
-        'OK — the AI will not read your resume. Please fill in the form yourself.',
+        'Okay — JobKonek will not read your resume for suggestions. Please fill in the form yourself.',
       );
     }
     return const ResumeAutofillResult(consented: false);
@@ -88,24 +108,34 @@ Future<ResumeAutofillResult> readResumeForNsrpAutofill(
         ? List<ProfileArtifactInput>.of(artifacts)
         : await prepareArtifacts();
     if (prepared == null) {
-      problem = 'Your resume could not be prepared for reading. Please fill in '
+      problem =
+          'Your resume could not be prepared for reading. Please fill in '
           'the form yourself; you can try again later from your profile.';
     } else {
-      extracted = await PesoAIEngine.generateProfile(
-        artifacts: prepared,
-        rawText: rawText,
-        persist: false,
-      );
+      extracted = localProfileReader == null
+          ? await PesoAIEngine.generateProfile(
+              artifacts: prepared,
+              rawText: rawText,
+              persist: false,
+              localOnly: true,
+            )
+          : await localProfileReader(
+              artifacts: prepared,
+              rawText: rawText,
+              persist: false,
+              localOnly: true,
+            );
       if (!resumeHasReadableFacts(extracted)) {
         problem =
-            'We could not read details from your resume. It may be a scanned '
+            'JobKonek could not read enough details from your resume. It may be a scanned '
             'photo, a damaged file, or an empty page. Please fill in the form '
             'yourself.';
       }
     }
   } catch (error) {
     debugPrint('[AUTOFILL] Resume reading unavailable (${error.runtimeType}).');
-    problem = 'The AI could not read your resume right now. Please fill in '
+    problem =
+        'JobKonek could not read your resume right now. Please fill in '
         'the form yourself; nothing was lost.';
   } finally {
     // Let the bar reach the end before the dialog closes.
@@ -123,7 +153,7 @@ Future<ResumeAutofillResult> readResumeForNsrpAutofill(
   if (context.mounted) {
     AppToast.success(
       context,
-      'Your resume was read. Fields filled by AI are marked in blue — check each one before saving.',
+      'The PESO JobKonek server read your resume using built-in text extraction and OCR. Suggested fields are marked in blue — check each one before saving.',
     );
   }
   return ResumeAutofillResult(
@@ -133,8 +163,10 @@ Future<ResumeAutofillResult> readResumeForNsrpAutofill(
   );
 }
 
-class _ResumeAiConsentDialog extends StatelessWidget {
-  const _ResumeAiConsentDialog();
+class _ResumeLocalProcessingConsentDialog extends StatelessWidget {
+  const _ResumeLocalProcessingConsentDialog({required this.profileWillBeSaved});
+
+  final bool profileWillBeSaved;
 
   @override
   Widget build(BuildContext context) {
@@ -150,8 +182,8 @@ class _ResumeAiConsentDialog extends StatelessWidget {
       ),
     );
     return AlertDialog(
-      key: const Key('resume-ai-consent-dialog'),
-      title: const Text('Let AI read your resume?'),
+      key: const Key('resume-local-processing-consent-dialog'),
+      title: const Text('Let JobKonek read your resume locally?'),
       content: SingleChildScrollView(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 440),
@@ -166,9 +198,11 @@ class _ResumeAiConsentDialog extends StatelessWidget {
               const SizedBox(height: 12),
               point(
                 Icons.description_outlined,
-                'Your resume will be read by Google Gemini through the PESO '
-                'server to fill in your NSRP Form 1 (name, contact, address, '
-                'education, skills and work experience).',
+                'The PESO JobKonek server processes your resume using built-in '
+                'document text extraction and OCR to suggest details for NSRP '
+                'Form 1 (name, contact, address, education, skills and work '
+                'experience). Your file and extracted text are not sent to '
+                'Google Gemini or another third-party AI service.',
               ),
               point(
                 Icons.lock_outline_rounded,
@@ -179,8 +213,16 @@ class _ResumeAiConsentDialog extends StatelessWidget {
               ),
               point(
                 Icons.edit_note_rounded,
-                'Nothing is saved yet. You will check and correct every '
-                'AI-filled field before you save the form.',
+                profileWillBeSaved
+                    ? 'The resume document may already be stored in your PESO '
+                          'documents. This profile retry saves extracted resume '
+                          'details to your profile for job recommendations. '
+                          'NSRP form suggestions are separate and are not '
+                          'submitted automatically; review and save them yourself.'
+                    : 'The resume document may already be stored in your PESO '
+                          'documents. Extracted suggestions are not saved to '
+                          'your NSRP form or profile yet. Review and correct '
+                          'each suggestion before saving.',
               ),
               point(
                 Icons.shield_outlined,
@@ -199,7 +241,7 @@ class _ResumeAiConsentDialog extends StatelessWidget {
           onPressed: () => Navigator.of(context).pop(false),
         ),
         PesoButton(
-          key: const Key('resume-ai-consent-allow'),
+          key: const Key('resume-local-consent-allow'),
           label: 'Yes, read my resume',
           icon: Icons.auto_awesome_rounded,
           onPressed: () => Navigator.of(context).pop(true),
@@ -210,7 +252,7 @@ class _ResumeAiConsentDialog extends StatelessWidget {
 }
 
 /// "Reading your resume" with a progress bar, the step being done and the
-/// seconds so far. The AI does not report its own progress, so the bar is an
+/// seconds so far. The local reader does not report its own progress, so the bar is an
 /// estimate from measured reading times (usually 2–10 seconds): it moves
 /// quickly at first, slows near the end and fills up when reading is done.
 class ReadingResumeProgressDialog extends StatefulWidget {
@@ -255,12 +297,12 @@ class _ReadingResumeProgressDialogState
     final seconds = _ticks * 0.2;
     final estimate = done ? 1.0 : 0.95 * (1 - math.exp(-seconds / 4));
     final step = done
-        ? 'Done! Filling in your NSRP form…'
+        ? 'Done! Preparing NSRP suggestions…'
         : seconds < 1.5
-        ? 'Sending your resume securely…'
+        ? 'Connecting to the PESO JobKonek server for resume reading…'
         : seconds < 12
-        ? 'AI is reading your name, contact details, education and skills…'
-        : 'Almost done. The AI is busy right now, please wait a little more…';
+        ? 'PESO server is extracting resume details with built-in text reading and OCR…'
+        : 'The PESO server is still reading your resume. Please wait…';
     return PopScope(
       canPop: false,
       child: AlertDialog(
@@ -293,7 +335,7 @@ class _ReadingResumeProgressDialogState
                 children: [
                   Expanded(
                     child: Text(
-                      'Usually takes 2–10 seconds',
+                      'Scanned pages may take a little longer',
                       style: PesoType.caption(context),
                     ),
                   ),

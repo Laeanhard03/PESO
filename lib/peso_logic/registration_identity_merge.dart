@@ -81,6 +81,12 @@ String? explicitResumeSex(String text) {
   return 'Other';
 }
 
+/// Resume-derived sensitive details are unavailable until the applicant agrees
+/// to processing. Keep the consent check beside the source parser so callers
+/// cannot accidentally prefill a field after consent was declined.
+String? consentedResumeSex(String text, {required bool processingAllowed}) =>
+    processingAllowed ? explicitResumeSex(text) : null;
+
 /// A Gemini suggestion is not verified merely because it has a sex field:
 /// require backend-attested evidence and an explicit statement in the quote.
 String? verifiedResumeSex(Map<String, dynamic> extracted) {

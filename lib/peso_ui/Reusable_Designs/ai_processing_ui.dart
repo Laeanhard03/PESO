@@ -29,6 +29,7 @@ typedef OnboardingExtractor = Future<Map<String, dynamic>> Function({
   required List<ProfileArtifactInput> artifacts,
   String? rawText,
   bool persist,
+  required bool localOnly,
 });
 
 /// Injectable task-specific dependencies; widget tests never access auth or
@@ -48,8 +49,8 @@ class AIProcessingServices {
   factory AIProcessingServices.live() => AIProcessingServices(
     saveSources: AuthService.saveOnboardingData,
     saveDocuments: ProfileArtifactService.saveArtifacts,
-    // POST /api/ai/profile already writes verified extraction metadata.
-    // Do not duplicate that write via the legacy PATCH endpoint.
+    // The server uses its local PDF/OCR reader for this profile extraction.
+    // Do not duplicate its optional persistence via the legacy PATCH endpoint.
     extractProfile: PesoAIEngine.generateProfile,
   );
 }
@@ -98,22 +99,22 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
   bool _isFinishing = false;
   String? _errorMessage;
 
-  int _thoughtIndex = 0;
+  int _readingStepIndex = 0;
 
   /// Display-only: which step of _processData is running (0 forms,
-  /// 1 documents, 2 AI reading, 3 opening the dashboard).
+  /// 1 documents, 2 local resume reading, 3 opening the dashboard).
   int _stage = 0;
 
-  final List<String> _aiThoughts = const [
-    'Getting your profile workspace ready...',
-    'Reading your resume and NSRP details...',
-    'Collecting skills, education, and experience...',
-    'Finding strengths across your background...',
-    'Connecting related information across documents...',
-    'Preparing your professional summary...',
-    'Bringing profile sections together...',
-    'Almost ready - polishing your profile...',
-    'Your AI profile is ready.',
+  final List<String> _readingSteps = const [
+    'Preparing your profile data...',
+    'Saving your resume and NSRP details...',
+    'Saving your documents securely...',
+    'Reading document text on the PESO server...',
+    'Using built-in OCR for scanned pages when needed...',
+    'Checking extracted fields...',
+    'Preparing your profile details...',
+    'Finishing your profile details...',
+    'Your resume details are ready.',
   ];
 
   @override
@@ -141,9 +142,10 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
   void _startThoughtCycle() {
     _thoughtTimer?.cancel();
     _thoughtTimer = Timer.periodic(const Duration(milliseconds: 2600), (_) {
-      if (!mounted || _thoughtIndex >= _aiThoughts.length - 1) return;
+      if (!mounted || _readingStepIndex >= _readingSteps.length - 1) return;
       setState(() {
-        _thoughtIndex = (_thoughtIndex + 1) % (_aiThoughts.length - 1);
+        _readingStepIndex =
+            (_readingStepIndex + 1) % (_readingSteps.length - 1);
       });
     });
   }
@@ -153,8 +155,8 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
       _progressController.forward(from: 0);
       _startThoughtCycle();
 
-      // Persist React's structured source data first so a temporary Gemini
-      // outage cannot make a completed resume or NSRP form disappear.
+      // Persist React's structured source data first so a temporary local
+      // reader failure cannot make a completed resume or NSRP form disappear.
       final services = widget.services ?? AIProcessingServices.live();
       final persistenceWarnings = <String>[];
       var sourceSaved = false;
@@ -186,13 +188,15 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
       if (mounted) setState(() => _stage = 1);
 
       // PDFs/images are stored privately in MongoDB GridFS through the PESO API.
-      // Private document bytes must be stored before invoking Gemini.
+      // Private document bytes must be stored before local extraction.
       final extractionArtifacts = List<ProfileArtifactInput>.of(
         widget.artifacts,
       );
       var documentsSaved = extractionArtifacts.isEmpty;
       try {
-        final artifactResult = await services.saveDocuments(extractionArtifacts);
+        final artifactResult = await services.saveDocuments(
+          extractionArtifacts,
+        );
         persistenceWarnings.addAll(artifactResult.warnings);
         documentsSaved =
             artifactResult.warnings.isEmpty &&
@@ -209,7 +213,7 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
           }
         } else if (extractionArtifacts.isNotEmpty) {
           persistenceWarnings.add(
-            'One or more documents did not receive a usable server artifact ID. AI reading was paused until the upload can be retried.',
+            'One or more documents did not receive a usable server artifact ID. Local resume reading was paused until the upload can be retried.',
           );
         }
       } catch (error) {
@@ -240,7 +244,7 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
 
       if (mounted) setState(() => _stage = 2);
 
-      // Always keep completed source forms. A failed Gemini call must never
+      // Always keep completed source forms. A failed local extraction must never
       // strand a registered account or create an empty/fabricated AI profile.
       // Only explicitly job-relevant, non-identifier fields are sent as text.
       final safeEvidence = buildOnboardingAiEvidence(
@@ -253,13 +257,14 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
       try {
         if (!sourceSaved || !documentsSaved) {
           throw StateError(
-            'Source input or documents must be saved before AI extraction.',
+            'Source input or documents must be saved before local extraction.',
           );
         }
         final extracted = await services.extractProfile(
           artifacts: extractionArtifacts,
           rawText: safeEvidence,
           persist: true,
+          localOnly: true,
         );
         if (extracted.isEmpty) {
           throw const FormatException('No verified extraction available');
@@ -295,7 +300,7 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
       _thoughtTimer?.cancel();
       if (!mounted) return;
       setState(() {
-        _thoughtIndex = _aiThoughts.length - 1;
+        _readingStepIndex = _readingSteps.length - 1;
         _stage = 3;
       });
       _progressController.duration = const Duration(milliseconds: 450);
@@ -353,7 +358,7 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
             !sourceSaved
                 ? 'Your form is available on this screen, but saving it failed. Please retry saving after your connection recovers.'
                 : extractionUnavailable
-                ? 'Your source forms are saved. AI extraction is unavailable; you can continue using your profile and retry later.'
+                ? 'Your source forms are saved. Resume details could not be read; you can continue using your profile and try again later.'
                 : 'Your profile is ready, but some documents or details need to be saved again.',
             kind: AppToastKind.warning,
             duration: const Duration(seconds: 10),
@@ -396,7 +401,7 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
     final steps = <String>[
       'Saving your forms',
       'Saving your documents',
-      'Reading your profile with AI',
+      'Reading your resume and NSRP details',
       'Opening your dashboard',
     ];
 
@@ -479,7 +484,7 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
                           ? 'We hit a connection snag'
                           : _isFinishing
                           ? 'Welcome to JobKonek!'
-                          : 'Building your AI profile',
+                          : 'Preparing your resume details',
                       textAlign: TextAlign.center,
                       style: PesoType.pageTitle(context, compact: compact),
                     ),
@@ -532,8 +537,8 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
                         child: AnimatedSwitcher(
                           duration: const Duration(milliseconds: 250),
                           child: Text(
-                            _aiThoughts[_thoughtIndex],
-                            key: ValueKey<int>(_thoughtIndex),
+                            _readingSteps[_readingStepIndex],
+                            key: ValueKey<int>(_readingStepIndex),
                             textAlign: TextAlign.center,
                             style: PesoType.caption(context)
                                 .copyWith(fontSize: 13.5),

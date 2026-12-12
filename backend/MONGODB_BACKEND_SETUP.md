@@ -46,8 +46,12 @@ Firebase identity and provided registration fields.
 - Client updates cannot change the account role.
 - Resume/NSRP documents are stored in GridFS with the owner's UID in metadata.
 - Download links are signed and short-lived; no permanent bearer URL is persisted.
-- Only uploaded original resume bytes are passed to Gemini. Resume-builder edited
-  field text is passed as text; the NSRP PDF is not sent to Gemini.
+- `POST /api/ai/profile` defaults to local-only extraction: PDF.js reads embedded
+  PDF text, Tesseract OCR reads scanned PDFs and JPG/PNG images, and a deterministic
+  parser extracts supported profile facts. The Flutter app explicitly sends
+  `localOnly: true`; resume files and extracted text are not sent to Gemini.
+- The legacy Gemini profile mode is available only when a request explicitly
+  sets `localOnly: false`. Do not use it for the standard resume-to-NSRP flow.
 - Gemini credentials and MongoDB credentials stay server-side.
 
 ## Local development and teammates

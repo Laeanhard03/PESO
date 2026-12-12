@@ -116,7 +116,7 @@ class _LandingPageState extends State<LandingPage> {
     }
   }
 
-  /// Ask for the theme on each page load, then start the guided tour.
+  /// Ask for a theme only on first visit, then start the guided tour.
   Future<void> _askThemeThenStartSpotlight() async {
     await ThemeChoicePrompt.showOnPageLoad(context);
     if (mounted) _startSpotlightAfterConsent();

@@ -15,6 +15,11 @@ void main() {
       }),
       isTrue,
     );
+    expect(
+      resumeHasReadableFacts({'placeOfBirth': 'Rodriguez, Rizal'}),
+      isTrue,
+    );
+    expect(resumeHasReadableFacts({'sex': 'Female'}), isTrue);
   });
 
   test('resume facts become NSRP suggestions without guessing', () {
@@ -46,9 +51,14 @@ void main() {
   });
 
   test('education level is only set when the resume states it plainly', () {
-    expect(highestEducationChoice(['Bachelor of Science in IT (undergraduate)']),
-        'College Undergraduate');
-    expect(highestEducationChoice(['TESDA NC II Cookery']), 'Technical / Vocational');
+    expect(
+      highestEducationChoice(['Bachelor of Science in IT (undergraduate)']),
+      'College Undergraduate',
+    );
+    expect(
+      highestEducationChoice(['TESDA NC II Cookery']),
+      'Technical / Vocational',
+    );
     expect(highestEducationChoice(['Leadership seminar']), '');
     expect(highestEducationChoice(const <String>[]), '');
   });
@@ -59,6 +69,25 @@ void main() {
       source: 'resume_builder',
     );
     expect(autofillHasValues(autofill), isFalse);
+  });
+
+  test('empty local extraction keeps previously editable profile details', () {
+    final merged = preserveEditableProfileFieldsOnEmptyExtraction(
+      extracted: {
+        'professionalTitle': '',
+        'skills': <String>[],
+        'bilingualBio': '',
+      },
+      existing: {
+        'professionalTitle': 'Carpenter',
+        'skills': ['Cabinet making'],
+        'bilingualBio': 'Experienced carpenter.',
+      },
+    );
+
+    expect(merged['professionalTitle'], 'Carpenter');
+    expect(merged['skills'], ['Cabinet making']);
+    expect(merged['bilingualBio'], 'Experienced carpenter.');
   });
 
   test('birthday, sex and religion are filled only when written', () {
@@ -109,7 +138,7 @@ void main() {
     expect(fields['middleName'], 'Santos');
     expect(fields['lastName'], 'Dela Cruz');
     final personal = autofill['personal'] as Map<String, String>;
-    expect(personal['height'], '163 cm');
+    expect(personal['height'], '5 ft 4 in');
     expect(personal['civilStatus'], 'Single');
     expect(personal['placeOfBirth'], 'Rodriguez, Rizal');
   });
@@ -126,15 +155,25 @@ void main() {
     expect(personal.containsKey('civilStatus'), isFalse);
   });
 
-  test('height is read in cm, metres or feet and inches', () {
-    expect(resumeHeight('160 cm'), '160 cm');
-    expect(resumeHeight('1.58 m'), '158 cm');
-    expect(resumeHeight('5 ft 7 in'), '170 cm');
-    expect(resumeHeight('160'), '160 cm');
+  test('height suggestions use the NSRP feet unit', () {
+    expect(resumeHeight('160 cm'), '5 ft 3 in');
+    expect(resumeHeight('1.58 m'), '5 ft 2 in');
+    expect(resumeHeight('5 ft 7 in'), '5 ft 7 in');
+    expect(resumeHeight('160'), '5 ft 3 in');
     expect(resumeHeight('tall'), '');
     expect(resumeHeight('15 cm'), '');
+  });
+
+  test('civil status suggestions are limited to the NSRP choices', () {
+    expect(resumeCivilStatus('single'), 'Single');
     expect(resumeCivilStatus('Married'), 'Married');
-    expect(resumeCivilStatus('Widow'), 'Widowed');
+    expect(resumeCivilStatus('Widower'), 'Widowed');
+    expect(resumeCivilStatus('Divorced'), '');
+    expect(resumeCivilStatus('Annulled'), '');
+    expect(resumeCivilStatus('Legally separated'), '');
+    expect(resumeCivilStatus('Live-in'), '');
+    expect(resumeCivilStatus('Unmarried'), '');
+    expect(resumeCivilStatus('Never married'), '');
     expect(resumeCivilStatus('N/A'), '');
   });
 }

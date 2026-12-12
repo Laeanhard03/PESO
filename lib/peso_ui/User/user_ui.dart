@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../Reusable_Designs/peso_loading_line.dart';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -17,6 +18,7 @@ import '../../peso_logic/onboarding_ai_evidence.dart';
 import '../../peso_logic/job_interest_recommendations.dart';
 import '../../peso_logic/historical_job_openings.dart';
 import '../../peso_logic/qualification_decision.dart';
+import '../../peso_logic/resume_autofill.dart';
 import '../../peso_models/profile_artifact.dart';
 import '../../peso_services/profile_artifact_service.dart';
 import '../../peso_services/peso_api_client.dart';
@@ -159,9 +161,10 @@ class _UserProfileState extends State<UserProfile> {
   bool _workspaceOpen = false;
   // True while a picked resume/PDF uploads, so it cannot be sent twice.
   bool _uploadingDocument = false;
-  // The applicant said no to AI reading of the resume (RA 10173 consent):
-  // the resume is then left out of later AI extraction too.
-  bool _resumeAiDeclined = false;
+  // The applicant declined local resume processing (RA 10173 consent):
+  // leave the resume out of later profile extraction too.
+  bool _resumeReadingDeclined = false;
+  bool _resumeProcessingConsentGranted = false;
   Map<String, dynamic> _accountProfile = <String, dynamic>{};
   Map<String, dynamic> _accountDocuments = <String, dynamic>{};
   bool _onboardingModalShown = false;
@@ -212,12 +215,12 @@ class _UserProfileState extends State<UserProfile> {
   bool _eventsLoading = true;
   String? _eventsLoadError;
 
-  // Controllers for AI Profile Tab
+  // Controllers for the extracted profile details tab.
   late final TextEditingController _nameController;
   late final TextEditingController _titleController;
   late final TextEditingController _bioController;
 
-  // AI Extracted Variables
+  // Extracted profile details.
   List<String> _userSkills = [];
   String _userName = 'Job Seeker';
   String _userTitle = 'Professional';
@@ -882,8 +885,10 @@ class _UserProfileState extends State<UserProfile> {
     try {
       final result = await PesoApiClient.getNotifications(limit: 30);
       if (!mounted) return;
-      setState(() =>
-          _unreadNotifications = (result['unreadCount'] as num?)?.toInt() ?? 0);
+      setState(
+        () => _unreadNotifications =
+            (result['unreadCount'] as num?)?.toInt() ?? 0,
+      );
     } catch (_) {}
   }
 
@@ -900,7 +905,10 @@ class _UserProfileState extends State<UserProfile> {
       final result = await PesoApiClient.getNotifications();
       final rows = result['notifications'];
       notices = rows is List
-          ? rows.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+          ? rows
+                .whereType<Map>()
+                .map((e) => Map<String, dynamic>.from(e))
+                .toList()
           : <Map<String, dynamic>>[];
       _unreadNotifications = (result['unreadCount'] as num?)?.toInt() ?? 0;
     } catch (_) {
@@ -955,7 +963,9 @@ class _UserProfileState extends State<UserProfile> {
               onMarkAllRead: () async {
                 await markAllRead();
                 setSheet(() {
-                  notices = [for (final n in notices) {...n, 'read': true}];
+                  notices = [
+                    for (final n in notices) {...n, 'read': true},
+                  ];
                 });
               },
               onOpen: (notice) {
@@ -1089,7 +1099,8 @@ class _UserProfileState extends State<UserProfile> {
 
   /// Required for every job seeker, including one who signed in with Google
   /// without registering: (1) agree to the Privacy Notice, (2) make or upload
-  /// a resume (the AI reads it and fills the NSRP Form), (3) finish NSRP
+  /// a resume (JobKonek reads it on the PESO server and suggests NSRP fields),
+  /// (3) finish NSRP
   /// Form 1. None of these can be skipped; the only way out is Log out.
   /// Once the resume and the form are both saved, this never shows again.
   Future<void> _runRequiredSetup(String? uid) async {
@@ -1182,7 +1193,8 @@ class _UserProfileState extends State<UserProfile> {
     if (choice == 'upload') await _uploadResumeAndFillNsrp();
   }
 
-  /// Upload a resume PDF; the AI reads it and fills the NSRP Form 1.
+  /// Upload a resume file; JobKonek reads it on the PESO server and suggests
+  /// fields for NSRP Form 1.
   Future<void> _uploadResumeAndFillNsrp() async {
     {
       final saved = await _replacePdf('resume_upload');
@@ -1194,10 +1206,12 @@ class _UserProfileState extends State<UserProfile> {
               ? const <ProfileArtifactInput>[]
               : <ProfileArtifactInput>[uploaded],
           source: 'resume_upload',
+          profileWillBeSaved: true,
         );
-        _resumeAiDeclined = !read.consented;
+        _resumeProcessingConsentGranted = read.consented;
+        _resumeReadingDeclined = !read.consented;
         if (!read.consented && uploaded != null) {
-          _pendingResumeExtraction = uploaded.withoutAi();
+          _pendingResumeExtraction = uploaded.withoutLocalProcessing();
         }
         if (mounted) await _editOfficialNsrp(aiAutofill: read.autofill);
       }
@@ -1228,9 +1242,9 @@ class _UserProfileState extends State<UserProfile> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('Use this resume on your NSRP Form?'),
         content: const Text(
-          'The AI can read your new resume and fill in the empty parts of '
-          'your NSRP Form 1. Your saved answers stay the same, and you check '
-          'everything before saving.',
+          'JobKonek can read your new resume on the PESO server and suggest '
+          'the empty parts of your NSRP Form 1. Your saved answers stay the '
+          'same, and you check every suggestion before saving.',
         ),
         actions: [
           TextButton(
@@ -1370,8 +1384,10 @@ class _UserProfileState extends State<UserProfile> {
               ? ''
               : '--- RESUME BUILDER ---\n$resumeText',
           source: 'resume_builder',
+          profileWillBeSaved: true,
         );
-        _resumeAiDeclined = !read.consented;
+        _resumeProcessingConsentGranted = read.consented;
+        _resumeReadingDeclined = !read.consented;
         if (mounted) await _editOfficialNsrp(aiAutofill: read.autofill);
       } else {
         setState(() => _selectedIndex = 1);
@@ -1644,9 +1660,8 @@ class _UserProfileState extends State<UserProfile> {
       return savedFeedback;
     }
     try {
-      final fresh = await PesoApiClient.explainJobMatch(
-        jobId: jobId,
-      ).timeout(const Duration(seconds: 25));
+      final fresh = await PesoApiClient.explainJobMatch(jobId: jobId)
+          .timeout(const Duration(seconds: 25));
       if (fresh['feedback'] is Map) {
         report['jobFeedback'] = <String, dynamic>{
           'feedback': fresh['feedback'],
@@ -1662,51 +1677,120 @@ class _UserProfileState extends State<UserProfile> {
 
   Future<void> _retryAiExtraction() async {
     if (_retryingAi) return;
+    if (!await _ensureLocalResumeProcessingConsent()) return;
     setState(() => _retryingAi = true);
     try {
       final safeText = buildOnboardingAiEvidence(
-        resumeData: _resumeAiDeclined ? const <String, dynamic>{} : _resumeData,
+        resumeData: _resumeReadingDeclined
+            ? const <String, dynamic>{}
+            : _resumeData,
         pesoFormData: _pesoFormData,
         onboardingText:
             widget.initialOnboardingText ??
             _accountProfile['onboardingText']?.toString(),
       );
-      final newResume = _pendingResumeExtraction;
+      final pendingResume = _pendingResumeExtraction;
+      final newResume = pendingResume?.withLocalProcessingConsent();
+      final retryArtifacts = newResume == null
+          ? widget.retryArtifacts
+                .map(
+                  (artifact) => artifact.category == 'resume_upload'
+                      ? artifact.withLocalProcessingConsent()
+                      : artifact,
+                )
+                .toList(growable: false)
+          : <ProfileArtifactInput>[newResume];
       final extracted = await PesoAIEngine.generateProfile(
-        artifacts: newResume == null
-            ? widget.retryArtifacts
-            : <ProfileArtifactInput>[newResume],
+        artifacts: retryArtifacts,
         rawText: safeText,
+        localOnly: true,
       );
-      if (extracted.isEmpty) throw const FormatException('Empty extraction');
+      final existingProfile = <String, dynamic>{
+        ..._aiProfileData,
+        'professionalTitle': _titleController.text.trim().isNotEmpty
+            ? _titleController.text.trim()
+            : _userTitle,
+        'skills': _userSkills.isNotEmpty
+            ? _userSkills
+            : _aiProfileData['skills'],
+        'bilingualBio': _bioController.text.trim().isNotEmpty
+            ? _bioController.text.trim()
+            : _aiProfileData['bilingualBio'],
+      };
+      final profileForUi = preserveEditableProfileFieldsOnEmptyExtraction(
+        extracted: extracted,
+        existing: existingProfile,
+      );
+      if (profileForUi.isEmpty) {
+        throw const FormatException('Empty extraction');
+      }
       // POST /api/ai/profile already persisted the verified extraction.
       if (!mounted) return;
       setState(() {
         _aiUnavailable = false;
-        _aiProfileData = extracted;
-        _userSkills = extracted['skills'] is List
-            ? List<String>.from(extracted['skills'])
+        _aiProfileData = profileForUi;
+        _userSkills = profileForUi['skills'] is List
+            ? List<String>.from(profileForUi['skills'])
             : [];
-        _userTitle = extracted['professionalTitle']?.toString() ?? '';
+        _userTitle = profileForUi['professionalTitle']?.toString() ?? '';
         _titleController.text = _userTitle;
-        _bioController.text = extracted['bilingualBio']?.toString() ?? '';
+        _bioController.text = profileForUi['bilingualBio']?.toString() ?? '';
       });
       _pendingResumeExtraction = null;
       // New verified facts were saved: rank the jobs again with them.
       _lastCareerRecommendationAttempt = null;
       unawaited(_refreshCareerRecommendations());
-      AppToast.success(context, 'AI extraction was completed.');
+      AppToast.success(context, 'Local resume extraction was completed.');
     } catch (error) {
-      debugPrint('[PROFILE] AI retry unavailable (${error.runtimeType}).');
+      debugPrint(
+        '[PROFILE] Local resume retry unavailable (${error.runtimeType}).',
+      );
       if (mounted) {
         AppToast.warning(
           context,
-          'AI extraction is still unavailable. Your source forms remain accessible.',
+          'Local resume extraction is still unavailable. Your source forms remain accessible.',
         );
       }
     } finally {
       if (mounted) setState(() => _retryingAi = false);
     }
+  }
+
+  bool get _hasResumeReadingSource =>
+      _pendingResumeExtraction?.category == 'resume_upload' ||
+      widget.retryArtifacts.any(
+        (artifact) => artifact.category == 'resume_upload',
+      ) ||
+      _accountDocuments['resumeSubmitted'] == true ||
+      _resumeData.isNotEmpty ||
+      (widget.initialOnboardingText ??
+              _accountProfile['onboardingText']?.toString() ??
+              '')
+          .trim()
+          .isNotEmpty;
+
+  Future<bool> _ensureLocalResumeProcessingConsent() async {
+    if (!_hasResumeReadingSource || _resumeProcessingConsentGranted) {
+      return true;
+    }
+    final agreed = await askResumeLocalProcessingConsent(
+      context,
+      profileWillBeSaved: true,
+    );
+    if (!mounted) return false;
+    _resumeProcessingConsentGranted = agreed;
+    _resumeReadingDeclined = !agreed;
+    if (!agreed) {
+      final pending = _pendingResumeExtraction;
+      if (pending != null) {
+        _pendingResumeExtraction = pending.withoutLocalProcessing();
+      }
+      AppToast.info(
+        context,
+        'Okay — JobKonek will not read your resume for suggestions. Please fill in the form yourself.',
+      );
+    }
+    return agreed;
   }
 
   Future<void> _editOfficialNsrp({Map<String, dynamic>? aiAutofill}) async {
@@ -1932,7 +2016,6 @@ class _UserProfileState extends State<UserProfile> {
         if (newCategory == 'resume_upload' &&
             _accountDocuments['formSubmitted'] == true) {
           setState(() => _selectedIndex = 1);
-          unawaited(_retryAiExtraction());
         }
       }
       return true;
@@ -2057,7 +2140,7 @@ class _UserProfileState extends State<UserProfile> {
       if (mounted) {
         AppToast.success(
           context,
-          'Your personal profile changes were saved. Verified AI extraction remains unchanged.',
+          'Your personal profile changes were saved. Extracted resume details remain unchanged.',
         );
       }
     } catch (_) {
@@ -2182,7 +2265,7 @@ class _UserProfileState extends State<UserProfile> {
         ),
         SpotlightStep(
           target: _tourProfileKey,
-          title: 'Review your AI profile',
+          title: 'Review extracted profile details',
           description: 'Check the information extracted from your documents. Make corrections when needed; matching is guidance, not hiring approval.',
         ),
         if (MediaQuery.sizeOf(context).width < 1100)
@@ -2498,7 +2581,7 @@ class _UserProfileState extends State<UserProfile> {
             key: const Key('jobseeker-desktop-navigation'),
             children: [
               _buildNavTab('Job Feed', 0),
-              _buildNavTab('AI Profile', 1),
+              _buildNavTab('Profile Details', 1),
               _buildNavTab('Vacancies', 5),
               _buildNavTab('Outcomes', 2),
               _buildNavTab('Settings', 3),
@@ -2620,7 +2703,7 @@ class _UserProfileState extends State<UserProfile> {
           ),
           (
             index: 1,
-            label: 'AI Profile',
+            label: 'Profile Details',
             icon: Icons.auto_awesome_outlined,
             activeIcon: Icons.auto_awesome,
           ),
@@ -2877,7 +2960,7 @@ class _UserProfileState extends State<UserProfile> {
   Future<void> _openAiProfileDetails() => Navigator.of(context).push<void>(
     MaterialPageRoute<void>(
       builder: (_) => Scaffold(
-        appBar: AppBar(title: const Text('AI Profile & saved sources')),
+        appBar: AppBar(title: const Text('Profile details & saved sources')),
         body: _buildAiProfileDetailsTab(),
       ),
     ),
@@ -3419,7 +3502,7 @@ class _UserProfileState extends State<UserProfile> {
               assessmentBasis == 'job_title_clues_only' ||
               assessmentBasis == 'occupation_category_clues_only';
           report['message'] = titleCluesOnly
-              ? 'PESO Mini-AI compared the occupation fields saved during your Gemini NSRP/resume intake with this job category. Employer-specific requirements were not verified, so no qualification score is displayed. These are optional career suggestions, not hiring requirements.'
+              ? 'PESO Mini-AI compared the occupation fields extracted from your NSRP form and resume with this job category. Employer-specific requirements were not verified, so no qualification score is displayed. These are optional career suggestions, not hiring requirements.'
               : assessmentBasis == 'job_details_unverified'
               ? 'PESO Mini-AI checked this selected role and your saved background. The posting does not yet contain enough role-attributed requirements to justify a numerical alignment score. Review your questionnaire guidance and ask PESO for the actual job qualifications.'
               : 'PESO Mini-AI compared your source-supported career categories with this job. A numeric result reflects broad occupational similarity only; any actual employer requirements are displayed separately for human verification. It is not a hiring decision or employment probability.';
@@ -3550,9 +3633,9 @@ class _UserProfileState extends State<UserProfile> {
   String _translate(String text) {
     if (_selectedLanguage == 'English') return text;
     final Map<String, Map<String, String>> dictionary = {
-      'AI Extracted Profile': {
-        'Tagalog': 'AI Extracted Profile',
-        'Taglish': 'AI Profile Extracted',
+      'Resume & NSRP Details': {
+        'Tagalog': 'Mga Detalye ng Resume at NSRP',
+        'Taglish': 'Resume & NSRP Details',
       },
       'Job Feed': {'Tagalog': 'Lokal na Trabaho', 'Taglish': 'Job Feed'},
       'Welcome back, ${_userName.split(" ")[0]}!': {
