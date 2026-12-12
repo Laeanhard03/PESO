@@ -7,7 +7,7 @@ import 'package:peso_prototype/peso_ui/Reusable_Designs/peso_theme.dart';
 
 void main() {
   test('prototype privacy notice covers required processing disclosures', () {
-    expect(pesoPrivacyNoticeVersion, 'prototype-2026-10-23');
+    expect(pesoPrivacyNoticeVersion, 'prototype-2026-11-14');
     expect(pesoPrivacyNoticeText, contains('PRIVACY NOTICE (PROTOTYPE)'));
     expect(pesoPrivacyNoticeText, contains('Municipality of Rodriguez'));
     expect(pesoPrivacyNoticeText, contains('Data Protection Officer'));

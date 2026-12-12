@@ -1799,7 +1799,7 @@ app.post('/api/session/logout', requireAuth, requireMongo, async (req, res, next
 
 app.put('/api/account/privacy-consent', requireAuth, requireMongo, async (req, res, next) => {
   try {
-    const policyVersion = 'prototype-2026-10-23';
+    const policyVersion = 'prototype-2026-11-14';
     if (req.body?.policyVersion !== policyVersion) {
       return res.status(409).json({ ok: false, error: 'privacy_policy_version_mismatch', requiredPolicyVersion: policyVersion });
     }
