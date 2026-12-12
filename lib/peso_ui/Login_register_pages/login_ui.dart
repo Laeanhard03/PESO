@@ -7,8 +7,7 @@ import '../Reusable_Designs/peso_theme.dart';
 
 import '../../peso_services/auth_service.dart';
 import '../../peso_services/peso_role_policy.dart';
-import '../Admin/admin_ui.dart';
-import '../User/user_ui.dart';
+import '../../peso_services/workspace_mode_navigation.dart';
 
 class LoginForm extends StatefulWidget {
   final Color pesoGreen;
@@ -224,21 +223,16 @@ class _LoginFormState extends State<LoginForm> {
         ),
       );
       if (!mounted) return;
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (_) => destination == 'admin'
-              ? const AdminDashboard()
-              : const UserProfile(),
-        ),
-      );
+      final navigator = Navigator.of(context);
+      if (destination == 'admin') {
+        replaceWithAdminWorkspace(navigator);
+      } else {
+        replaceWithUserWorkspace(navigator);
+      }
       return;
     }
 
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(builder: (_) => const UserProfile()),
-    );
+    replaceWithUserWorkspace(Navigator.of(context));
   }
 
   @override

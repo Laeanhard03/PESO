@@ -227,10 +227,13 @@ class _AnimatedCounterTextState extends State<AnimatedCounterText>
 // ROOT WIDGET
 // =====================================================================
 class AdminDashboard extends StatefulWidget {
-  const AdminDashboard({super.key, this.googleSignIn});
+  const AdminDashboard({super.key, this.googleSignIn, this.onSwitchToUser});
 
   /// Optional test adapter; the PESO API still verifies administrator roles.
   final Future<UserCredential> Function()? googleSignIn;
+  /// Opens the user-facing workspace while keeping the current account signed
+  /// in.
+  final VoidCallback? onSwitchToUser;
 
   @override
   State<AdminDashboard> createState() => _AdminDashboardState();
@@ -1311,6 +1314,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
               : 'unknown',
           onDeleteAccount: _deleteCurrentAdminAccount,
           onSignOut: _logout,
+          onSwitchToUser: widget.onSwitchToUser,
         );
     }
   }
