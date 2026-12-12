@@ -135,13 +135,14 @@ export function createGeminiKeyRouter({
 
   router.post('/admin/gemini-keys', ...guarded, async (req, res) => {
     try {
-      if (!hasOnlyKeys(req.body, ['label', 'apiKey']) ||
+      if (!hasOnlyKeys(req.body, ['label', 'apiKey', 'project']) ||
           typeof req.body.label !== 'string' ||
-          typeof req.body.apiKey !== 'string') {
+          typeof req.body.apiKey !== 'string' ||
+          (req.body.project !== undefined && typeof req.body.project !== 'string')) {
         return res.status(400).json({
           ok: false,
           error: 'invalid_gemini_key_request',
-          message: 'Supply only a key label and API key.',
+          message: 'Supply only a key label, optional project name, and API key.',
         });
       }
       const actorUid = verifiedActor(req);
@@ -152,6 +153,7 @@ export function createGeminiKeyRouter({
       const key = await store.createKey({
         label: req.body.label,
         apiKey: req.body.apiKey,
+        project: req.body.project,
         actorUid,
       });
       return res.status(201).json({ ok: true, key });
@@ -165,17 +167,20 @@ export function createGeminiKeyRouter({
       if (!isValidId(req.params.id)) {
         return res.status(400).json({ ok: false, error: 'invalid_gemini_key_id' });
       }
-      if (!hasOnlyKeys(req.body, ['label', 'apiKey']) ||
+      if (!hasOnlyKeys(req.body, ['label', 'apiKey', 'project']) ||
           !Object.keys(req.body).length) {
         return res.status(400).json({
           ok: false,
           error: 'invalid_gemini_key_request',
-          message: 'Supply only a replacement label and/or API key.',
+          message: 'Supply only a replacement label, project name, and/or API key.',
         });
       }
       for (const field of Object.keys(req.body)) {
         if (field === 'label' && typeof req.body.label !== 'string') {
           return res.status(400).json({ ok: false, error: 'invalid_gemini_key_label' });
+        }
+        if (field === 'project' && typeof req.body.project !== 'string') {
+          return res.status(400).json({ ok: false, error: 'invalid_gemini_key_project' });
         }
         if (field === 'apiKey' && typeof req.body.apiKey !== 'string') {
           return res.status(400).json({ ok: false, error: 'invalid_gemini_key_input' });

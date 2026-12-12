@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Same brand green as the top of the Flutter splash (PesoTokens.brandGreen). -->
+    <color name="splash_background">#006D37</color>
+</resources>

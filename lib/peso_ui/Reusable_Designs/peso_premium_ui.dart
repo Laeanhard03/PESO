@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'design_tokens.dart';
-import 'peso_green_texture.dart';
+import 'peso_theme.dart';
 
 /// An inexpensive glass-inspired surface: translucent layers, not a live blur.
 /// Safe for scrolling lists, low-powered phones, and Flutter Web.
@@ -23,30 +23,29 @@ class PesoGlassSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final dark = context.isPesoDark;
     return Container(
       margin: margin,
       padding: padding,
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFFFFFFFF), Color(0xF8F5FAF7)],
-        ),
+        color: context.pesoSurface,
         borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: const Color(0xFFDCE9E1)),
-        boxShadow: elevated
+        border: Border.all(color: context.pesoBorder),
+        boxShadow: dark
+            ? null
+            : elevated
             ? const [
                 BoxShadow(
-                  color: Color(0x10173E31),
+                  color: Color(0x0F0F2A1E),
                   blurRadius: 24,
-                  offset: Offset(0, 9),
+                  offset: Offset(0, 8),
                 ),
               ]
             : const [
                 BoxShadow(
-                  color: Color(0x08173E31),
-                  blurRadius: 12,
-                  offset: Offset(0, 3),
+                  color: Color(0x080F2A1E),
+                  blurRadius: 10,
+                  offset: Offset(0, 2),
                 ),
               ],
       ),
@@ -86,24 +85,20 @@ class PesoPageHeader extends StatelessWidget {
           gradient: const LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [Color(0xFF173D30), Color(0xFF236349), Color(0xFF397B5D)],
+            colors: [PesoTokens.brandGreenDark, PesoTokens.brandGreen],
           ),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x24183E2F),
-              blurRadius: 24,
-              offset: Offset(0, 11),
-            ),
-          ],
+          boxShadow: context.isPesoDark
+              ? null
+              : const [
+                  BoxShadow(
+                    color: Color(0x1A00552A),
+                    blurRadius: 24,
+                    offset: Offset(0, 10),
+                  ),
+                ],
         ),
         child: Stack(
           children: [
-            const Positioned.fill(
-              child: PesoGreenTextureOverlay(
-                tone: PesoGreenTextureTone.dark,
-                intensity: 0.9,
-              ),
-            ),
             Positioned(
               right: compact ? -102 : -50,
               top: compact ? -78 : -116,
@@ -174,10 +169,10 @@ class PesoPageHeader extends StatelessWidget {
                     title,
                     style: TextStyle(
                       color: Colors.white,
-                      fontWeight: FontWeight.w900,
-                      fontSize: compact ? 28 : 38,
-                      height: 1.12,
-                      letterSpacing: -0.7,
+                      fontWeight: FontWeight.w800,
+                      fontSize: compact ? 26 : 36,
+                      height: 1.15,
+                      letterSpacing: -0.8,
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -224,17 +219,12 @@ class PesoHeaderPill extends StatelessWidget {
         children: [
           Icon(icon, size: 15, color: const Color(0xFFD7F4DF)),
           const SizedBox(width: 7),
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 2,
-              softWrap: true,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-              ),
+          Text(
+            label,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
             ),
           ),
         ],

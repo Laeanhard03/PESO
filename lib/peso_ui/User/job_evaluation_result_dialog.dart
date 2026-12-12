@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../peso_logic/qualification_decision.dart';
+
 /// Explanation of a completed Go evaluation. This modal is not an application,
 /// hiring decision, or a second Gemini-based qualification assessment.
 class JobEvaluationResultDialog extends StatefulWidget {
@@ -41,8 +43,7 @@ class _JobEvaluationResultDialogState extends State<JobEvaluationResultDialog> {
   static List<String> _lines(Object? raw) => (raw is List ? raw : const [])
       .whereType<String>()
       .where((text) => text.trim().isNotEmpty)
-      .map((text) =>
-          _careerNames[text] ?? text.replaceAll('_', ' ').trim())
+      .map((text) => _careerNames[text] ?? text.replaceAll('_', ' ').trim())
       .take(5)
       .toList();
 
@@ -62,7 +63,8 @@ class _JobEvaluationResultDialogState extends State<JobEvaluationResultDialog> {
     if (report['aiMatchingStatus'] != 'ready' || model.isEmpty) {
       status = 'unavailable';
       headline = 'We could not check this job';
-      explanation = 'Please try again. You can still apply or ask PESO for help.';
+      explanation =
+          'Please try again. You can still apply or ask PESO for help.';
     } else if (!reliable) {
       status = 'needs_review';
       headline = 'Let’s check this job';
@@ -178,6 +180,9 @@ class _JobEvaluationResultDialogState extends State<JobEvaluationResultDialog> {
     final title = widget.report['job']?.toString() ?? 'Selected job';
     final matches = _lines(_feedback['matchedFields']);
     final gaps = _lines(_feedback['requirementsToReview']);
+    final score = widget.report['aiMatchingStatus'] == 'ready'
+        ? qualificationScore(widget.report['modelMatch'])
+        : null;
 
     return AlertDialog(
       key: const Key('job-evaluation-popup'),
@@ -213,7 +218,7 @@ class _JobEvaluationResultDialogState extends State<JobEvaluationResultDialog> {
             title,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Color(0xFF52675D), fontSize: 13),
+            style: const TextStyle(color: Color(0xFF4A5E54), fontSize: 13),
           ),
         ],
       ),
@@ -223,6 +228,33 @@ class _JobEvaluationResultDialogState extends State<JobEvaluationResultDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (score != null) ...[
+              Container(
+                key: const Key('job-evaluation-score'),
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: score >= preVettedScore
+                      ? const Color(0xFFEAF6EE)
+                      : const Color(0xFFFFF5E5),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  score >= preVettedScore
+                      ? '$score% match — Pre-vetted (50% and up). PESO will confirm.'
+                      : '$score% match — below 50%. You can answer the MRQ '
+                            'appeal in Qualification Results.',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: score >= preVettedScore
+                        ? const Color(0xFF226747)
+                        : const Color(0xFF8A5B13),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
             Text(
               _feedback['explanation']?.toString() ?? '',
               style: const TextStyle(fontSize: 14, height: 1.5),
@@ -368,7 +400,7 @@ class _JobEvaluationResultDialogState extends State<JobEvaluationResultDialog> {
               style: TextStyle(
                 fontSize: 12,
                 height: 1.4,
-                color: Color(0xFF52675D),
+                color: Color(0xFF4A5E54),
               ),
             ),
           ],

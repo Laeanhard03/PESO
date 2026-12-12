@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 const MAX_GALLERY_ITEMS = 30;
 const MAX_PARTNER_ITEMS = 40;
+const MAX_EVENT_ITEMS = 200;
 
 const BUNDLED_PARTNER_ASSETS = new Set([
   'asset:lib/assets/peso_partners/JOLLIBEE LOGO.png',
@@ -87,10 +88,40 @@ export function sanitizeLandingSiteContent(input) {
     return { id: stableId(item.id), name, logoUrl: bundledLogo ? String(item.logoUrl) : logoUrl, websiteUrl };
   });
 
-  return { gallery, partners, galleryConfigured: input.galleryConfigured === true || gallery.length > 0, partnersConfigured: input.partnersConfigured === true || partners.length > 0 };
+  const events = requireArray(input.events ?? [], 'Events', MAX_EVENT_ITEMS).map((item) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      throw new TypeError('Every PESO event must be an object.');
+    }
+    const title = shortText(item.title, 120);
+    const date = shortText(item.date, 10);
+    const parsedDate = /^\d{4}-\d{2}-\d{2}$/.test(date)
+      ? new Date(`${date}T00:00:00.000Z`)
+      : null;
+    if (!title) throw new TypeError('Every PESO event needs a title.');
+    if (!parsedDate || Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date) {
+      throw new TypeError('Every PESO event needs a valid YYYY-MM-DD date.');
+    }
+    return {
+      id: stableId(item.id),
+      title,
+      date,
+      time: shortText(item.time, 80),
+      venue: shortText(item.venue, 160),
+      description: shortText(item.description, 600),
+    };
+  });
+
+  return {
+    gallery,
+    partners,
+    events,
+    galleryConfigured: input.galleryConfigured === true || gallery.length > 0,
+    partnersConfigured: input.partnersConfigured === true || partners.length > 0,
+  };
 }
 
 export const LANDING_SITE_CONTENT_LIMITS = Object.freeze({
   gallery: MAX_GALLERY_ITEMS,
   partners: MAX_PARTNER_ITEMS,
+  events: MAX_EVENT_ITEMS,
 });

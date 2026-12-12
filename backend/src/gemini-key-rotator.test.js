@@ -168,6 +168,36 @@ test('HTTP 429 stops the pool immediately and records the quota without a cooldo
   assert.equal(store.keys[0].enabled, true);
 });
 
+test('a quota-limited key fails over to a key from a different declared project', async () => {
+  const store = createStore([
+    makeKey('key-a', { project: 'Project A' }),
+    makeKey('key-b', { project: 'Project B' }),
+  ]);
+  const calls = [];
+  const rotator = createGeminiKeyRotator({
+    store,
+    decryptKey,
+    providerCall: async ({ apiKey }) => {
+      calls.push(apiKey);
+      if (apiKey.endsWith('key-a')) {
+        throw providerError(429, 'RESOURCE_EXHAUSTED', { retryAfterSeconds: 47 });
+      }
+      return { text: 'served by project B' };
+    },
+    now: () => 5000,
+    sleep: async () => {},
+  });
+
+  const result = await rotator.generate({ operation: 'query', payload: { prompt: 'hi' } });
+  assert.equal(result.ok, true);
+  assert.deepEqual(calls, ['fake-key-key-a', 'fake-key-key-b']);
+  assert.equal(store.failures.length, 1);
+  assert.equal(store.failures[0].category, 'quota_limited');
+  // Per-key quota is recorded for the next request without a key cooldown.
+  assert.equal(store.failures[0].cooldownUntil, null);
+  assert.equal(store.successes[0].id, 'key-b');
+});
+
 test('quota exhaustion retries once on the configured fallback model', async () => {
   const store = createStore([makeKey('key-a'), makeKey('key-b')]);
   const calls = [];
@@ -200,6 +230,32 @@ test('quota exhaustion retries once on the configured fallback model', async () 
     'gemini-3.8-flash',
     'gemini-3.7-flash',
   ]);
+});
+
+test('a busy model (503 high demand) falls back to the configured model', async () => {
+  const store = createStore([makeKey('key-a'), makeKey('key-b')]);
+  const models = [];
+  const rotator = createGeminiKeyRotator({
+    store,
+    decryptKey,
+    providerCall: async ({ model }) => {
+      models.push(model);
+      if (model === 'gemini-3.5-flash') throw providerError(503, 'UNAVAILABLE');
+      return { profile: { fullName: 'Lite Model' } };
+    },
+    fallbackModel: 'gemini-3.5-flash-lite',
+    maxAttempts: 1,
+    now: () => 5000,
+    sleep: async () => {},
+  });
+  const result = await rotator.generate({
+    operation: 'profile_extraction',
+    model: 'gemini-3.5-flash',
+    payload: { parts: [] },
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.model, 'gemini-3.5-flash-lite');
+  assert.deepEqual(models, ['gemini-3.5-flash', 'gemini-3.5-flash-lite']);
 });
 
 test('fallback model is not used for a non-quota failure', async () => {

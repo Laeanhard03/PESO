@@ -78,6 +78,7 @@ void main() {
     expect(report['status'], 'readiness');
     expect(report['previewOnly'], true);
     expect(report.containsKey('passed'), false);
+    expect(report['location'], 'Rodriguez, Rizal');
     expect(report['improvements'], isA<List>());
     expect(report['strengths'], isA<List>());
     expect(report['answers'], containsPair('driverLicense', 'None yet'));
@@ -137,9 +138,115 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('No pass or fail'), findsOneWidget);
+    final detailsToggle = find.byKey(const Key('readiness-details-toggle'));
+    expect(
+      find.text('View readiness details, checklist & 4 answers'),
+      findsOneWidget,
+    );
+    expect(find.text('Your practical next steps'), findsNothing);
+    await tester.tap(detailsToggle);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('readiness-questionnaire-answers')),
+      findsOneWidget,
+    );
     expect(find.text('What you already bring'), findsOneWidget);
+    expect(
+      find.text('Requirements to confirm with the employer'),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
+
+  for (final size in <Size>[
+    const Size(360, 800),
+    const Size(768, 1024),
+    const Size(1366, 900),
+  ]) {
+    testWidgets('readiness journey fits ${size.width.toInt()}px layout', (
+      tester,
+    ) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final report = buildJobReadinessReport(operator, const {});
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ReadinessReportCard(
+                data: report,
+                onSubmitApplication: () {},
+                onEditQualifications: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 700));
+
+      expect(find.text('Your Application Journey'), findsOneWidget);
+      expect(find.text('Step 2 of 3 • Almost ready!'), findsOneWidget);
+      expect(find.text('Rodriguez, Rizal'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('application journey steps navigate and submit explicitly', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final report = buildJobReadinessReport(operator, const {
+      'experience': 'Just starting',
+      'skills': 'I would like to learn',
+    });
+    var profileEdits = 0;
+    var submissions = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ReadinessReportCard(
+              data: report,
+              onEditQualifications: () => profileEdits++,
+              onSubmitApplication: () => submissions++,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 700));
+
+    final profileStep = find.byKey(const Key('readiness-journey-profile'));
+    await tester.tap(profileStep);
+    await tester.pump();
+    expect(profileEdits, 1);
+
+    await tester.tap(find.byKey(const Key('readiness-journey-preview')));
+    await tester.pumpAndSettle();
+    expect(find.text('Your practical next steps'), findsOneWidget);
+    expect(find.text('2 answers recorded'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('readiness-details-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.text('Your practical next steps'), findsNothing);
+
+    final submitButton = find.byKey(const Key('readiness-submit-application'));
+    await tester.tap(find.byKey(const Key('readiness-journey-submit')));
+    await tester.pumpAndSettle();
+    expect(submissions, 0, reason: 'navigation must not submit automatically');
+    expect(tester.getTopLeft(submitButton).dy, lessThan(800));
+    await tester.tap(submitButton);
+    await tester.pump();
+    expect(submissions, 1);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a real job application is always an explicit optional action', (
     tester,
   ) async {
@@ -173,7 +280,11 @@ void main() {
     report['applicationSubmitted'] = true;
     await tester.pumpWidget(build());
     await tester.pump();
-    expect(find.textContaining('Application received by PESO'), findsOneWidget);
+    expect(
+      find.textContaining('Application saved – waiting for PESO report'),
+      findsOneWidget,
+    );
+    expect(find.text('Step 3 of 3 • Application saved'), findsOneWidget);
     expect(button, findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -197,7 +308,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Bulldozer Operator'), findsOneWidget);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byKey(const Key('job-match-loading-line')), findsOneWidget);
       expect(
         find.textContaining('not an automatic hiring decision'),
         findsOneWidget,
@@ -237,6 +348,10 @@ void main() {
       );
       await tester.pumpWidget(page());
       expect(find.text('Promising qualification alignment'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('readiness-details-toggle')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('readiness-details-toggle')));
+      await tester.pumpAndSettle();
       expect(find.textContaining('77/100'), findsOneWidget);
       expect(find.text('TRAINED MODEL CHECK COMPLETE'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -312,6 +427,10 @@ void main() {
         ),
       );
       await tester.pumpWidget(page());
+      await tester.ensureVisible(find.byKey(const Key('readiness-details-toggle')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('readiness-details-toggle')));
+      await tester.pumpAndSettle();
       expect(
         find.text('Job-title skills comparison completed'),
         findsOneWidget,
@@ -361,6 +480,10 @@ void main() {
           ),
         ),
       );
+      await tester.ensureVisible(find.byKey(const Key('readiness-details-toggle')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('readiness-details-toggle')));
+      await tester.pumpAndSettle();
       expect(
         find.text('Relevant occupation-category similarity'),
         findsOneWidget,
@@ -462,6 +585,9 @@ void main() {
       );
       await tester.pumpWidget(screen());
       final edit = find.byKey(const Key('edit_nsrp_from_readiness'));
+      expect(find.text('Update NSRP career details'), findsNothing);
+      await tester.tap(find.byKey(const Key('readiness-details-toggle')));
+      await tester.pumpAndSettle();
       expect(edit, findsOneWidget);
       expect(find.text('Edit personal information'), findsOneWidget);
       expect(find.byKey(const Key('recheck_saved_job')), findsOneWidget);
@@ -472,7 +598,9 @@ void main() {
       await tester.tap(find.text('Edit personal information'));
       await tester.pump();
       expect(accountEdits, 1);
-      await tester.tap(find.byKey(const Key('recheck_saved_job')));
+      final recheck = find.byKey(const Key('recheck_saved_job'));
+      await tester.ensureVisible(recheck);
+      await tester.tap(recheck);
       await tester.pump();
       expect(rechecks, 1);
       expect(

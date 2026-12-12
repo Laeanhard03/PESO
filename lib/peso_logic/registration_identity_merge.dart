@@ -34,6 +34,11 @@ Map<String, String> mergeResumeIdentityForNsrp(
   return merged;
 }
 
+/// Splits a resume name ("Dela Cruz, Juan Santos" or "Juan Santos Dela Cruz")
+/// into first, middle and last name suggestions.
+Map<String, String> splitResumeFullName(String fullName) =>
+    _splitResumeFullName(fullName);
+
 Map<String, String> _splitResumeFullName(String fullName) {
   final commaIndex = fullName.indexOf(',');
   if (commaIndex > 0) {

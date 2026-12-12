@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:peso_prototype/peso_ui/Login_register_pages/privacy_notice.dart';
 import 'package:peso_prototype/peso_ui/Login_register_pages/register_ui.dart';
+import 'package:peso_prototype/peso_ui/Reusable_Designs/design_tokens.dart';
+import 'package:peso_prototype/peso_ui/Reusable_Designs/peso_theme.dart';
 
 void main() {
   test('prototype privacy notice covers required processing disclosures', () {
@@ -30,6 +32,94 @@ void main() {
       pesoTermsAndConditionsText,
       contains('not a substitute for the Municipality'),
     );
+  });
+
+  testWidgets('registration consent text and links contrast in both modes', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    for (final isLight in [true, false]) {
+      // The form now follows the app theme, so each mode is checked by
+      // pumping the real light or dark JobKonek theme.
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: isLight ? PesoTheme.light : PesoTheme.dark,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: RegisterForm(
+                pesoGreen: const Color(0xFF236349),
+                isLight: isLight,
+                onSwitchToLogin: () {},
+                onProceedToOnboarding: (_) {},
+                onEmailVerificationRequired: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final expectedTitleColor = isLight
+          ? PesoTokens.textPrimary
+          : PesoTheme.darkText;
+      final expectedSubtitleColor = isLight
+          ? PesoTokens.textMuted
+          : PesoTheme.darkTextMuted;
+      expect(
+        tester
+            .widget<Text>(find.textContaining('I consent to processing'))
+            .style
+            ?.color,
+        expectedTitleColor,
+      );
+      expect(
+        tester
+            .widget<Text>(
+              find.textContaining('AI-assisted compatibility is advisory'),
+            )
+            .style
+            ?.color,
+        expectedSubtitleColor,
+      );
+      expect(
+        tester
+            .widget<Text>(
+              find.textContaining('I agree to the Terms and Conditions'),
+            )
+            .style
+            ?.color,
+        expectedTitleColor,
+      );
+      expect(
+        tester
+            .widget<Text>(
+              find.textContaining('Required before creating an account'),
+            )
+            .style
+            ?.color,
+        expectedSubtitleColor,
+      );
+
+      final termsLink = tester.widget<TextButton>(
+        find.descendant(
+          of: find.byKey(const Key('registration-terms-link')),
+          matching: find.byType(TextButton),
+        ),
+      );
+      final expectedLinkColor = isLight
+          ? PesoTokens.brandGreen
+          : PesoTheme.darkLink;
+      expect(
+        termsLink.style?.foregroundColor?.resolve(<WidgetState>{}),
+        expectedLinkColor,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets(
@@ -61,6 +151,26 @@ void main() {
       expect(privacyLink, findsOneWidget);
       final checkboxes = find.byType(CheckboxListTile);
       expect(checkboxes, findsNWidgets(2));
+      final passwordField = find.byKey(
+        const Key('registration-password-field'),
+      );
+      final confirmPasswordField = find.byKey(
+        const Key('registration-confirm-password-field'),
+      );
+      final passwordTop = tester.getTopLeft(passwordField).dy;
+      final confirmPasswordTop = tester.getTopLeft(confirmPasswordField).dy;
+      final dataConsentTop = tester.getTopLeft(checkboxes.first).dy;
+      final termsTop = tester.getTopLeft(checkboxes.last).dy;
+      expect(passwordTop, lessThan(confirmPasswordTop));
+      expect(confirmPasswordTop, lessThan(dataConsentTop));
+      expect(dataConsentTop, lessThan(termsTop));
+      expect(
+        find.ancestor(
+          of: find.text('Continue with Google'),
+          matching: find.byType(ShaderMask),
+        ),
+        findsOneWidget,
+      );
 
       await tester.ensureVisible(termsLink);
       await tester.pumpAndSettle();

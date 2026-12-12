@@ -3,7 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'adaptive_nav_bar.dart';
 import 'design_tokens.dart';
-import '../Landingpage/landingpage_ui.dart';
+import '../Login_register_pages/signed_out_home.dart';
 
 export 'design_tokens.dart';
 export 'animated_entrance.dart';
@@ -57,14 +57,12 @@ class GlobalNavBar extends StatelessWidget implements PreferredSizeWidget {
 class GlobalFooter extends StatelessWidget {
   final Color pesoGreen;
   final Function(int) onTabSelected;
-  final VoidCallback onScrollToTop;
   final ValueChanged<String>? onServiceRequested;
 
   const GlobalFooter({
     super.key,
     required this.pesoGreen,
     required this.onTabSelected,
-    required this.onScrollToTop,
     this.onServiceRequested,
   });
 
@@ -258,12 +256,6 @@ class GlobalFooter extends StatelessWidget {
                 '© 2026 Developed by Josh Lander Ferrea. All Rights Reserved.',
                 style: TextStyle(color: Colors.white70),
               ),
-              FloatingActionButton.small(
-                onPressed: onScrollToTop,
-                backgroundColor: pesoGreen,
-                elevation: 0,
-                child: const Icon(Icons.arrow_upward, color: Colors.white),
-              ),
             ],
           ),
         ],
@@ -439,7 +431,7 @@ Widget buildSidebarItem(
       if (isLogout) {
         Navigator.pushReplacement(
           context,
-          MaterialPageRoute(builder: (context) => const LandingPage()),
+          MaterialPageRoute(builder: (context) => signedOutHome()),
         );
       }
     },

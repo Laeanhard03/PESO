@@ -9,6 +9,21 @@ const profiles = [
   { uid: 'admin', role: 'admin', displayName: 'Admin', email: 'admin@example.org' },
 ];
 
+const BASE_MONTHS = [
+  'December 2026', 'January 2027', 'February 2027', 'March 2027',
+  'April 2027', 'May 2027', 'June 2027', 'July 2027', 'August 2027',
+  'September 2027', 'October 2027', 'November 2027', 'December 2027',
+];
+
+function column(report, label) {
+  return report.headers.indexOf(label);
+}
+
+function rowNamed(report, sheet, name) {
+  const col = column(report, 'Applicant Name');
+  return report.sections[sheet].find((row) => row[col] === name);
+}
+
 test('workbook includes all registered seekers and all applications', () => {
   const report = buildAdminWorkbookRows({
     profiles,
@@ -18,12 +33,25 @@ test('workbook includes all registered seekers and all applications', () => {
     ],
   });
   assert.equal(report.sections['All Applicants'].length, 3);
-  assert.equal(report.sections.Successful.length, 1);
-  assert.equal(report.sections['Needs Support'].length, 1);
-  assert.equal(report.sections['Not Yet Applied'].length, 1);
-  assert.equal(report.sections['Under Review'].length, 0);
-  assert.ok(report.sections['Not Yet Applied'][0][0].startsWith("'="));
-  assert.ok(!report.sections['All Applicants'].some((row) => row[0] === 'Admin'));
+  assert.equal(report.sections['October 2026'].length, 2);
+  for (const month of BASE_MONTHS) {
+    assert.equal(report.sections[month].length, 0, month + ' should be present and empty');
+  }
+  assert.ok(report.sections['All Applicants'].some(
+    (row) => String(row[column(report, 'Applicant Name')]).startsWith("'="),
+  ));
+  assert.ok(!report.sections['All Applicants'].some(
+    (row) => row[column(report, 'Applicant Name')] === 'Admin',
+  ));
+});
+
+test('Submitted Date leads the column order and identity columns follow it', () => {
+  const report = buildAdminWorkbookRows({ profiles, applications: [] });
+  assert.equal(report.headers[0], 'Submitted Date');
+  assert.deepEqual(report.headers.slice(1, 7), [
+    'Applicant Name', 'Email', 'Barangay / Location', 'AGE', 'DATE OF BIRTH', 'SCHOOL',
+  ]);
+  assert.equal(report.headers.at(-1), 'Additional screening responses');
 });
 
 test('Barangay / Location prefers the saved barangay for applications and registered-only profiles', () => {
@@ -36,20 +64,52 @@ test('Barangay / Location prefers the saved barangay for applications and regist
       { uid: 'applicant', jobTitle: 'Store Assistant', location: 'Employer site', status: 'submitted', answers: { experience: 'New entrant' } },
     ],
   });
-  const barangayColumn = report.headers.indexOf('Barangay / Location');
-  assert.notEqual(barangayColumn, -1);
-  assert.equal(report.sections['Under Review'][0][barangayColumn], 'San Isidro');
-  assert.equal(report.sections['Not Yet Applied'][0][barangayColumn], 'Mascap');
+  assert.notEqual(column(report, 'Barangay / Location'), -1);
+  assert.equal(rowNamed(report, 'All Applicants', 'Applicant')[column(report, 'Barangay / Location')], 'San Isidro');
+  assert.equal(rowNamed(report, 'All Applicants', 'Registered Only')[column(report, 'Barangay / Location')], 'Mascap');
 });
 
-test('xlsx contains five categorized sheets and applicant records', async () => {
+test('age, birth date and school come from the applicant profile', () => {
+  const report = buildAdminWorkbookRows({
+    profiles: [{
+      uid: 'a', role: 'job_seeker', displayName: 'Worker One',
+      age: 24, dateOfBirth: '2001-05-04', educationLevel: 'College',
+    }],
+    applications: [{ uid: 'a', jobTitle: 'Clerk', status: 'submitted', submittedAt: '2026-12-02' }],
+  });
+  const row = rowNamed(report, 'All Applicants', 'Worker One');
+  assert.equal(row[column(report, 'AGE')], 24);
+  assert.equal(row[column(report, 'DATE OF BIRTH')], '2001-05-04');
+  assert.equal(row[column(report, 'SCHOOL')], 'College');
+});
+
+test('applications are grouped into month sheets by submitted date with auto-added months', () => {
+  const report = buildAdminWorkbookRows({
+    profiles: [{ uid: 'a', role: 'job_seeker', displayName: 'Worker One' }],
+    applications: [
+      { uid: 'a', jobTitle: 'Dec Job', status: 'submitted', submittedAt: '2026-12-15' },
+      { uid: 'a', jobTitle: 'Jan Job', status: 'submitted', submittedAt: '2027-01-05' },
+      { uid: 'a', jobTitle: 'Far Job', status: 'submitted', submittedAt: '2028-03-09' },
+    ],
+  });
+  assert.equal(Object.keys(report.sections)[0], 'All Applicants');
+  assert.equal(report.sections['All Applicants'].length, 3);
+  assert.equal(report.sections['December 2026'].length, 1);
+  assert.equal(report.sections['January 2027'].length, 1);
+  assert.equal(report.sections['March 2028'].length, 1);
+  assert.ok(report.sections['November 2027']);
+});
+
+test('xlsx contains All Applicants plus the base month sheets', async () => {
   const buffer = await generateAdminWorkbookBuffer({ profiles, applications: [] });
   assert.ok(Buffer.isBuffer(buffer));
   const xlsx = await import('xlsx');
   const parsed = xlsx.read(buffer, { type: 'buffer' });
-  assert.deepEqual(parsed.SheetNames, [
-    'All Applicants', 'Successful', 'Under Review', 'Needs Support', 'Not Yet Applied',
-  ]);
+  assert.equal(parsed.SheetNames[0], 'All Applicants');
+  for (const month of BASE_MONTHS) {
+    assert.ok(parsed.SheetNames.includes(month), month + ' sheet missing');
+  }
+  assert.equal(parsed.SheetNames.length, 1 + BASE_MONTHS.length);
   assert.equal(xlsx.utils.sheet_to_json(parsed.Sheets['All Applicants']).length, 2);
 });
 
@@ -70,7 +130,7 @@ test('PESO Excel export includes all ten post-AI MRQ answers separately from mod
     { uid: 'a', jobTitle: 'QA Construction Assistant',
       status: 'submitted', answers, submittedAt: '2026-10-21' },
   ] });
-  const row = report.sections['Under Review'][0];
+  const row = rowNamed(report, 'All Applicants', 'Worker One');
   for (const [label, value] of Object.entries({
     'Experience': answers.experience,
     'Work location preference': answers.workLocation,
@@ -83,7 +143,7 @@ test('PESO Excel export includes all ten post-AI MRQ answers separately from mod
     'Preferred work arrangement': answers.workArrangement,
     'Interest in additional training': answers.learning,
   })) {
-    const col = report.headers.indexOf(label);
+    const col = column(report, label);
     assert.notEqual(col, -1, label + ' header absent');
     assert.equal(row[col], value, label + ' was not exported');
   }
@@ -97,12 +157,12 @@ test('Excel preserves unexpected questionnaire answers and readable ongoing stat
       answers: { interviewWilling: 'Yes', companySpecificTraining: 'Willing to attend' },
     }],
   });
-  const row = report.sections['Under Review'][0];
-  assert.equal(row[report.headers.indexOf('Application Status')], 'Ongoing');
-  assert.equal(row[report.headers.indexOf('Interview willingness')], 'Yes');
-  assert.equal(row[report.headers.indexOf('Barangay / Location')], 'San Isidro');
+  const row = rowNamed(report, 'All Applicants', 'Applicant A');
+  assert.equal(row[column(report, 'Application Status')], 'Ongoing');
+  assert.equal(row[column(report, 'Interview willingness')], 'Yes');
+  assert.equal(row[column(report, 'Barangay / Location')], 'San Isidro');
   assert.equal(
-    row[report.headers.indexOf('Additional screening responses')],
+    row[column(report, 'Additional screening responses')],
     'companySpecificTraining: Willing to attend',
   );
   assert.equal(row.length, report.headers.length);

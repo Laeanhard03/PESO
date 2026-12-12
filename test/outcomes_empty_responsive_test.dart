@@ -8,8 +8,9 @@ void main() {
     const Size(390, 844),
     const Size(768, 1024),
   ]) {
-    testWidgets('empty Outcomes state fits responsive viewport',
-        (WidgetTester tester) async {
+    testWidgets('empty Outcomes state fits responsive viewport', (
+      WidgetTester tester,
+    ) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -29,6 +30,11 @@ void main() {
         ),
       );
       await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('Application Tracker'), findsNothing);
+      expect(
+        find.text('No submitted applications are saved to your account yet.'),
+        findsNothing,
+      );
       expect(find.text('No Assessments Evaluated Yet'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });

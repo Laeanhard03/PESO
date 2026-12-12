@@ -52,3 +52,23 @@ test('resume essentials require a real multi-part name and contact, but not city
   assert.ok(validateApplicantEssentials({ ...a, email: '', phone: '' }, { nsrp: false })
     .some(x => x.key === 'email'));
 });
+
+test('answers from the other editor are reused, never guessed', async () => {
+  const { knownEssentialsFrom, hasKnownEssentials } = await import('./applicantEssentials.js');
+  const known = knownEssentialsFrom({
+    education: 'College Graduate',
+    experience: 'Has work experience',
+    skillsStage: 'Has skills or training to list',
+    skills: '  Barista, cashiering  ',
+  });
+  assert.deepEqual(known, {
+    education: 'College Graduate',
+    experience: 'Has work experience',
+    skillsStage: 'Has skills or training to list',
+    skills: 'Barista, cashiering',
+  });
+  assert.equal(hasKnownEssentials(known), true);
+  const unknown = knownEssentialsFrom({ education: 'PhD in everything', skills: 'x', skillsStage: 'New entrant / still learning' });
+  assert.deepEqual(unknown, { education: '', experience: '', skillsStage: 'New entrant / still learning', skills: '' });
+  assert.equal(hasKnownEssentials(knownEssentialsFrom(null)), false);
+});

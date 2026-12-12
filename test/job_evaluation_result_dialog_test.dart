@@ -216,6 +216,10 @@ void main() {
           ),
         ),
       );
+      final detailsToggle = find.byKey(const Key('readiness-details-toggle'));
+      await tester.ensureVisible(detailsToggle);
+      await tester.tap(detailsToggle);
+      await tester.pumpAndSettle();
       expect(
         find.byKey(const Key('saved-gemini-job-explanation')),
         findsOneWidget,

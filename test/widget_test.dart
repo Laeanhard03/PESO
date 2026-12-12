@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:peso_prototype/main.dart';
+import 'package:peso_prototype/peso_services/app_install_mode.dart';
 import 'package:peso_prototype/peso_ui/Admin/admin_ui.dart';
 
 void main() {
@@ -10,9 +11,13 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    // This smoke test covers the website in a browser tab. The installed-app
+    // splash and introduction are covered by app_onboarding_test.dart.
+    AppInstallMode.debugOverride = false;
+    addTearDown(() => AppInstallMode.debugOverride = null);
 
     await tester.pumpWidget(const PesoApp());
-    expect(find.text('JobKonek'), findsOneWidget);
+    expect(find.textContaining('JobKonek'), findsWidgets);
 
     // Dispose before the entrance delay elapses to verify the delayed start is cancellable.
     await tester.pumpWidget(const SizedBox.shrink());

@@ -21,6 +21,7 @@
     "firebase-admin": "13.10.0",
     "mongodb": "^6.20.0",
     "nodemailer": "^10.2.1",
+    "pdf-lib": "^1.17.1",
     "pdfjs-dist": "4.10.38",
     "tesseract.js": "7.0.0",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"

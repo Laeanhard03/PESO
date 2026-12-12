@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -14,8 +13,10 @@ import '../../peso_services/auth_service.dart';
 import '../../peso_services/onboarding_draft_sync.dart';
 import '../../peso_services/applicant_draft_service.dart';
 import '../../peso_services/profile_artifact_service.dart';
-import 'peso_green_texture.dart';
 import '../User/user_ui.dart';
+import 'design_tokens.dart';
+import 'peso_components.dart';
+import 'peso_theme.dart';
 
 typedef OnboardingSourceSaver = Future<void> Function({
   Map<String, dynamic>? resumeData,
@@ -92,12 +93,15 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
   late AnimationController _progressController;
   late AnimationController _pulseController;
   late AnimationController _orbitController;
-  late AnimationController _ambientController;
   Timer? _thoughtTimer;
   bool _isFinishing = false;
   String? _errorMessage;
 
   int _thoughtIndex = 0;
+
+  /// Display-only: which step of _processData is running (0 forms,
+  /// 1 documents, 2 AI reading, 3 opening the dashboard).
+  int _stage = 0;
 
   final List<String> _aiThoughts = const [
     'Getting your profile workspace ready...',
@@ -124,10 +128,6 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
       vsync: this,
       duration: const Duration(seconds: 10),
     )..repeat();
-    _ambientController = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 8),
-    )..repeat(reverse: true);
 
     _progressController = AnimationController(
       vsync: this,
@@ -151,7 +151,6 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
     try {
       _progressController.forward(from: 0);
       _startThoughtCycle();
-      await Future<void>.delayed(const Duration(milliseconds: 450));
 
       // Persist React's structured source data first so a temporary Gemini
       // outage cannot make a completed resume or NSRP form disappear.
@@ -183,18 +182,16 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
         debugPrint('[PROFILE] Source save unavailable (${error.runtimeType}).');
       }
 
+      if (mounted) setState(() => _stage = 1);
+
       // PDFs/images are stored privately in MongoDB GridFS through the PESO API.
-      // Private document bytes must be stored before invoking Gemini. Retain the
-      // server-issued IDs so large files can be referenced instead of re-sent
-      // as inline base64, including when the earlier preview upload was retried.
+      // Private document bytes must be stored before invoking Gemini.
       final extractionArtifacts = List<ProfileArtifactInput>.of(
         widget.artifacts,
       );
       var documentsSaved = extractionArtifacts.isEmpty;
       try {
-        final artifactResult = await services.saveDocuments(
-          extractionArtifacts,
-        );
+        final artifactResult = await services.saveDocuments(extractionArtifacts);
         persistenceWarnings.addAll(artifactResult.warnings);
         documentsSaved =
             artifactResult.warnings.isEmpty &&
@@ -206,11 +203,13 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
           for (var index = 0; index < extractionArtifacts.length; index++) {
             final artifactId =
                 artifactResult.records[index]['id']?.toString().trim() ?? '';
-            if (artifactId.isNotEmpty) {
-              extractionArtifacts[index] = extractionArtifacts[index]
-                  .withStoredArtifactId(artifactId);
-            }
+            extractionArtifacts[index] = extractionArtifacts[index]
+                .withStoredArtifactId(artifactId);
           }
+        } else if (extractionArtifacts.isNotEmpty) {
+          persistenceWarnings.add(
+            'One or more documents did not receive a usable server artifact ID. AI reading was paused until the upload can be retried.',
+          );
         }
       } catch (error) {
         persistenceWarnings.add(
@@ -237,6 +236,8 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
           }
         }
       }
+
+      if (mounted) setState(() => _stage = 2);
 
       // Always keep completed source forms. A failed Gemini call must never
       // strand a registered account or create an empty/fabricated AI profile.
@@ -277,7 +278,7 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
           if (imageCount > 0 && readableImages < imageCount) {
             persistenceWarnings.add(
               readableImages == 0
-                  ? 'Resume photo text could not be independently verified. AI matching will remain in review; upload a clearer image or PDF.'
+                  ? 'Resume photo text could not be independently verified. AI matching remains in review; upload a clearer image or PDF.'
                   : 'Only $readableImages of $imageCount resume photo(s) could be independently verified. Review the remaining page(s) before relying on AI matching.',
             );
           }
@@ -292,7 +293,10 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
 
       _thoughtTimer?.cancel();
       if (!mounted) return;
-      setState(() => _thoughtIndex = _aiThoughts.length - 1);
+      setState(() {
+        _thoughtIndex = _aiThoughts.length - 1;
+        _stage = 3;
+      });
       _progressController.duration = const Duration(milliseconds: 450);
       await _progressController.forward(from: _progressController.value);
       if (!mounted) return;
@@ -347,16 +351,6 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
                 ? 'Your form is available on this screen, but saving it failed. Please retry saving after your connection recovers.'
                 : extractionUnavailable
                 ? 'Your source forms are saved. AI extraction is unavailable; you can continue using your profile and retry later.'
-                : persistenceWarnings.any(
-                    (warning) =>
-                        warning.startsWith('Resume photo text') ||
-                        warning.startsWith('Only '),
-                  )
-                ? persistenceWarnings.firstWhere(
-                    (warning) =>
-                        warning.startsWith('Resume photo text') ||
-                        warning.startsWith('Only '),
-                  )
                 : 'Your profile is ready, but some documents or details need to be saved again.',
             kind: AppToastKind.warning,
             duration: const Duration(seconds: 10),
@@ -387,206 +381,174 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
     _progressController.dispose();
     _pulseController.dispose();
     _orbitController.dispose();
-    _ambientController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final Color pesoGreen = const Color(0xFF2E7D32);
     final screenWidth = MediaQuery.sizeOf(context).width;
     final compact = screenWidth < 600;
+    final accent = context.pesoAccent;
+    final failed = _errorMessage != null;
+    final steps = <String>[
+      'Saving your forms',
+      'Saving your documents',
+      'Reading your profile with AI',
+      'Opening your dashboard',
+    ];
+
+    Widget stepRow(int index) {
+      final done = _isFinishing || index < _stage;
+      final active = !failed && !done && index == _stage;
+      final color = done
+          ? PesoToneColors.of(context, PesoTone.success).foreground
+          : active
+          ? accent
+          : context.pesoTextMuted;
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 22,
+              height: 22,
+              child: active
+                  ? Padding(
+                      padding: const EdgeInsets.all(3),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.2,
+                        color: accent,
+                      ),
+                    )
+                  : Icon(
+                      done
+                          ? Icons.check_circle_rounded
+                          : Icons.radio_button_unchecked_rounded,
+                      size: 22,
+                      color: color,
+                    ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                steps[index],
+                style: PesoType.label(context).copyWith(
+                  color: done || active
+                      ? context.pesoTextPrimary
+                      : context.pesoTextMuted,
+                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
 
     return Scaffold(
-      backgroundColor: Colors.black,
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: AnimatedBuilder(
-              animation: _ambientController,
-              builder: (context, child) {
-                final t = _ambientController.value;
-                return Container(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment(-1 + t * 0.55, -1),
-                      end: Alignment(1 - t * 0.4, 1),
-                      colors: [
-                        Color.lerp(Colors.black, const Color(0xFF093820), t)!,
-                        const Color(0xFF030A06),
-                        Color.lerp(
-                          const Color(0xFF03150B),
-                          const Color(0xFF064328),
-                          t,
-                        )!,
-                      ],
+      backgroundColor: context.pesoPageSurface,
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.all(compact ? 16 : 32),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: Container(
+                padding: EdgeInsets.all(compact ? 24 : 40),
+                decoration: BoxDecoration(
+                  color: context.pesoSurface,
+                  borderRadius: BorderRadius.circular(PesoTokens.radiusXL),
+                  border: Border.all(color: context.pesoBorder),
+                  boxShadow: context.isPesoDark ? null : PesoTokens.shadowMD,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AIAbsorbingOrb(
+                      pulseAnimation: _pulseController,
+                      orbitAnimation: _orbitController,
+                      primary: accent,
+                      compact: compact,
                     ),
-                  ),
-                );
-              },
-            ),
-          ),
-          const Positioned.fill(
-            child: PesoGreenTextureOverlay(
-              tone: PesoGreenTextureTone.dark,
-              intensity: 0.52,
-            ),
-          ),
-          Positioned(
-            left: -100,
-            top: 30,
-            child: _AmbientGlow(
-              animation: _ambientController,
-              size: 280,
-              color: const Color(0xFF00C853),
-            ),
-          ),
-          Positioned(
-            right: -120,
-            bottom: -70,
-            child: _AmbientGlow(
-              animation: _ambientController,
-              size: 330,
-              color: const Color(0xFF00BFA5),
-              reverse: true,
-            ),
-          ),
-          Center(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(30),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
-                child: Container(
-                  width: screenWidth < 600 ? screenWidth - 32 : 500,
-                  padding: EdgeInsets.all(compact ? 20 : 50),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.05),
-                    borderRadius: BorderRadius.circular(30),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.1),
+                    SizedBox(height: compact ? 20 : 24),
+                    Text(
+                      failed
+                          ? 'We hit a connection snag'
+                          : _isFinishing
+                          ? 'Welcome to JobKonek!'
+                          : 'Building your AI profile',
+                      textAlign: TextAlign.center,
+                      style: PesoType.pageTitle(context, compact: compact),
                     ),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      AIAbsorbingOrb(
-                        pulseAnimation: _pulseController,
-                        orbitAnimation: _orbitController,
-                        primary: pesoGreen,
-                        compact: compact,
-                      ),
-                      SizedBox(height: compact ? 22 : 28),
-                      Text(
-                        _errorMessage != null
-                            ? 'We hit a connection snag'
-                            : _isFinishing
-                            ? 'Welcome to JobKonek!'
-                            : 'Building your AI profile',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: compact ? 24 : 28,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.5,
+                    const SizedBox(height: 8),
+                    Text(
+                      failed
+                          ? 'Please check your connection and try again.'
+                          : _isFinishing
+                          ? 'Your account is ready. Choose your preferred language and explore opportunities.'
+                          : 'Turning your submitted details into a clearer picture of your skills and experience.',
+                      textAlign: TextAlign.center,
+                      style: PesoType.body(context),
+                    ),
+                    const SizedBox(height: 24),
+                    // Time-based bar: it shows that work is happening, not a
+                    // measured percentage, so no number is printed next to it.
+                    AnimatedBuilder(
+                      animation: _progressController,
+                      builder: (context, child) => ClipRRect(
+                        borderRadius: BorderRadius.circular(
+                          PesoTokens.radiusFull,
                         ),
-                      ),
-                      const SizedBox(height: 9),
-                      Text(
-                        _errorMessage != null
-                            ? 'Please check your connection and try again.'
-                            : _isFinishing
-                            ? 'Your account is ready. Choose your preferred language and explore opportunities.'
-                            : 'Turning your submitted details into a clearer picture of your skills and experience.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.68),
-                          fontSize: compact ? 13 : 14,
-                          height: 1.5,
-                        ),
-                      ),
-                      SizedBox(height: compact ? 24 : 30),
-                      AnimatedBuilder(
-                        animation: _progressController,
-                        builder: (context, child) {
-                          return Column(
-                            children: [
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(10),
-                                child: LinearProgressIndicator(
-                                  value: _isFinishing
-                                      ? 1.0
-                                      : (_progressController.value * 0.92)
-                                            .clamp(0.0, 0.92)
-                                            .toDouble(),
-                                  minHeight: 8,
-                                  backgroundColor: Colors.white.withValues(
-                                    alpha: 0.1,
-                                  ),
-                                  valueColor:
-                                      const AlwaysStoppedAnimation<Color>(
-                                        Colors.greenAccent,
-                                      ),
-                                ),
-                              ),
-                              const SizedBox(height: 15),
-                              Text(
-                                '${_isFinishing ? 100 : (_progressController.value * 92).floor().clamp(0, 92)}%',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 24,
-                                  fontWeight: FontWeight.w900,
-                                ),
-                              ),
-                            ],
-                          );
-                        },
-                      ),
-                      const SizedBox(height: 30),
-                      Container(
-                        height: 50,
-                        alignment: Alignment.center,
-                        child: AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 500),
-                          transitionBuilder:
-                              (Widget child, Animation<double> animation) {
-                                return FadeTransition(
-                                  opacity: animation,
-                                  child: SlideTransition(
-                                    position: Tween<Offset>(
-                                      begin: const Offset(0.0, 0.5),
-                                      end: Offset.zero,
-                                    ).animate(animation),
-                                    child: child,
-                                  ),
-                                );
-                              },
-                          child: Text(
-                            _errorMessage ?? _aiThoughts[_thoughtIndex],
-                            key: ValueKey<String>(
-                              _errorMessage ?? _thoughtIndex.toString(),
-                            ),
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontSize: 15,
-                              fontStyle: FontStyle.italic,
-                              letterSpacing: 0.5,
-                            ),
+                        child: LinearProgressIndicator(
+                          value: _isFinishing
+                              ? 1.0
+                              : (_progressController.value * 0.92)
+                                    .clamp(0.0, 0.92)
+                                    .toDouble(),
+                          minHeight: 8,
+                          backgroundColor: context.pesoSoftGreen,
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            failed
+                                ? PesoToneColors.of(
+                                    context,
+                                    PesoTone.danger,
+                                  ).foreground
+                                : accent,
                           ),
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(height: 20),
+                    for (var i = 0; i < steps.length; i++) stepRow(i),
+                    const SizedBox(height: 16),
+                    if (failed)
+                      PesoNotice(tone: PesoTone.danger, message: _errorMessage!)
+                    else
+                      SizedBox(
+                        height: 44,
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 250),
+                          child: Text(
+                            _aiThoughts[_thoughtIndex],
+                            key: ValueKey<int>(_thoughtIndex),
+                            textAlign: TextAlign.center,
+                            style: PesoType.caption(context)
+                                .copyWith(fontSize: 13.5),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),
           ),
-        ],
+        ),
       ),
     );
   }
 }
 
+/// Animated AI mark: a pulsing brand-green core with orbiting particles.
 class AIAbsorbingOrb extends StatelessWidget {
   final Animation<double> pulseAnimation;
   final Animation<double> orbitAnimation;
@@ -603,7 +565,8 @@ class AIAbsorbingOrb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dimension = compact ? 150.0 : 176.0;
+    final dimension = compact ? 128.0 : 148.0;
+    final ring = context.pesoBorder;
     return SizedBox(
       key: const ValueKey<String>('ai-absorbing-orb'),
       width: dimension,
@@ -612,38 +575,36 @@ class AIAbsorbingOrb extends StatelessWidget {
         alignment: Alignment.center,
         children: [
           Container(
-            width: dimension * 0.88,
-            height: dimension * 0.88,
+            width: dimension * 0.9,
+            height: dimension * 0.9,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              border: Border.all(color: Colors.white.withValues(alpha: 0.13)),
+              color: context.pesoSoftGreen.withValues(alpha: 0.5),
+              border: Border.all(color: ring),
             ),
           ),
           RotationTransition(
             key: const ValueKey<String>('ai-orbiting-particles'),
             turns: orbitAnimation,
             child: SizedBox(
-              width: dimension * 0.86,
-              height: dimension * 0.86,
-              child: Stack(
+              width: dimension * 0.88,
+              height: dimension * 0.88,
+              child: const Stack(
                 children: [
                   Align(
                     alignment: Alignment.topCenter,
                     child: _OrbParticle(
-                      color: const Color(0xFFB9F6CA),
+                      color: PesoTokens.brandGreenBright,
                       size: 9,
                     ),
                   ),
                   Align(
                     alignment: Alignment.centerRight,
-                    child: _OrbParticle(
-                      color: const Color(0xFF64FFDA),
-                      size: 7,
-                    ),
+                    child: _OrbParticle(color: PesoTokens.accentGold, size: 7),
                   ),
                   Align(
                     alignment: Alignment.bottomLeft,
-                    child: _OrbParticle(color: Colors.white, size: 5),
+                    child: _OrbParticle(color: PesoTokens.brandGreen, size: 6),
                   ),
                 ],
               ),
@@ -654,61 +615,33 @@ class AIAbsorbingOrb extends StatelessWidget {
             builder: (context, child) {
               final t = pulseAnimation.value;
               return Transform.scale(
-                scale: 0.94 + t * 0.09,
+                scale: 0.96 + t * 0.06,
                 child: Container(
-                  clipBehavior: Clip.antiAlias,
-                  width: dimension * 0.54,
-                  height: dimension * 0.54,
+                  width: dimension * 0.52,
+                  height: dimension * 0.52,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     gradient: LinearGradient(
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
-                      colors: [primary, const Color(0xFF064323)],
-                    ),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.23),
-                      width: 1.3,
+                      colors: [primary, PesoTokens.brandGreenDeep],
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: const Color(0xFF00E676)
-                            .withValues(alpha: 0.14 + t * 0.3),
-                        blurRadius: 22 + t * 20,
-                        spreadRadius: 2 + t * 5,
+                        color: primary.withValues(alpha: 0.18 + t * 0.14),
+                        blurRadius: 18 + t * 12,
+                        spreadRadius: 1 + t * 3,
                       ),
                     ],
                   ),
-                  child: PesoGreenTextureLayer(
-                    tone: PesoGreenTextureTone.brand,
-                    intensity: 0.55,
-                    child: Icon(
-                      Icons.psychology_alt_rounded,
-                      color: Colors.white,
-                      size: compact ? 42 : 50,
-                    ),
+                  child: Icon(
+                    Icons.psychology_alt_rounded,
+                    color: PesoTokens.textOnGreen,
+                    size: compact ? 34 : 40,
                   ),
                 ),
               );
             },
-          ),
-          Positioned(
-            top: dimension * 0.12,
-            right: dimension * 0.17,
-            child: Icon(
-              Icons.auto_awesome_rounded,
-              size: compact ? 16 : 20,
-              color: Colors.white.withValues(alpha: 0.82),
-            ),
-          ),
-          Positioned(
-            left: dimension * 0.12,
-            bottom: dimension * 0.15,
-            child: const Icon(
-              Icons.blur_on_rounded,
-              size: 17,
-              color: Color(0xFF64FFDA),
-            ),
           ),
         ],
       ),
@@ -726,59 +659,6 @@ class _OrbParticle extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     width: size,
     height: size,
-    decoration: BoxDecoration(
-      shape: BoxShape.circle,
-      color: color,
-      boxShadow: [
-        BoxShadow(
-          color: color.withValues(alpha: 0.65),
-          blurRadius: 10,
-          spreadRadius: 1,
-        ),
-      ],
-    ),
-  );
-}
-
-class _AmbientGlow extends StatelessWidget {
-  final Animation<double> animation;
-  final Color color;
-  final double size;
-  final bool reverse;
-
-  const _AmbientGlow({
-    required this.animation,
-    required this.color,
-    required this.size,
-    this.reverse = false,
-  });
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: animation,
-    builder: (context, child) {
-      final t = animation.value;
-      return Transform.translate(
-        offset: Offset(
-          (reverse ? -1 : 1) * t * 34,
-          (reverse ? 1 : -1) * t * 24,
-        ),
-        child: Container(
-          width: size,
-          height: size,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: color.withValues(alpha: 0.025 + t * 0.025),
-            boxShadow: [
-              BoxShadow(
-                color: color.withValues(alpha: 0.08 + t * 0.06),
-                blurRadius: 100,
-                spreadRadius: 30,
-              ),
-            ],
-          ),
-        ),
-      );
-    },
+    decoration: BoxDecoration(shape: BoxShape.circle, color: color),
   );
 }

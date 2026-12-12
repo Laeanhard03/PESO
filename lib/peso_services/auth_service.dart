@@ -3,7 +3,10 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugPrint, defaultTargetPlatform, kIsWeb;
+import 'package:flutter/services.dart' show PlatformException;
+import 'package:google_sign_in/google_sign_in.dart';
 
 import 'firebase_setup.dart';
 import 'peso_api_client.dart';
@@ -78,6 +81,12 @@ class AuthService {
 
   static Future<void> _clearVerificationCooldown() =>
       _verificationEmailThrottle.clear();
+
+  /// Shown when the account already has an active device session.
+  static const String sessionAlreadyActiveMessage =
+      'Your account is already logged in on another device. '
+      'Please log out from your previous device first, or try again '
+      'after 10 minutes if that device is no longer in use.';
 
   static FirebaseAuth get _auth {
     _requireFirebase();
@@ -160,21 +169,73 @@ class AuthService {
     return true;
   }
 
+  /// Google OAuth client used as the ID-token audience on Android/iOS. This is
+  /// the project's Web client, so Firebase can verify the returned ID token.
+  static final GoogleSignIn _googleSignIn = GoogleSignIn(
+    scopes: const <String>['email'],
+    serverClientId: '626631929262-drib1kvsb5ctgnvpk4h1qjkhbna1am9g.apps.googleusercontent.com',
+  );
+
   static Future<UserCredential> signInWithGoogle() async {
     final provider = GoogleAuthProvider()
       ..addScope('email')
       ..setCustomParameters({'prompt': 'select_account'});
 
-    final credential = kIsWeb
-        ? await _auth.signInWithPopup(provider)
-        : await _auth.signInWithProvider(provider);
+    // Web keeps the popup flow.
+    if (kIsWeb) {
+      return _auth.signInWithPopup(provider);
+    }
 
-    return credential;
+    // Android/iOS use the native Google Sign-In plugin. This shares the same
+    // Google account (and therefore the same Firebase UID and data) as the
+    // website, and avoids the browser sessionStorage "missing initial state"
+    // error from signInWithProvider.
+    if (defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS) {
+      GoogleSignInAccount? googleUser;
+      try {
+        googleUser = await _googleSignIn.signIn();
+      } on PlatformException catch (error) {
+        final raw = '${error.code} ${error.message ?? ''}';
+        if (raw.contains('ApiException: 10') ||
+            raw.contains('DEVELOPER_ERROR') ||
+            raw.contains('sign_in_failed')) {
+          throw StateError(
+            'Google sign-in is not set up for this app yet. Add this app\'s '
+            'SHA-1 fingerprint in Firebase, enable Google sign-in, then '
+            'reinstall the app.',
+          );
+        }
+        throw StateError(
+          error.message ?? 'Google sign-in failed. Please try again.',
+        );
+      }
+      if (googleUser == null) {
+        throw StateError('Sign-in was cancelled.');
+      }
+      final googleAuth = await googleUser.authentication;
+      final idToken = googleAuth.idToken;
+      if (idToken == null || idToken.isEmpty) {
+        throw StateError(
+          'Google did not return a sign-in token. Add this app\'s SHA-1 '
+          'fingerprint in Firebase and enable Google sign-in.',
+        );
+      }
+      final credential = GoogleAuthProvider.credential(
+        idToken: idToken,
+        accessToken: googleAuth.accessToken,
+      );
+      return _auth.signInWithCredential(credential);
+    }
+
+    // Fallback for other native platforms.
+    return _auth.signInWithProvider(provider);
   }
 
   static Future<void> sendPasswordReset(String email) async {
-    if (email.trim().isEmpty)
+    if (email.trim().isEmpty) {
       throw ArgumentError('Enter your email address first.');
+    }
     await _auth.sendPasswordResetEmail(email: email.trim());
   }
 
@@ -213,7 +274,72 @@ class AuthService {
   static Future<void> signOut() async {
     OnboardingDraftSync.live.stopRetry();
     if (Firebase.apps.isNotEmpty && FirebaseSetup.isConfigured) {
+      if (FirebaseAuth.instance.currentUser != null) {
+        // Show "Offline" to the admin right away (best effort, quick).
+        try {
+          await PesoApiClient.sendPresence(online: false)
+              .timeout(const Duration(seconds: 3));
+        } catch (_) {}
+        // Revoke the backend single-device session, not just local storage.
+        try {
+          await PesoApiClient.endSession(
+            sessionToken: await PesoAuthSession.sessionTokenForCurrentUser(),
+          ).timeout(const Duration(seconds: 4));
+        } catch (_) {}
+      }
+      await PesoAuthSession.clearSession();
       await FirebaseAuth.instance.signOut();
+    } else {
+      await PesoAuthSession.clearSession();
+    }
+  }
+
+  /// Ensures this device owns the account's single active session. When the
+  /// stored token already belongs to [user] and [forceRefresh] is false it is
+  /// reused. Otherwise a session is claimed on the backend. If another device
+  /// holds the live session, this device is signed out and
+  /// [sessionAlreadyActiveMessage] is thrown so the sign-in screens can show
+  /// it. Network problems defer the claim (return false) so an unavailable API
+  /// never masquerades as a wrong-account block.
+  static Future<bool> ensureActiveSessionForCurrentUser({
+    User? user,
+    bool forceRefresh = false,
+  }) async {
+    final current = user ??
+        (Firebase.apps.isNotEmpty && FirebaseSetup.isConfigured
+            ? FirebaseAuth.instance.currentUser
+            : null);
+    if (current == null) return false;
+
+    final storedUid = await PesoAuthSession.getSessionUid();
+    final storedToken = await PesoAuthSession.getSessionToken();
+    final ownsStoredToken =
+        storedUid == current.uid && storedToken != null && storedToken.isNotEmpty;
+    if (ownsStoredToken && !forceRefresh) return true;
+
+    final platform = kIsWeb ? 'web' : defaultTargetPlatform.name;
+    try {
+      final response = await PesoApiClient.startSession(
+        previousToken: ownsStoredToken ? storedToken : null,
+        platform: platform,
+      );
+      final token = response['sessionToken']?.toString() ?? '';
+      if (token.isEmpty) return false;
+      await PesoAuthSession.saveSession(token: token, uid: current.uid);
+      return true;
+    } on PesoApiException catch (error) {
+      if (error.statusCode == 409 || error.code == 'session_already_active') {
+        await PesoAuthSession.clearSession();
+        try {
+          await _auth.signOut();
+        } catch (_) {}
+        throw StateError(sessionAlreadyActiveMessage);
+      }
+      debugPrint('[AUTH] Session claim deferred (${error.code}).');
+      return false;
+    } catch (error) {
+      debugPrint('[AUTH] Session claim deferred (${error.runtimeType}).');
+      return false;
     }
   }
 
@@ -226,7 +352,7 @@ class AuthService {
     String? barangay,
     String? address,
   }) async {
-    final requestedName = ((firstName ?? '') + ' ' + (lastName ?? '')).trim();
+    final requestedName = ('${firstName ?? ''} ${lastName ?? ''}').trim();
     final resolvedName = _nonEmpty(
       requestedName,
       user.displayName,
@@ -240,6 +366,10 @@ class AuthService {
       nameParts.length > 1 ? nameParts.skip(1).join(' ') : '',
     );
 
+    // Claim this device's single active session before any profile read/write.
+    // A conflict signs this device out and surfaces the exact restriction.
+    await ensureActiveSessionForCurrentUser(user: user, forceRefresh: true);
+
     try {
       final response = await PesoApiClient.ensureProfile(
         body: <String, dynamic>{
@@ -247,9 +377,9 @@ class AuthService {
           'lastName': resolvedLastName,
           'displayName': resolvedName,
           'phoneNumber': user.phoneNumber ?? phoneNumber ?? '',
-          if (municipality != null) 'municipality': municipality,
-          if (barangay != null) 'barangay': barangay,
-          if (address != null) 'address': address,
+          'municipality': ?municipality,
+          'barangay': ?barangay,
+          'address': ?address,
         },
       );
       final profile = response['profile'];
@@ -277,9 +407,7 @@ class AuthService {
       // Firebase has already created/authenticated the identity. An unavailable
       // profile API should not report a false sign-in/registration failure.
       debugPrint(
-        '[AUTH] MongoDB profile bootstrap unavailable (' +
-            error.runtimeType.toString() +
-            '); deferring profile synchronization.',
+        '[AUTH] MongoDB profile bootstrap unavailable (${error.runtimeType}); deferring profile synchronization.',
       );
       return <String, dynamic>{
         'uid': user.uid,
@@ -341,6 +469,10 @@ class AuthService {
     final uid = await PesoAuthSession.currentUid();
     if (uid == null) return 'guest';
 
+    // Restored sessions adopt the account's persisted device session here.
+    // A conflict throws so the root gate can sign this device out.
+    await ensureActiveSessionForCurrentUser();
+
     try {
       final profile = await getUserProfile(uid);
       return normalizePesoRole(profile['role']);
@@ -350,9 +482,7 @@ class AuthService {
       // Keep the user on the sign-in screen until the trusted role lookup
       // succeeds. This grants no admin privileges without backend proof.
       debugPrint(
-        '[AUTH] Trusted profile-role lookup failed (' +
-            error.runtimeType.toString() +
-            '). Sign-in navigation was not changed.',
+        '[AUTH] Trusted profile-role lookup failed (${error.runtimeType}). Sign-in navigation was not changed.',
       );
       rethrow;
     }
@@ -369,7 +499,7 @@ class AuthService {
     if (firstName.isEmpty || lastName.isEmpty) {
       throw ArgumentError('First name and last name are required.');
     }
-    final displayName = (firstName + ' ' + lastName).trim();
+    final displayName = ('$firstName $lastName').trim();
     final allowed = <String, dynamic>{
       'firstName': firstName,
       'lastName': lastName,

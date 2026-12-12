@@ -1,3 +1,4 @@
+import { applicantWords, combinedMatchScore } from './combined-match-score.js';
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -120,6 +121,61 @@ function extractEvidence(profile) {
   const fromResume = meaningfulFields(profile?.resumeData, 'fields');
   return [...fromNsrp, ...fromResume].slice(0, 100);
 }
+// NSRP Form 1 part VII "Other skills acquired without formal training".
+// Each ticked box is the applicant's own statement; it is passed to the Go
+// model as a skill in plain words (the box label plus a common equivalent).
+const NSRP_OTHER_SKILLS = Object.freeze({
+  'AUTO MECHANIC': ['Auto mechanic', 'Automotive repair'],
+  'ELECTRICIAN': ['Electrician', 'Electrical wiring'],
+  'PHOTOGRAPHY': ['Photography'],
+  'BEAUTICIAN': ['Beautician', 'Hair and nail care'],
+  'EMBROIDERY': ['Embroidery'],
+  'PLUMBING': ['Plumbing', 'Pipe fitting'],
+  'CARPENTRY WORK': ['Carpentry'],
+  'GARDENING': ['Gardening', 'Landscaping'],
+  'SEWING DRESSES': ['Sewing', 'Dressmaking'],
+  'COMPUTER LITERATE': ['Computer literate', 'MS Office'],
+  'MASONRY': ['Masonry'],
+  'STENOGRAPHY': ['Stenography'],
+  'DOMESTIC CHORES': ['Domestic chores', 'Housekeeping'],
+  'PAINTER/ARTIST': ['Painter artist', 'Drawing'],
+  'TAILORING': ['Tailoring'],
+  'DRIVER': ['Driver', 'Driving'],
+  'PAINTING JOBS': ['House painting'],
+  'PAINTING JOB': ['House painting'],
+});
+/**
+ * The NSRP "Preferred occupation" lines (1–3) the applicant wrote, plus the
+ * same answer saved with the resume. "Open to opportunities" means no
+ * preference, so it is left out.
+ */
+export function preferredOccupations(profile = {}) {
+  const form = profile?.pesoFormData && typeof profile.pesoFormData === 'object' ? profile.pesoFormData : {};
+  const fromEntries = (Array.isArray(form.entries) ? form.entries : [])
+    .filter(entry => /^preferred occupation/i.test(String(entry?.label || '')))
+    .map(entry => entry.value);
+  return [...new Set([
+    ...fromEntries,
+    form.applicantEssentials?.preferredOccupation,
+    profile?.resumeData?.applicantEssentials?.preferredOccupation,
+    profile?.preferredOccupation,
+  ].map(value => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, 120))
+    .filter(value => value && !/^(open to (any|all )?opportunit|any\b|none\b|n\/?a\b)/i.test(value)))]
+    .slice(0, 5);
+}
+
+/** Labels of the part VII boxes the applicant ticked on the saved NSRP. */
+export function nsrpOtherSkills(pesoFormData) {
+  const form = pesoFormData && typeof pesoFormData === 'object' ? pesoFormData : {};
+  const listed = Array.isArray(form.otherSkills) ? form.otherSkills : [];
+  // Older saved forms only have the numbered entries ("AUTO MECHANIC": Selected).
+  const ticked = (Array.isArray(form.entries) ? form.entries : [])
+    .filter(entry => entry && (entry.checked === true || entry.value === 'Selected'))
+    .map(entry => entry.label);
+  return [...new Set([...listed, ...ticked]
+    .map(label => String(label ?? '').replace(/\s+/g, ' ').trim().toUpperCase())
+    .filter(label => Object.hasOwn(NSRP_OTHER_SKILLS, label)))];
+}
 function safeYears(value) {
   const years = Number(value);
   return Number.isFinite(years) && years >= 0 && years <= 70 ? Math.round(years) : 0;
@@ -142,6 +198,9 @@ export function normalizeApplicantProfile(profile = {}) {
   const essentialSkills = sources.flatMap(source =>
     source.skillsStage === 'Has skills or training to list'
       ? stringList(source.skills, 15) : []);
+  const checkedSkills = nsrpOtherSkills(profile?.pesoFormData)
+    .flatMap(label => NSRP_OTHER_SKILLS[label]);
+  essentialSkills.push(...checkedSkills);
   const essentialEducation = sources.map(source => String(source.education || '').trim())
     .filter(Boolean).slice(0, 5);
   const evidenceEducation = fields.filter(x => /education|course|college|graduate|vocation/i.test(x.label))
@@ -367,7 +426,24 @@ export async function evaluateProfileAgainstJobs({ profile, jobs, runner = runGo
   try {
     const response = await runner(applicant, available);
     const indexed = new Map(available.map(job => [String(job._id ?? job.id), job]));
-    const modelRows = response.results.filter(row => indexed.has(String(row.jobId))).map(row => ({
+    const owned = applicantWords(applicant);
+    const preferred = preferredOccupations(profile);
+    const checkedSkills = nsrpOtherSkills(profile?.pesoFormData)
+      .map(label => ({ label, phrases: NSRP_OTHER_SKILLS[label] }));
+    const modelRows = response.results.filter(row => indexed.has(String(row.jobId))).map(row => {
+      // The applicant sees one % that combines the Go career-field score with
+      // their own skills against the job title and the post's qualifications.
+      const combined = combinedMatchScore({
+        row, job: indexed.get(String(row.jobId)), applicant, owned, preferred, checkedSkills,
+      });
+      const reasons = combined.matchReasons;
+      return { ...row, fieldScore: row.score, score: combined.score, scoreBreakdown: combined.breakdown,
+        matchReasons: reasons,
+        // Shown under "Match" in the Job Feed: preferred occupation, a ticked
+        // part VII skill, or a 50%+ score. Everything else is a vacancy.
+        inMatchFeed: reasons.preferredOccupations.length > 0 || reasons.checkedSkills.length > 0 ||
+          combined.score >= 50 };
+    }).map(row => ({
       ...row, title: String(indexed.get(String(row.jobId)).title || ''),
       company: String(indexed.get(String(row.jobId)).company || ''),
       category: String(indexed.get(String(row.jobId)).category || ''),

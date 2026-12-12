@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'animated_entrance.dart';
 import 'design_tokens.dart';
+import 'peso_theme.dart';
 
 /// Reusable card components for the PESO JobKonek landing page.
 /// Implements consistent styling, hover/tap states, and responsive behavior.
@@ -428,28 +430,35 @@ class FeatureCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final color = accentColor ?? PesoTokens.brandGreen;
+    final color = accentColor ?? context.pesoAccent;
 
-    return AnimatedContainer(
-      constraints: const BoxConstraints(maxWidth: 360),
-      duration: PesoTokens.cardTransitionDuration,
-      curve: PesoTokens.cardTransitionCurve,
-      decoration: BoxDecoration(
-        color: theme.cardColor,
-        borderRadius: BorderRadius.circular(PesoTokens.radiusContainer),
-        boxShadow: const <BoxShadow>[],
-        border: Border.all(color: const Color(0xFFDCE5E0)),
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
+    return HoverGlow(
+      glowColor: color,
+      borderRadius: BorderRadius.circular(PesoTokens.radiusContainer),
+      child: AnimatedContainer(
+        constraints: const BoxConstraints(maxWidth: 360),
+        duration: PesoTokens.cardTransitionDuration,
+        curve: PesoTokens.cardTransitionCurve,
+        decoration: BoxDecoration(
+          color: theme.cardColor,
           borderRadius: BorderRadius.circular(PesoTokens.radiusContainer),
-          child: Padding(
-            padding: const EdgeInsets.all(PesoTokens.spacingLG),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+          boxShadow: const <BoxShadow>[],
+          border: Border.all(
+            color: context.isPesoDark
+                ? context.pesoBorder
+                : const Color(0xFFDCE5E0),
+          ),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(PesoTokens.radiusContainer),
+            child: Padding(
+              padding: const EdgeInsets.all(PesoTokens.spacingLG),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                 // Number badge
                 Container(
                   width: 40,
@@ -486,16 +495,23 @@ class FeatureCard extends StatelessWidget {
                 // Title
                 Text(
                   title,
-                  style: PesoTokens.headlineMedium.copyWith(fontSize: 22),
+                  style: PesoTokens.headlineMedium.copyWith(
+                    fontSize: 22,
+                    color: context.pesoTextPrimary,
+                  ),
                 ),
                 const SizedBox(height: PesoTokens.spacingMD),
 
                 // Description
                 Text(
                   description,
-                  style: PesoTokens.bodyMedium.copyWith(color: PesoTokens.textSecondary, height: 1.6),
+                  style: PesoTokens.bodyMedium.copyWith(
+                    color: context.pesoTextSecondary,
+                    height: 1.6,
+                  ),
                 ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

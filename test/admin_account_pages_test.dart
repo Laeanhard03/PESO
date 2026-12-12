@@ -25,7 +25,7 @@ void main() {
           ),
         );
 
-        expect(find.text('My Administrator Profile'), findsOneWidget);
+        expect(find.text('Security and session'), findsOneWidget);
         expect(find.text('admin@example.test'), findsOneWidget);
         expect(find.text('Delete your account'), findsOneWidget);
         expect(deleteCalls, 0);
@@ -81,39 +81,34 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(deleteCalls, 0);
-      expect(find.text('My Administrator Profile'), findsOneWidget);
+      expect(find.text('Security and session'), findsOneWidget);
     });
   });
 
-  group('AdminSettingsSection', () {
-    testWidgets('opens the profile page through its account action', (
+  // Settings and Profile were merged into one My Account page.
+  group('My Account session', () {
+    Widget account({Future<void> Function()? onSignOut}) => MaterialApp(
+      home: Scaffold(
+        body: AdminProfileSection(
+          displayName: 'PESO Administrator',
+          email: 'admin@example.test',
+          uid: 'admin-uid',
+          emailVerified: true,
+          signInProvider: 'google.com',
+          onDeleteAccount: () async {},
+          onSignOut: onSignOut,
+        ),
+      ),
+    );
+
+    testWidgets('shows sign-in and security details in one place', (
       tester,
     ) async {
-      var profileOpens = 0;
-      var signOutCalls = 0;
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: AdminSettingsSection(
-              email: 'admin@example.test',
-              emailVerified: true,
-              signInProvider: 'google.com',
-              onOpenProfile: () => profileOpens++,
-              onSignOut: () async {
-                signOutCalls++;
-              },
-            ),
-          ),
-        ),
-      );
-
-      expect(find.text('Admin Settings'), findsOneWidget);
+      await tester.pumpWidget(account(onSignOut: () async {}));
       expect(find.text('Security and session'), findsOneWidget);
-      await tester.tap(find.text('Open my profile'));
-      await tester.pumpAndSettle();
-
-      expect(profileOpens, 1);
-      expect(signOutCalls, 0);
+      expect(find.text('Email verification'), findsOneWidget);
+      expect(find.text('Authorization source'), findsOneWidget);
+      expect(find.text('Danger zone'), findsOneWidget);
     });
 
     testWidgets('sign-out control invokes the supplied session action', (
@@ -121,18 +116,10 @@ void main() {
     ) async {
       var signOutCalls = 0;
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: AdminSettingsSection(
-              email: 'admin@example.test',
-              emailVerified: true,
-              signInProvider: 'google.com',
-              onOpenProfile: () {},
-              onSignOut: () async {
-                signOutCalls++;
-              },
-            ),
-          ),
+        account(
+          onSignOut: () async {
+            signOutCalls++;
+          },
         ),
       );
 

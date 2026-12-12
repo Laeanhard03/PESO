@@ -23,6 +23,8 @@ The Vercel URL was explicitly confirmed by the project maintainer on 2026-11-30.
 - Firebase Authentication is used for sign-in and identity verification; it is not the application's profile/document database.
 - The Go/ISCO-08 Mini-AI supplies explainable career-discovery signals. Gemini can assist intake/explanations but must not invent qualifications or replace employer/PESO human decisions.
 
+**Superseded historical statements:** Older sections below may describe Firestore profiles or Firebase Storage as the active persistence layer, or present `peso-psi.vercel.app` as the public application URL. Those descriptions are historical and do not override the current architecture and links above.
+
 ### Hosting and branch ownership
 
 - Vercel application: https://peso-jobkonek.vercel.app/ (the detailed deployment record below identifies its project as `peso-jobkonek`, using `deploy/render-failover`).

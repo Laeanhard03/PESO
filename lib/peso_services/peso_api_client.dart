@@ -12,11 +12,16 @@ class PesoApiException implements Exception {
     required this.statusCode,
     required this.code,
     required this.message,
+    this.details = const <String, dynamic>{},
   });
 
   final int statusCode;
   final String code;
   final String message;
+
+  /// The rest of the error body (for example missing fields or duplicate
+  /// warnings). Never contains credentials.
+  final Map<String, dynamic> details;
 
   @override
   String toString() => message;
@@ -125,6 +130,12 @@ class PesoApiClient {
     if (token != null && token.isNotEmpty) {
       request.headers['Authorization'] = 'Bearer $token';
     }
+    if (authenticated) {
+      final sessionToken = await PesoAuthSession.sessionTokenForCurrentUser();
+      if (sessionToken != null && sessionToken.isNotEmpty) {
+        request.headers['X-PESO-Session-Token'] = sessionToken;
+      }
+    }
     if (body != null) {
       request.headers['Content-Type'] = 'application/json';
       request.body = jsonEncode(body);
@@ -153,6 +164,7 @@ class PesoApiClient {
           statusCode: response.statusCode,
           code: code,
           message: message,
+          details: payload,
         );
       }
       return payload;
@@ -200,6 +212,34 @@ class PesoApiClient {
     Map<String, dynamic> body = const <String, dynamic>{},
   }) => _request('POST', '/api/profile/ensure', body: body);
 
+  /// Claim (or rotate) this account's single active device session.
+  static Future<Map<String, dynamic>> startSession({
+    String? previousToken,
+    String platform = '',
+  }) => _request(
+    'POST',
+    '/api/session/start',
+    body: <String, dynamic>{
+      if (previousToken != null && previousToken.isNotEmpty)
+        'previousToken': previousToken,
+      if (platform.isNotEmpty) 'platform': platform,
+    },
+    timeout: const Duration(seconds: 20),
+  );
+
+  /// End this account's active device session on the backend.
+  static Future<Map<String, dynamic>> endSession({String? sessionToken}) =>
+      _request(
+        'POST',
+        '/api/session/logout',
+        body: <String, dynamic>{
+          if (sessionToken != null && sessionToken.isNotEmpty)
+            'sessionToken': sessionToken,
+        },
+        timeout: const Duration(seconds: 8),
+      );
+
+
   static Future<Map<String, dynamic>> getResidencyBarangays() =>
       _request('GET', '/api/residency/barangays', authenticated: false);
 
@@ -217,7 +257,7 @@ class PesoApiClient {
       'municipality': 'Montalban',
       'barangay': barangay,
       'address': address,
-      if (expectedRevision != null) 'expectedRevision': expectedRevision,
+      'expectedRevision': ?expectedRevision,
     },
   );
 
@@ -229,18 +269,18 @@ class PesoApiClient {
     String? evidenceType,
   }) => _request(
     'PATCH',
-    '/api/admin/users/' + Uri.encodeComponent(uid) + '/residency',
+    '/api/admin/users/${Uri.encodeComponent(uid)}/residency',
     body: {
       'status': status,
       'expectedRevision': expectedRevision,
-      if (note != null) 'note': note,
-      if (evidenceType != null) 'evidenceType': evidenceType,
+      'note': ?note,
+      'evidenceType': ?evidenceType,
     },
   );
 
   static Future<Map<String, dynamic>> getResidencyAudit(String uid) => _request(
     'GET',
-    '/api/admin/users/' + Uri.encodeComponent(uid) + '/residency/audit',
+    '/api/admin/users/${Uri.encodeComponent(uid)}/residency/audit',
   );
 
   static Future<Map<String, dynamic>> getMyDocumentStatus() =>
@@ -572,6 +612,7 @@ class PesoApiClient {
         message: 'Sign in before viewing your document.',
       );
     }
+    final sessionToken = await PesoAuthSession.sessionTokenForCurrentUser();
     final base = Uri.parse(baseUrl);
     final uri = base.replace(
       path: [
@@ -588,6 +629,8 @@ class PesoApiClient {
             uri,
             headers: {
               'Authorization': 'Bearer $token',
+              if (sessionToken != null && sessionToken.isNotEmpty)
+                'X-PESO-Session-Token': sessionToken,
               'Accept': 'application/pdf, image/png, image/jpeg',
             },
           )
@@ -680,6 +723,19 @@ class PesoApiClient {
   }
 
   /// Recent authoritative application status notifications; owner scoped.
+  /// Notifications with read state and the unread count.
+  static Future<Map<String, dynamic>> getNotifications({int limit = 30}) =>
+      _request(
+        'GET',
+        '/api/notifications',
+        query: <String, String>{'limit': limit.clamp(1, 50).toString()},
+        timeout: const Duration(seconds: 20),
+      );
+
+  /// "Mark all as read" for the signed-in applicant.
+  static Future<Map<String, dynamic>> markNotificationsSeen() =>
+      _request('POST', '/api/notifications/seen', body: const <String, dynamic>{});
+
   static Future<List<Map<String, dynamic>>> listNotifications({
     int limit = 30,
   }) async {
@@ -690,8 +746,9 @@ class PesoApiClient {
       timeout: const Duration(seconds: 20),
     );
     final rows = result['notifications'];
-    if (rows is! List)
+    if (rows is! List) {
       throw const FormatException('Invalid notifications response');
+    }
     return rows
         .whereType<Map>()
         .map((item) => Map<String, dynamic>.from(item))
@@ -699,6 +756,111 @@ class PesoApiClient {
   }
 
   /// Lists only applications attached to the currently authenticated Firebase UID.
+  /// Readiness, email preview and status of "Send Application to PESO".
+  static Future<Map<String, dynamic>> getPesoSubmission(String applicationId) =>
+      _request(
+        'GET',
+        '/api/applications/${Uri.encodeComponent(applicationId)}/peso-submission',
+        timeout: const Duration(seconds: 60),
+      );
+
+  /// The server sends the email; this only confirms it. Sent once per job.
+  static Future<Map<String, dynamic>> sendPesoSubmission(String applicationId) =>
+      _request(
+        'POST',
+        '/api/applications/${Uri.encodeComponent(applicationId)}/peso-submission',
+        body: const <String, dynamic>{'confirm': true},
+        timeout: const Duration(seconds: 90),
+      );
+
+  /// Admin bell: new registrations, applications and PESO submissions.
+  static Future<Map<String, dynamic>> adminListNotifications({int limit = 50}) =>
+      _request(
+        'GET',
+        '/api/admin/notifications',
+        query: <String, String>{'limit': limit.toString()},
+      );
+
+  static Future<Map<String, dynamic>> adminMarkNotificationsRead({
+    List<String> ids = const <String>[],
+    bool all = false,
+  }) => _request(
+    'POST',
+    '/api/admin/notifications/read',
+    body: all ? const <String, dynamic>{'all': true} : <String, dynamic>{'ids': ids},
+  );
+
+  /// Online heartbeat; [online] false when signing out.
+  static Future<void> sendPresence({bool online = true}) => _request(
+    'POST',
+    '/api/presence',
+    body: <String, dynamic>{if (!online) 'online': false},
+    timeout: const Duration(seconds: 8),
+  );
+
+  /// Delete admin notifications: some by id, or every one already read.
+  static Future<Map<String, dynamic>> adminDeleteNotifications({
+    List<String> ids = const <String>[],
+    bool allRead = false,
+  }) => _request(
+    'POST',
+    '/api/admin/notifications/delete',
+    body: allRead
+        ? const <String, dynamic>{'allRead': true}
+        : <String, dynamic>{'ids': ids},
+  );
+
+  /// Admin: delete an applicant's resume and/or NSRP Form 1 (PDF and saved
+  /// details). [kind] is 'resume', 'nsrp' or 'all'.
+  static Future<Map<String, dynamic>> adminDeleteApplicantDocuments(
+    String uid,
+    String kind,
+  ) => _request(
+    'DELETE',
+    '/api/admin/users/${Uri.encodeComponent(uid)}/documents',
+    query: <String, String>{'kind': kind},
+  );
+
+  /// The signed-in job seeker's own concerns, newest first.
+  static Future<List<Map<String, dynamic>>> listMyConcerns() async {
+    final result = await _request('GET', '/api/concerns');
+    final rows = result['concerns'];
+    return rows is List
+        ? rows.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+        : <Map<String, dynamic>>[];
+  }
+
+  static Future<Map<String, dynamic>> sendConcern({
+    required String topic,
+    required String message,
+    String jobTitle = '',
+  }) => _request(
+    'POST',
+    '/api/concerns',
+    body: <String, dynamic>{
+      'topic': topic,
+      'message': message,
+      if (jobTitle.trim().isNotEmpty) 'jobTitle': jobTitle.trim(),
+    },
+  );
+
+  /// Admin: all concerns (status 'all' | 'open' | 'resolved') and counts.
+  static Future<Map<String, dynamic>> adminListConcerns({String status = 'all'}) =>
+      _request('GET', '/api/admin/concerns', query: <String, String>{'status': status});
+
+  static Future<Map<String, dynamic>> adminUpdateConcern(
+    String id, {
+    String? reply,
+    bool? resolved,
+  }) => _request(
+    'PATCH',
+    '/api/admin/concerns/${Uri.encodeComponent(id)}',
+    body: <String, dynamic>{
+      'reply': ?reply,
+      'resolved': ?resolved,
+    },
+  );
+
   static Future<Map<String, dynamic>> listMyApplications({
     int limit = 50,
     String? pageToken,
@@ -913,6 +1075,29 @@ class PesoApiClient {
     timeout: const Duration(seconds: 60),
   );
 
+  /// PESO Walk-in & LRA Desk details shown to job seekers.
+  static Future<Map<String, dynamic>> publicGetPesoDesk() => _request(
+    'GET',
+    '/api/public/peso-desk',
+    authenticated: false,
+    timeout: const Duration(seconds: 20),
+  );
+
+  static Future<Map<String, dynamic>> adminGetPesoDesk() => _request(
+    'GET',
+    '/api/admin/peso-desk',
+    timeout: const Duration(seconds: 30),
+  );
+
+  static Future<Map<String, dynamic>> adminSavePesoDesk(
+    Map<String, dynamic> desk,
+  ) => _request(
+    'PUT',
+    '/api/admin/peso-desk',
+    body: desk,
+    timeout: const Duration(seconds: 30),
+  );
+
   static Future<Map<String, dynamic>> adminGetLandingSiteContent() => _request(
     'GET',
     '/api/admin/site-content',
@@ -986,11 +1171,11 @@ class PesoApiClient {
         message: 'Sign in as an administrator to view this file.',
       );
     }
+    final sessionToken = await PesoAuthSession.sessionTokenForCurrentUser();
     final base = Uri.parse(baseUrl);
     final uri = base.replace(
       path:
-          base.path.replaceFirst(RegExp(r'/$'), '') +
-          '/api/admin/users/${Uri.encodeComponent(uid)}/documents/$kind/content',
+          '${base.path.replaceFirst(RegExp(r'/$'), '')}/api/admin/users/${Uri.encodeComponent(uid)}/documents/$kind/content',
       queryParameters: artifactId == null || artifactId.isEmpty
           ? null
           : <String, String>{'artifactId': artifactId},
@@ -1001,6 +1186,8 @@ class PesoApiClient {
             uri,
             headers: <String, String>{
               'Authorization': 'Bearer $token',
+              if (sessionToken != null && sessionToken.isNotEmpty)
+                'X-PESO-Session-Token': sessionToken,
               'Accept': 'application/pdf, image/png, image/jpeg',
             },
           )
@@ -1215,6 +1402,111 @@ class PesoApiClient {
       );
     }
   }
+  // ---- Facebook Job Importer (admin only) --------------------------------
+
+  static Future<Map<String, dynamic>> adminListFacebookImports({
+    String? search,
+    String? status,
+    String? from,
+    String? to,
+  }) => _request(
+    'GET',
+    '/api/admin/facebook-imports',
+    query: <String, String>{
+      if (search != null && search.trim().isNotEmpty) 'q': search.trim(),
+      if (status != null && status.isNotEmpty) 'status': status,
+      if (from != null && from.isNotEmpty) 'from': from,
+      if (to != null && to.isNotEmpty) 'to': to,
+    },
+    timeout: const Duration(seconds: 30),
+  );
+
+  static Future<Map<String, dynamic>> adminCheckFacebookLink(String url) =>
+      _request(
+        'POST',
+        '/api/admin/facebook-imports/check-link',
+        body: <String, dynamic>{'sourceUrl': url.trim()},
+        timeout: const Duration(seconds: 20),
+      );
+
+  /// Reads a post with the server's AI reader (or creates a blank draft when
+  /// [manual] is true). The posters (up to 5) are sent once and are not stored.
+  static Future<Map<String, dynamic>> adminCreateFacebookImport({
+    required String sourceUrl,
+    String pageName = '',
+    String postText = '',
+    List<Map<String, String>> images = const [],
+    bool manual = false,
+    bool recropLogo = false,
+  }) => _request(
+    'POST',
+    '/api/admin/facebook-imports',
+    body: <String, dynamic>{
+      'sourceUrl': sourceUrl.trim(),
+      'pageName': pageName.trim(),
+      'postText': postText,
+      if (images.isNotEmpty) 'images': images,
+      if (manual) 'mode': 'manual',
+      if (recropLogo) 'recropLogo': true,
+    },
+    timeout: const Duration(seconds: 150),
+  );
+
+  static Future<Map<String, dynamic>> adminUpdateFacebookImport(
+    String id,
+    Map<String, dynamic> fields,
+  ) => _request(
+    'PATCH',
+    '/api/admin/facebook-imports/${Uri.encodeComponent(id)}',
+    body: <String, dynamic>{'fields': fields},
+  );
+
+  static Future<Map<String, dynamic>> adminApproveFacebookImport(
+    String id, {
+    Map<String, dynamic>? fields,
+    bool confirmDuplicate = false,
+    bool? useLogo,
+    String? logoId,
+  }) => _request(
+    'POST',
+    '/api/admin/facebook-imports/${Uri.encodeComponent(id)}/approve',
+    body: <String, dynamic>{
+      'fields': ?fields,
+      if (confirmDuplicate) 'confirmDuplicate': true,
+      'useLogo': ?useLogo,
+      'logoId': ?logoId,
+    },
+  );
+
+  /// Replaces ([action] 'upload' with [image]), suggests the saved logo
+  /// ('saved') or removes ('remove') a draft's company logo. The server checks
+  /// and re-encodes every uploaded image.
+  static Future<Map<String, dynamic>> adminSetFacebookImportLogo(
+    String id, {
+    required String action,
+    Map<String, String>? image,
+  }) => _request(
+    'POST',
+    '/api/admin/facebook-imports/${Uri.encodeComponent(id)}/logo',
+    body: <String, dynamic>{'action': action, 'image': ?image},
+  );
+
+  static Future<Map<String, dynamic>> adminRejectFacebookImport(
+    String id, {
+    String reason = '',
+  }) => _request(
+    'POST',
+    '/api/admin/facebook-imports/${Uri.encodeComponent(id)}/reject',
+    body: <String, dynamic>{'reason': reason.trim()},
+  );
+
+  static Future<Map<String, dynamic>> adminArchiveFacebookImport(String id) =>
+      _request(
+        'POST',
+        '/api/admin/facebook-imports/${Uri.encodeComponent(id)}/archive',
+        body: const <String, dynamic>{},
+      );
+
   static Future<Map<String, dynamic>> adminSetJobStatus(
     String jobId, {
     required bool active,

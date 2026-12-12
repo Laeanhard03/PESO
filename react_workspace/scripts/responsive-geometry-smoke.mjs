@@ -26,6 +26,7 @@ assert.match(resume, /zoomWrapper\.style\.transform = originalTransform/);
 
 assert.match(resume, /flex flex-wrap items-center gap-2 min-w-0/);
 assert.match(resume, /flex flex-wrap items-center gap-3/);
-assert.match(nsrp, /flex flex-wrap items-center justify-center gap-2/);
+// The NSRP toolbar is one fixed-height row (no wrapping) so it never covers the first fields.
+assert.match(nsrp, /h-16 [^"]*flex flex-nowrap items-center/);
 
 console.log("PASS: 15 NSRP/resume responsive geometry and export-boundary assertions");

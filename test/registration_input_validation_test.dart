@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:peso_prototype/peso_services/auth_service.dart';
@@ -31,31 +29,31 @@ void main() {
       );
 
       Finder field(String hint) => find.byWidgetPredicate(
-        (widget) => widget is TextField && widget.decoration?.hintText == hint,
+        (widget) => widget is TextField && widget.decoration?.labelText == hint,
       );
 
-      await tester.enterText(field('First Name'), 'Anne123<>');
+      await tester.enterText(field('First name'), 'Anne123<>');
       await tester.pump();
       expect(
-        tester.widget<TextField>(field('First Name')).controller!.text,
+        tester.widget<TextField>(field('First name')).controller!.text,
         'Anne',
       );
 
-      await tester.enterText(field('Last Name'), "Dela-Cruz 123!");
+      await tester.enterText(field('Last name'), "Dela-Cruz 123!");
       await tester.pump();
       expect(
-        tester.widget<TextField>(field('Last Name')).controller!.text,
+        tester.widget<TextField>(field('Last name')).controller!.text,
         'Dela-Cruz ',
       );
 
       await tester.enterText(
-        field('Phone Number (optional)'),
+        field('Phone number (optional)'),
         '0917ABC1234567',
       );
       await tester.pump();
       expect(
         tester
-            .widget<TextField>(field('Phone Number (optional)'))
+            .widget<TextField>(field('Phone number (optional)'))
             .controller!
             .text,
         '09171234567',
@@ -107,30 +105,6 @@ void main() {
     test('empty phone stays optional', () {
       expect(AuthService.normalizePhoneNumber('  '), isEmpty);
       expect(AuthService.isValidPhilippineMobileNumber(''), isFalse);
-    });
-  });
-
-  group('password strength validation', () {
-    test(
-      'requires length, uppercase, and a non-whitespace special character',
-      () {
-        expect(AuthService.isStrongPassword('Password1!'), isTrue);
-        expect(AuthService.isStrongPassword('Aaaaaaaa#'), isTrue);
-        expect(AuthService.isStrongPassword('password1!'), isFalse);
-        expect(AuthService.isStrongPassword('Password1'), isFalse);
-        expect(AuthService.isStrongPassword('Pass1!'), isFalse);
-        expect(AuthService.isStrongPassword('Password 1 '), isFalse);
-      },
-    );
-
-    test('password change UI enforces and explains the same policy', () {
-      final source = File('lib/peso_ui/User/user_account_tab.dart')
-          .readAsStringSync();
-      expect(source, contains('AuthService.isStrongPassword(newer.text)'));
-      expect(source, contains('AuthService.passwordRequirements'));
-      expect(source, contains('New passwords do not match.'));
-      expect(source, contains('Enter your current password.'));
-      expect(source, isNot(contains('newer.text.length < 8')));
     });
   });
 

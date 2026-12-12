@@ -56,6 +56,39 @@ void main() {
     },
   );
 
+  testWidgets('entry notice scrollbar stays attached on desktop layouts', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => Center(
+              child: FilledButton(
+                onPressed: () => SiteEntryNoticeDialog.show(context),
+                child: const Text('Open notice'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open notice'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('site-notice-policy-scroll')), findsOneWidget);
+    await tester.drag(
+      find.byKey(const Key('site-notice-policy-scroll')),
+      const Offset(0, -180),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'privacy settings preserve the saved checkbox state and allow clearing it',
     (tester) async {

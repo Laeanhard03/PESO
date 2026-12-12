@@ -61,14 +61,19 @@ class Applicant {
   });
 }
 
+/// A job seeker's concern (sent from Settings → Help & Concerns).
 class Concern {
-  final int id;
+  final String id;
   final String applicantName;
   final String barangay;
   final String targetJob;
   final String message;
   final DateTime submittedDate;
+  final String topicLabel;
+  final String email;
   bool resolved;
+  String reply;
+  DateTime? repliedAt;
 
   Concern({
     required this.id,
@@ -77,8 +82,28 @@ class Concern {
     required this.targetJob,
     required this.message,
     required this.submittedDate,
+    this.topicLabel = '',
+    this.email = '',
     this.resolved = false,
+    this.reply = '',
+    this.repliedAt,
   });
+
+  factory Concern.fromJson(Map<String, dynamic> json) => Concern(
+    id: json['id']?.toString() ?? '',
+    applicantName: json['applicantName']?.toString() ?? 'Job seeker',
+    barangay: json['barangay']?.toString() ?? '',
+    targetJob: json['jobTitle']?.toString() ?? '',
+    message: json['message']?.toString() ?? '',
+    submittedDate:
+        DateTime.tryParse(json['createdAt']?.toString() ?? '')?.toLocal() ??
+        DateTime.now(),
+    topicLabel: json['topicLabel']?.toString() ?? '',
+    email: json['email']?.toString() ?? '',
+    resolved: json['status'] == 'resolved',
+    reply: json['reply']?.toString() ?? '',
+    repliedAt: DateTime.tryParse(json['repliedAt']?.toString() ?? '')?.toLocal(),
+  );
 }
 
 enum AdminTab {
@@ -87,6 +112,7 @@ enum AdminTab {
   concerns,
   developmentNotes,
   jobs,
+  facebookImporter,
   applications,
   ingestion,
   export,
@@ -97,112 +123,127 @@ enum AdminTab {
   profile,
 }
 
+/// Sidebar groups, in display order.
+enum AdminNavGroup { overview, jobs, applicants, system }
+
+const Map<AdminNavGroup, String> kNavGroupLabels = {
+  AdminNavGroup.overview: 'Overview',
+  AdminNavGroup.jobs: 'Jobs',
+  AdminNavGroup.applicants: 'Applicants',
+  AdminNavGroup.system: 'System',
+};
+
 class NavItem {
   final AdminTab tab;
   final String label;
   final IconData icon;
   final String title;
   final String description;
+  final AdminNavGroup group;
 
-  const NavItem(this.tab, this.label, this.icon, this.title, this.description);
+  const NavItem(
+    this.tab,
+    this.label,
+    this.icon,
+    this.title,
+    this.description, {
+    required this.group,
+  });
 }
 
+/// One entry per page. Each page is reachable from exactly one place, and
+/// its title and description are shown once, in the top bar.
 const List<NavItem> kNavItems = [
   NavItem(
     AdminTab.analytics,
-    'Applicant Analytics',
-    Icons.insights_outlined,
-    'Applicant Analytics',
-    'Job seeker registrations and resume-based job matching outcomes across Montalban barangays.',
-  ),
-  NavItem(
-    AdminTab.users,
-    'User Management',
-    Icons.manage_accounts_outlined,
-    'Job Seeker Accounts',
-    'Review Firebase Authentication accounts with profile fields stored in MongoDB through the trusted PESO API.',
+    'Dashboard',
+    Icons.space_dashboard_outlined,
+    'Dashboard',
+    'Job seeker registrations and job matching across Montalban barangays.',
+    group: AdminNavGroup.overview,
   ),
   NavItem(
     AdminTab.concerns,
     'Concerns & Feedback',
     Icons.forum_outlined,
     'Concerns & Feedback',
-    'Messages from job seekers who were not matched to a job, and other concerns they raised.',
-  ),
-  NavItem(
-    AdminTab.developmentNotes,
-    'Development Notepad',
-    Icons.checklist_rounded,
-    'Development Notepad',
-    'Shared bug reports, screenshots, checklists, and implementation tracking for the development team.',
+    'Messages from job seekers who were not matched, and other concerns they raised.',
+    group: AdminNavGroup.overview,
   ),
   NavItem(
     AdminTab.jobs,
-    'Jobs & Sources',
+    'Job Postings',
     Icons.work_outline,
-    'Jobs & PDF Sources',
-    'Manage existing job postings and review verified recruitment PDF links.',
+    'Job Postings',
+    'Create and manage job postings, recruitment PDFs and the PESO desk details.',
+    group: AdminNavGroup.jobs,
+  ),
+  NavItem(
+    AdminTab.facebookImporter,
+    'Facebook Job Importer',
+    Icons.facebook_rounded,
+    'Facebook Job Importer',
+    'Turn public PESO Facebook hiring posts into drafts, review them, then publish.',
+    group: AdminNavGroup.jobs,
+  ),
+  NavItem(
+    AdminTab.users,
+    'Job Seekers',
+    Icons.manage_accounts_outlined,
+    'Job Seekers',
+    'Job seeker accounts, profiles and their NSRP and resume documents.',
+    group: AdminNavGroup.applicants,
   ),
   NavItem(
     AdminTab.applications,
     'Recruitment Pipeline',
     Icons.assignment_outlined,
-    'Applications & DOLE Records',
-    'Review job applications and access live DOLE SPRS export records.',
+    'Recruitment Pipeline',
+    'Job applications and DOLE SPRS export records.',
+    group: AdminNavGroup.applicants,
   ),
   NavItem(
     AdminTab.geminiKeys,
-    'AI & Platform',
-    Icons.tune_outlined,
-    'AI Configuration & Platform',
-    'Manage Gemini API keys, model matching preferences, and platform statistics.',
+    'AI Settings',
+    Icons.auto_awesome_outlined,
+    'AI Settings',
+    'Gemini API keys and job matching preferences.',
+    group: AdminNavGroup.system,
   ),
   NavItem(
     AdminTab.siteContent,
     'Landing Content',
     Icons.photo_library_outlined,
-    'Landing Page Content',
-    'Manage public PESO gallery photos and employer-partner logos without changing code.',
+    'Landing Content',
+    'Public gallery photos and employer-partner logos.',
+    group: AdminNavGroup.system,
   ),
   NavItem(
-    AdminTab.settings,
-    'Settings',
-    Icons.settings_outlined,
-    'Admin Settings',
-    'Review account security, session information and workspace settings.',
+    AdminTab.developmentNotes,
+    'Development Notepad',
+    Icons.sticky_note_2_outlined,
+    'Development Notepad',
+    'Record, review and update PESO project development notes and follow-up actions.',
+    group: AdminNavGroup.system,
   ),
   NavItem(
     AdminTab.profile,
-    'My Profile',
+    'My Account',
     Icons.person_outline,
-    'Administrator Profile',
-    'Review your administrator identity and manage your own account.',
+    'My Account',
+    'Your administrator identity, session and account actions.',
+    group: AdminNavGroup.system,
   ),
 ];
 
-/// Admin role blocks profile edits and access toggles, but must not block
-/// deleting a different administrator account.
-bool isProtectedAdminAccountMutation(
-  Map<String, dynamic> user, {
-  required String currentUid,
-}) {
-  final uid = (user['uid'] ?? '').toString().trim();
-  return user['role'] == 'admin' ||
-      user['customAdmin'] == true ||
-      (uid.isNotEmpty && uid == currentUid.trim());
-}
-
-/// The delete action is available for any other account, including admins.
-/// Only self-deletion is routed through the signed-in user's Profile page.
-bool canDeleteManagedAccount({
-  required String uid,
-  required String currentUid,
-  required bool busy,
-  required bool profileStoreReady,
-}) {
-  final targetUid = uid.trim();
-  return targetUid.isNotEmpty &&
-      targetUid != currentUid.trim() &&
-      !busy &&
-      profileStoreReady;
+/// The sidebar entry for [tab]. Retired tabs map to the page that replaced them.
+NavItem navItemFor(AdminTab tab) {
+  final target = switch (tab) {
+    AdminTab.settings => AdminTab.profile,
+    AdminTab.ingestion => AdminTab.jobs,
+    AdminTab.export => AdminTab.applications,
+    AdminTab.platform => AdminTab.geminiKeys,
+    _ => tab,
+  };
+  return kNavItems.firstWhere((item) => item.tab == target);
 }

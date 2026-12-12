@@ -11,6 +11,7 @@ import 'peso_services/auth_session_gate.dart';
 import 'peso_services/peso_image_cache_manager.dart';
 import 'peso_ui/Admin/admin_live_applicants_page.dart';
 import 'peso_ui/Reusable_Designs/peso_theme.dart';
+import 'peso_ui/Reusable_Designs/theme_preferences.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -47,6 +48,9 @@ Future<void> main() async {
     debugPrintStack(stackTrace: stackTrace);
   }
 
+  // Apply the saved theme before the first frame so there is no flash.
+  await ThemePreferences.restore();
+
   runApp(const PesoApp());
 
   // Pre-cache built-in remote imagery in the background after first paint.
@@ -58,13 +62,18 @@ class PesoApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'PESO JobKonek',
-      theme: PesoTheme.light,
-      home: kIsWeb && Uri.base.queryParameters['liveApplicants'] == '1'
-          ? const AdminLiveApplicantsPage()
-          : const AuthSessionGate(),
-      debugShowCheckedModeBanner: false,
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: PesoTheme.themeMode,
+      builder: (context, themeMode, _) => MaterialApp(
+        title: 'PESO JobKonek',
+        theme: PesoTheme.light,
+        darkTheme: PesoTheme.dark,
+        themeMode: themeMode,
+        home: kIsWeb && Uri.base.queryParameters['liveApplicants'] == '1'
+            ? const AdminLiveApplicantsPage()
+            : const AuthSessionGate(),
+        debugShowCheckedModeBanner: false,
+      ),
     );
   }
 }

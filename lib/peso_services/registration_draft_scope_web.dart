@@ -15,7 +15,6 @@ String registrationDraftScope() {
     }
     return 'registration-tab-$nonce';
   } catch (_) {
-    return 'registration-tab-' +
-        Random.secure().nextInt(0x7fffffff).toRadixString(16);
+    return 'registration-tab-${Random.secure().nextInt(0x7fffffff).toRadixString(16)}';
   }
 }

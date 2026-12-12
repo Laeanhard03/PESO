@@ -15,6 +15,9 @@ import '../../peso_services/app_toast.dart';
 
 import '../../peso_services/auth_service.dart';
 import 'privacy_notice.dart';
+import '../Reusable_Designs/design_tokens.dart';
+import '../Reusable_Designs/peso_components.dart';
+import '../Reusable_Designs/peso_theme.dart';
 import '../Reusable_Designs/spotlight_tour.dart';
 
 class RegisterForm extends StatefulWidget {
@@ -68,6 +71,104 @@ class RegistrationVerificationRequest {
   final String? personalDataConsentAt;
 }
 
+class _GoogleShimmer extends StatefulWidget {
+  const _GoogleShimmer({required this.enabled, required this.child});
+
+  final bool enabled;
+  final Widget child;
+
+  @override
+  State<_GoogleShimmer> createState() => _GoogleShimmerState();
+}
+
+class _GoogleShimmerState extends State<_GoogleShimmer>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  Timer? _timer;
+  bool _animationsDisabled = false;
+  bool _hasShimmered = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 850),
+    );
+    _scheduleShimmer(first: true);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final animationsDisabled = MediaQuery.disableAnimationsOf(context);
+    if (_animationsDisabled == animationsDisabled) return;
+    _animationsDisabled = animationsDisabled;
+    _scheduleShimmer(first: !_hasShimmered);
+  }
+
+  @override
+  void didUpdateWidget(covariant _GoogleShimmer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.enabled != widget.enabled) {
+      _scheduleShimmer(first: !_hasShimmered);
+    }
+  }
+
+  void _scheduleShimmer({bool first = false}) {
+    _timer?.cancel();
+    if (!widget.enabled || _animationsDisabled) {
+      _controller.stop();
+      return;
+    }
+    _timer = Timer(
+      first ? const Duration(milliseconds: 350) : const Duration(seconds: 4),
+      _startShimmer,
+    );
+  }
+
+  void _startShimmer() {
+    if (!mounted || !widget.enabled || _animationsDisabled) return;
+    _controller.forward(from: 0).whenComplete(() {
+      if (!mounted) return;
+      _hasShimmered = true;
+      _scheduleShimmer();
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.enabled || _animationsDisabled) return widget.child;
+    return AnimatedBuilder(
+      animation: _controller,
+      child: widget.child,
+      builder: (context, child) {
+        final start = -1.8 + _controller.value * 3.6;
+        return ShaderMask(
+          blendMode: BlendMode.srcATop,
+          shaderCallback: (bounds) => LinearGradient(
+            begin: Alignment(start, 0),
+            end: Alignment(start + 0.65, 0),
+            colors: [
+              Colors.transparent,
+              Colors.white.withValues(alpha: 0.24),
+              Colors.transparent,
+            ],
+          ).createShader(bounds),
+          child: child,
+        );
+      },
+    );
+  }
+}
+
 class _RegisterFormState extends State<RegisterForm> {
   final GlobalKey<SpotlightTourState> _tourKey =
       GlobalKey<SpotlightTourState>();
@@ -83,6 +184,8 @@ class _RegisterFormState extends State<RegisterForm> {
   );
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
+  final TextEditingController _confirmPasswordController =
+      TextEditingController();
   final TextEditingController _firstNameController = TextEditingController();
   final TextEditingController _lastNameController = TextEditingController();
   final TextEditingController _phoneController = TextEditingController();
@@ -206,6 +309,7 @@ class _RegisterFormState extends State<RegisterForm> {
     _draftTimer?.cancel();
     _emailController.dispose();
     _passwordController.dispose();
+    _confirmPasswordController.dispose();
     _firstNameController.dispose();
     _lastNameController.dispose();
     _phoneController.dispose();
@@ -221,6 +325,13 @@ class _RegisterFormState extends State<RegisterForm> {
   }
 
   String _friendlyError(Object error) {
+    final rawMessage = error.toString();
+    if (rawMessage.contains('missing initial state') ||
+        rawMessage.contains('signInWithRedirect') ||
+        rawMessage.contains('sessionStorage')) {
+      return 'Google sign-in could not complete in this browser. '
+          'Please sign in with your email and password instead.';
+    }
     if (error is FirebaseAuthException) {
       switch (error.code) {
         case 'email-already-in-use':
@@ -228,14 +339,17 @@ class _RegisterFormState extends State<RegisterForm> {
         case 'invalid-email':
           return 'Enter a valid email address.';
         case 'weak-password':
-          return 'Choose a stronger password (8+ characters, one uppercase letter, and one special character).';
+          return 'Choose a stronger password (at least 6 characters).';
         case 'operation-not-allowed':
           return 'This sign-in method is not enabled in Firebase Authentication yet.';
-        case 'too-many-requests':
-          return 'Firebase temporarily blocked requests from this device. Wait before trying again.';
         case 'popup-closed-by-user':
         case 'web-context-cancelled':
           return 'Sign-in was cancelled.';
+        case 'unsupported-platform':
+        case 'operation-not-supported-in-this-environment':
+        case 'web-storage-unsupported':
+          return 'Google sign-in is not available on this device. '
+              'Please use your email and password instead.';
       }
       return error.message ?? 'Registration failed. Please try again.';
     }
@@ -334,8 +448,11 @@ class _RegisterFormState extends State<RegisterForm> {
     if (firstName.isEmpty ||
         lastName.isEmpty ||
         email.isEmpty ||
-        _passwordController.text.isEmpty) {
-      _showMessage('Complete your name, email, and password first.');
+        _passwordController.text.isEmpty ||
+        _confirmPasswordController.text.isEmpty) {
+      _showMessage(
+        'Complete your name, email, password, and confirm password first.',
+      );
       return;
     }
     if (!AuthService.isValidPersonName(firstName) ||
@@ -355,8 +472,12 @@ class _RegisterFormState extends State<RegisterForm> {
       );
       return;
     }
-    if (!AuthService.isStrongPassword(_passwordController.text)) {
-      _showMessage('Password must contain ${AuthService.passwordRequirements}');
+    if (_passwordController.text.length < 6) {
+      _showMessage('Password must be at least 6 characters.');
+      return;
+    }
+    if (_passwordController.text != _confirmPasswordController.text) {
+      _showMessage('Passwords do not match.');
       return;
     }
     if (_barangay == null ||
@@ -384,12 +505,16 @@ class _RegisterFormState extends State<RegisterForm> {
     final lastName = _lastNameController.text.trim();
     final email = _emailController.text.trim();
     final password = _passwordController.text;
+    final confirmPassword = _confirmPasswordController.text;
 
     if (firstName.isEmpty ||
         lastName.isEmpty ||
         email.isEmpty ||
-        password.isEmpty) {
-      _showMessage('First name, last name, email, and password are required.');
+        password.isEmpty ||
+        confirmPassword.isEmpty) {
+      _showMessage(
+        'First name, last name, email, password, and confirm password are required.',
+      );
       return;
     }
     if (!AuthService.isValidPersonName(firstName) ||
@@ -410,8 +535,12 @@ class _RegisterFormState extends State<RegisterForm> {
       );
       return;
     }
-    if (!AuthService.isStrongPassword(password)) {
-      _showMessage('Password must contain ${AuthService.passwordRequirements}');
+    if (password.length < 6) {
+      _showMessage('Password must be at least 6 characters.');
+      return;
+    }
+    if (password != confirmPassword) {
+      _showMessage('Passwords do not match.');
       return;
     }
 
@@ -440,9 +569,9 @@ class _RegisterFormState extends State<RegisterForm> {
         await AuthService.sendEmailVerification();
       } catch (error) {
         verificationSent = false;
-        verificationError = AuthService.verificationErrorMessage(error);
+        verificationError = _friendlyError(error);
         _showMessage(
-          'Your account was created, but the verification email could not be sent: $verificationError',
+          'Your account was created, but the verification email could not be sent: $error',
         );
       }
       if (verificationSent) {
@@ -520,7 +649,7 @@ class _RegisterFormState extends State<RegisterForm> {
         try {
           await AuthService.sendEmailVerification();
         } catch (error) {
-          verificationError = AuthService.verificationErrorMessage(error);
+          verificationError = _friendlyError(error);
         }
         final consentAcceptedAt = DateTime.now().toUtc().toIso8601String();
         widget.onEmailVerificationRequired(
@@ -604,20 +733,49 @@ class _RegisterFormState extends State<RegisterForm> {
 
   @override
   Widget build(BuildContext context) {
-    final Color textColor = widget.isLight ? Colors.black87 : Colors.white;
-    final Color subtitleColor = widget.isLight
-        ? Colors.black54
-        : Colors.white70;
-    final Color fieldBg = widget.isLight
-        ? Colors.grey.shade100
-        : Colors.white.withValues(alpha: 0.05);
-    final Color borderColor = widget.isLight
-        ? Colors.grey.shade300
-        : Colors.white.withValues(alpha: 0.1);
-    final Color hintColor = widget.isLight ? Colors.black38 : Colors.white38;
+    final compact = MediaQuery.sizeOf(context).width < 600;
+    final accent = context.pesoAccent;
+    final nameFormatters = [
+      FilteringTextInputFormatter.allow(
+        RegExp(r"[\p{L}\p{M} .'-]", unicode: true),
+      ),
+    ];
+
+    Widget consentTile({
+      required Key? key,
+      required bool value,
+      required ValueChanged<bool> onChanged,
+      required String title,
+      required String subtitle,
+    }) {
+      return Material(
+        key: key,
+        type: MaterialType.transparency,
+        child: CheckboxListTile(
+          value: value,
+          onChanged: _isLoading
+              ? null
+              : (checked) => onChanged(checked == true),
+          controlAffinity: ListTileControlAffinity.leading,
+          contentPadding: EdgeInsets.zero,
+          activeColor: accent,
+          checkColor: PesoTokens.textOnGreen,
+          side: BorderSide(color: context.pesoTextMuted, width: 1.5),
+          title: Text(
+            title,
+            style: PesoType.label(context).copyWith(height: 1.4),
+          ),
+          subtitle: Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(subtitle, style: PesoType.caption(context)),
+          ),
+        ),
+      );
+    }
 
     return SpotlightTour(
       key: _tourKey,
+      autoStart: false,
       tourId: _registrationStep == 0
           ? 'registration-details-v1'
           : 'registration-photo-v1',
@@ -665,107 +823,79 @@ class _RegisterFormState extends State<RegisterForm> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Two-step progress: step 1 account details, step 2 profile photo.
           Row(
-            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              _stepIndicator(widget.pesoGreen),
+              Expanded(child: _stepIndicator(accent)),
               const SizedBox(width: 8),
-              _stepIndicator(
-                _registrationStep == 1
-                    ? widget.pesoGreen
-                    : Colors.grey.shade300,
+              Expanded(
+                child: _stepIndicator(
+                  _registrationStep == 1 ? accent : context.pesoBorder,
+                ),
               ),
             ],
           ),
           const SizedBox(height: 20),
           Text(
-            'Create Account',
-            style: TextStyle(
-              fontSize: 32,
-              fontWeight: FontWeight.w900,
-              color: textColor,
-            ),
-            textAlign: TextAlign.center,
+            'Create your account',
+            style: PesoType.pageTitle(context, compact: compact),
           ),
-          const SizedBox(height: 5),
+          const SizedBox(height: 4),
           Text(
             _registrationStep == 0
                 ? 'Step 1 of 2: Your account details'
                 : 'Step 2 of 2: Choose your profile image',
-            style: TextStyle(color: subtitleColor, fontSize: 16),
-            textAlign: TextAlign.center,
+            style: PesoType.body(context),
           ),
           Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
+            alignment: Alignment.centerLeft,
+            child: PesoButton(
               key: const Key('registration-start-spotlight'),
+              label: 'Guide this form',
+              icon: Icons.tips_and_updates_outlined,
+              variant: PesoButtonVariant.text,
               onPressed: () =>
                   unawaited(_tourKey.currentState?.start(replay: true)),
-              icon: const Icon(Icons.tips_and_updates_outlined),
-              label: const Text('Guide this form'),
             ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
           if (_registrationStep == 0) ...[
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
                   child: _buildTextField(
-                    'First Name',
-                    Icons.person_outline,
+                    'First name',
+                    Icons.person_outline_rounded,
                     _firstNameController,
-                    fieldBg,
-                    borderColor,
-                    textColor,
-                    hintColor,
                     tourAnchorKey: _nameTourKey,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(
-                        RegExp(r"[\p{L}\p{M} .'-]", unicode: true),
-                      ),
-                    ],
+                    inputFormatters: nameFormatters,
                   ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: _buildTextField(
-                    'Last Name',
+                    'Last name',
                     null,
                     _lastNameController,
-                    fieldBg,
-                    borderColor,
-                    textColor,
-                    hintColor,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.allow(
-                        RegExp(r"[\p{L}\p{M} .'-]", unicode: true),
-                      ),
-                    ],
+                    inputFormatters: nameFormatters,
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 15),
+            const SizedBox(height: 16),
             _buildTextField(
-              'Email Address',
+              'Email address',
               Icons.email_outlined,
               _emailController,
-              fieldBg,
-              borderColor,
-              textColor,
-              hintColor,
               tourAnchorKey: _emailTourKey,
               keyboardType: TextInputType.emailAddress,
             ),
-            const SizedBox(height: 15),
+            const SizedBox(height: 16),
             _buildTextField(
-              'Phone Number (optional)',
-              Icons.phone_android,
+              'Phone number (optional)',
+              Icons.phone_android_rounded,
               _phoneController,
-              fieldBg,
-              borderColor,
-              textColor,
-              hintColor,
               keyboardType: TextInputType.phone,
               inputFormatters: [
                 FilteringTextInputFormatter.allow(RegExp(r'[0-9+ ().-]')),
@@ -773,22 +903,24 @@ class _RegisterFormState extends State<RegisterForm> {
               helperText:
                   'Philippine numbers are automatically formatted with +63.',
             ),
-            const SizedBox(height: 15),
+            const SizedBox(height: 16),
             KeyedSubtree(
               key: _barangayTourKey,
               child: DropdownButtonFormField<String>(
                 key: const Key('registration-barangay'),
                 initialValue: _barangay,
                 isExpanded: true,
-                decoration: InputDecoration(
-                  labelText: 'Barangay — Montalban, Rizal (required)',
-                  helperText: 'Selecting a barangay does not verify residency. PESO must review eligibility.',
-                  helperMaxLines: 3,
-                  filled: true,
-                  fillColor: fieldBg,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(15),
-                  ),
+                dropdownColor: context.pesoRaisedSurface,
+                borderRadius: BorderRadius.circular(PesoTokens.radiusMD),
+                style: TextStyle(
+                  color: context.pesoTextPrimary,
+                  fontSize: 15.5,
+                ),
+                decoration: pesoInputDecoration(
+                  context,
+                  label: 'Barangay (required)',
+                  icon: Icons.location_on_outlined,
+                  helperText: 'Your barangay in Montalban, Rizal. Selecting a barangay does not verify residency. PESO must review eligibility.',
                 ),
                 items: barangays
                     .map(
@@ -799,141 +931,141 @@ class _RegisterFormState extends State<RegisterForm> {
                 onChanged: (value) => setState(() => _barangay = value),
               ),
             ),
-            const SizedBox(height: 15),
+            const SizedBox(height: 16),
             _buildTextField(
-              'Full residential address in Montalban, Rizal',
+              'Full address in Montalban, Rizal',
               Icons.home_outlined,
               _addressController,
-              fieldBg,
-              borderColor,
-              textColor,
-              hintColor,
             ),
             const SizedBox(height: 10),
-            Text(
-              'Draft: $_draftStatus (encrypted on this device; passwords are never saved)',
-              style: TextStyle(fontSize: 12, color: subtitleColor, height: 1.4),
-            ),
-            const SizedBox(height: 10),
-            Material(
-              key: _consentTourKey,
-              color: Colors.transparent,
-              child: CheckboxListTile(
-                value: _termsAccepted,
-                onChanged: _isLoading
-                    ? null
-                    : (value) => setState(() => _termsAccepted = value == true),
-                controlAffinity: ListTileControlAffinity.leading,
-                contentPadding: EdgeInsets.zero,
-                title: const Text(
-                  'I agree to the Terms and Conditions and acknowledge the Privacy Notice.',
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.lock_outline_rounded,
+                  size: 16,
+                  color: context.pesoTextMuted,
                 ),
-                subtitle: const Text(
-                  'Required before creating an account or continuing with Google.',
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(left: 12, bottom: 8),
-              child: Wrap(
-                spacing: 4,
-                runSpacing: 4,
-                children: [
-                  TextButton(
-                    key: const Key('registration-terms-link'),
-                    onPressed: _isLoading
-                        ? null
-                        : () => _showPolicyDialog(
-                            'Terms and Conditions',
-                            pesoTermsAndConditionsText,
-                          ),
-                    child: const Text('Read Terms and Conditions'),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Draft: $_draftStatus (encrypted on this device; passwords are never saved)',
+                    style: PesoType.caption(context),
                   ),
-                  TextButton(
-                    key: const Key('registration-privacy-link'),
-                    onPressed: _isLoading
-                        ? null
-                        : () => _showPolicyDialog(
-                            'Privacy Notice',
-                            pesoPrivacyNoticeText,
-                          ),
-                    child: const Text('Read Privacy Notice'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 20),
+            _buildTextField(
+              'Password',
+              Icons.lock_outline_rounded,
+              _passwordController,
+              isPassword: true,
+              helperText: 'At least 6 characters.',
+            ),
+            const SizedBox(height: 16),
+            _buildTextField(
+              'Confirm password',
+              Icons.lock_outline_rounded,
+              _confirmPasswordController,
+              isPassword: true,
+              fieldKey: const Key('registration-confirm-password-field'),
+            ),
+            const SizedBox(height: 24),
+            Container(
+              padding: const EdgeInsets.fromLTRB(8, 8, 12, 4),
+              decoration: BoxDecoration(
+                color: context.pesoInputSurface,
+                borderRadius: BorderRadius.circular(PesoTokens.radiusMD),
+                border: Border.all(color: context.pesoBorder),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  consentTile(
+                    key: _consentTourKey,
+                    value: _personalDataConsent,
+                    onChanged: (value) =>
+                        setState(() => _personalDataConsent = value),
+                    title: 'I consent to processing the personal information I submit, including sensitive information in NSRP Form 1 such as date of birth, sex, religion, education and documents, for the purposes described in the Privacy Notice.',
+                    subtitle: 'AI-assisted compatibility is advisory only. Do not submit real applicant data to this unapproved prototype.',
+                  ),
+                  const SizedBox(height: 4),
+                  consentTile(
+                    key: null,
+                    value: _termsAccepted,
+                    onChanged: (value) =>
+                        setState(() => _termsAccepted = value),
+                    title: 'I agree to the Terms and Conditions and acknowledge the Privacy Notice.',
+                    subtitle: 'Required before creating an account or continuing with Google.',
+                  ),
+                  Wrap(
+                    children: [
+                      PesoButton(
+                        key: const Key('registration-terms-link'),
+                        label: 'Read Terms and Conditions',
+                        variant: PesoButtonVariant.text,
+                        onPressed: _isLoading
+                            ? null
+                            : () => _showPolicyDialog(
+                                'Terms and Conditions',
+                                pesoTermsAndConditionsText,
+                              ),
+                      ),
+                      PesoButton(
+                        key: const Key('registration-privacy-link'),
+                        label: 'Read Privacy Notice',
+                        variant: PesoButtonVariant.text,
+                        onPressed: _isLoading
+                            ? null
+                            : () => _showPolicyDialog(
+                                'Privacy Notice',
+                                pesoPrivacyNoticeText,
+                              ),
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
-            Material(
-              color: Colors.transparent,
-              child: CheckboxListTile(
-                value: _personalDataConsent,
-                onChanged: _isLoading
-                    ? null
-                    : (value) =>
-                          setState(() => _personalDataConsent = value == true),
-                controlAffinity: ListTileControlAffinity.leading,
-                contentPadding: EdgeInsets.zero,
-                title: const Text(
-                  'I consent to processing the personal information I submit, including sensitive information in NSRP Form 1 such as date of birth, sex, religion, education and documents, for the purposes described in the Privacy Notice.',
-                ),
-                subtitle: const Text(
-                  'AI-assisted compatibility is advisory only. Do not submit real applicant data to this unapproved prototype.',
-                ),
-              ),
-            ),
-            const SizedBox(height: 15),
-            _buildTextField(
-              'Password (8+ characters, uppercase, special character)',
-              Icons.lock_outline,
-              _passwordController,
-              fieldBg,
-              borderColor,
-              textColor,
-              hintColor,
-              isPassword: true,
-            ),
-            const SizedBox(height: 28),
           ],
           if (_registrationStep == 1) ...[
             KeyedSubtree(
               key: _avatarTourKey,
               child: Container(
                 key: const Key('registration-avatar-choices'),
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.all(24),
                 decoration: BoxDecoration(
-                  color: fieldBg,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: borderColor),
+                  color: context.pesoInputSurface,
+                  borderRadius: BorderRadius.circular(PesoTokens.radiusLG),
+                  border: Border.all(color: context.pesoBorder),
                 ),
                 child: Column(
                   children: [
                     CircleAvatar(
                       radius: 44,
-                      backgroundColor: widget.pesoGreen.withValues(alpha: 0.12),
+                      backgroundColor: context.pesoSoftGreen,
                       backgroundImage: _pendingPhoto == null
                           ? null
                           : MemoryImage(_pendingPhoto!),
                       child: _pendingPhoto == null
                           ? Icon(
                               pesoAvatarIcon(_avatarStyle),
-                              color: widget.pesoGreen,
+                              color: accent,
                               size: 42,
                             )
                           : null,
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 16),
                     Text(
                       'Choose an avatar or add a profile photo',
-                      style: TextStyle(
-                        color: textColor,
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: PesoType.sectionTitle(context),
                       textAlign: TextAlign.center,
                     ),
-                    const SizedBox(height: 5),
+                    const SizedBox(height: 4),
                     Text(
                       'You can change this any time in your account settings.',
-                      style: TextStyle(color: subtitleColor, fontSize: 13),
+                      style: PesoType.caption(context),
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 18),
@@ -948,6 +1080,14 @@ class _RegisterFormState extends State<RegisterForm> {
                             label: Text(style == 'person' ? 'Classic' : style),
                             selected:
                                 _avatarStyle == style && _pendingPhoto == null,
+                            selectedColor: context.pesoSoftGreen,
+                            backgroundColor: context.pesoSurface,
+                            side: BorderSide(color: context.pesoBorder),
+                            labelStyle: TextStyle(
+                              color: context.pesoTextPrimary,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w500,
+                            ),
                             onSelected: _isLoading
                                 ? null
                                 : (_) => setState(() {
@@ -958,108 +1098,75 @@ class _RegisterFormState extends State<RegisterForm> {
                           ),
                       ],
                     ),
-                    const SizedBox(height: 12),
-                    OutlinedButton.icon(
+                    const SizedBox(height: 16),
+                    PesoButton(
+                      label: _pendingPhoto == null
+                          ? 'Upload a profile photo'
+                          : 'Choose a different photo',
+                      icon: Icons.add_a_photo_outlined,
+                      variant: PesoButtonVariant.secondary,
                       onPressed: _isLoading ? null : _chooseRegistrationPhoto,
-                      icon: const Icon(Icons.add_a_photo_outlined),
-                      label: Text(
-                        _pendingPhoto == null
-                            ? 'Upload a profile photo'
-                            : 'Choose a different photo',
-                      ),
                     ),
                   ],
                 ),
               ),
             ),
           ],
-          const SizedBox(height: 28),
-          if (_registrationStep == 1)
-            OutlinedButton(
-              onPressed: _isLoading
-                  ? null
-                  : () => setState(() => _registrationStep = 0),
-              child: const Text('Back to account details'),
-            ),
-          ElevatedButton(
+          const SizedBox(height: 24),
+          PesoButton(
             key: _actionTourKey,
+            label: _registrationStep == 0
+                ? 'Continue to profile photo'
+                : 'Create account and verify email',
+            loading: _isLoading && !_googlePending,
             onPressed: _isLoading
                 ? null
                 : (_registrationStep == 0 ? _continueToAvatar : _registerUser),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: widget.pesoGreen,
-              padding: const EdgeInsets.symmetric(vertical: 22),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(15),
-              ),
-              elevation: 0,
-            ),
-            child: _isLoading
-                ? const SizedBox(
-                    width: 24,
-                    height: 24,
-                    child: CircularProgressIndicator(
-                      color: Colors.white,
-                      strokeWidth: 3,
-                    ),
-                  )
-                : Text(
-                    _registrationStep == 0
-                        ? 'Continue to profile photo'
-                        : 'Create account and verify email',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
+            expand: true,
+            large: true,
           ),
-          const SizedBox(height: 15),
-          if (_registrationStep == 0)
-            OutlinedButton.icon(
-              onPressed: _googlePending
-                  ? _cancelGoogle
-                  : (_isLoading ? null : _registerWithGoogle),
-              icon: Icon(
-                _googlePending ? Icons.close_rounded : Icons.g_mobiledata,
-                size: 28,
-              ),
-              label: Text(
-                _googlePending
-                    ? 'Cancel Google sign-in / unlock form'
-                    : 'Continue with Google',
-              ),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: _googlePending
-                    ? Colors.orangeAccent
-                    : textColor,
-                side: BorderSide(color: borderColor),
-                padding: const EdgeInsets.symmetric(vertical: 17),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+          if (_registrationStep == 1) ...[
+            const SizedBox(height: 8),
+            PesoButton(
+              label: 'Back to account details',
+              icon: Icons.arrow_back_rounded,
+              variant: PesoButtonVariant.secondary,
+              onPressed: _isLoading
+                  ? null
+                  : () => setState(() => _registrationStep = 0),
+              expand: true,
+            ),
+          ],
+          if (_registrationStep == 0) ...[
+            const SizedBox(height: 20),
+            const PesoOrDivider(),
+            const SizedBox(height: 20),
+            if (_googlePending)
+              PesoButton(
+                label: 'Cancel Google sign-in / unlock form',
+                icon: Icons.close_rounded,
+                variant: PesoButtonVariant.secondary,
+                onPressed: _cancelGoogle,
+                expand: true,
+              )
+            else
+              _GoogleShimmer(
+                enabled: !_isLoading,
+                child: PesoGoogleButton(
+                  onPressed: _isLoading ? null : _registerWithGoogle,
                 ),
               ),
-            ),
-          const SizedBox(height: 25),
+          ],
+          const SizedBox(height: 24),
           Wrap(
             alignment: WrapAlignment.center,
-            spacing: 4,
-            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text(
-                'Already have an account? ',
-                style: TextStyle(color: subtitleColor, fontSize: 15),
-              ),
-              GestureDetector(
-                onTap: widget.onSwitchToLogin,
-                child: Text(
-                  'Login Here',
-                  style: TextStyle(
-                    color: widget.pesoGreen,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 15,
-                  ),
-                ),
+              Text('Already have an account?', style: PesoType.body(context)),
+              PesoButton(
+                label: 'Sign in',
+                variant: PesoButtonVariant.text,
+                onPressed: widget.onSwitchToLogin,
               ),
             ],
           ),
@@ -1068,8 +1175,8 @@ class _RegisterFormState extends State<RegisterForm> {
     );
   }
 
-  Widget _stepIndicator(Color color) => Container(
-    width: 30,
+  Widget _stepIndicator(Color color) => AnimatedContainer(
+    duration: const Duration(milliseconds: 220),
     height: 4,
     decoration: BoxDecoration(
       color: color,
@@ -1078,21 +1185,19 @@ class _RegisterFormState extends State<RegisterForm> {
   );
 
   Widget _buildTextField(
-    String hint,
+    String label,
     IconData? icon,
-    TextEditingController controller,
-    Color background,
-    Color borderColor,
-    Color textColor,
-    Color hintColor, {
+    TextEditingController controller, {
     bool isPassword = false,
     TextInputType? keyboardType,
     String? helperText,
     List<TextInputFormatter>? inputFormatters,
     GlobalKey? tourAnchorKey,
+    Key? fieldKey,
   }) {
     return TextField(
       key:
+          fieldKey ??
           tourAnchorKey ??
           (isPassword ? const Key('registration-password-field') : null),
       controller: controller,
@@ -1104,38 +1209,19 @@ class _RegisterFormState extends State<RegisterForm> {
       enableSuggestions: !isPassword,
       enableInteractiveSelection: true,
       autofillHints: isPassword ? const [AutofillHints.newPassword] : null,
-      style: TextStyle(color: textColor, fontSize: 16),
-      decoration: InputDecoration(
-        hintText: hint,
-        hintStyle: TextStyle(color: hintColor),
+      style: TextStyle(color: context.pesoTextPrimary, fontSize: 15.5),
+      decoration: pesoInputDecoration(
+        context,
+        label: label,
+        icon: icon,
         helperText: helperText,
-        helperStyle: TextStyle(color: hintColor, fontSize: 11),
-        prefixIcon: icon != null
-            ? Icon(icon, color: hintColor, size: 22)
-            : null,
-        filled: true,
-        fillColor: background,
-        contentPadding: const EdgeInsets.symmetric(
-          vertical: 18,
-          horizontal: 18,
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(15),
-          borderSide: BorderSide(color: borderColor),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(15),
-          borderSide: BorderSide(color: borderColor),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(15),
-          borderSide: BorderSide(color: widget.pesoGreen, width: 2),
-        ),
         suffixIcon: isPassword
             ? IconButton(
+                tooltip: _obscurePassword ? 'Show password' : 'Hide password',
                 icon: Icon(
-                  _obscurePassword ? Icons.visibility_off : Icons.visibility,
-                  color: hintColor,
+                  _obscurePassword
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
                 ),
                 onPressed: () =>
                     setState(() => _obscurePassword = !_obscurePassword),

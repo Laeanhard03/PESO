@@ -1,0 +1,37 @@
+# Vercel upload ignore list.
+# Keeps the upload small (under the 15k-file cap) and never ships local secrets.
+
+# Build output and tool caches (rebuilt remotely by the build command)
+.dart_tool/
+build/
+coverage/
+
+# Dependencies (installed remotely by the install command)
+node_modules/
+**/node_modules/
+
+# Vercel local link metadata
+.vercel/
+
+# Local environment files (only examples and dashboard env are used)
+.env
+.env.local
+.env.*.local
+**/.env
+**/.env.local
+**/.env.*.local
+
+# Local secrets / credentials (production uses dashboard env vars)
+backend/service-account.json
+lib/peso_logic/secrets.json
+functions/.secret.local
+functions/.env.*.local
+
+# Local QA artifacts and backups
+*.bak
+.design_backups/
+docs/qa_browser/
+mini_ai/bin/
+firebase-debug.log
+firestore-debug.log
+.firebase/

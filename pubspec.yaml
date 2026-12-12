@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: ^3.13.1
@@ -42,11 +42,18 @@ dependencies:
   firebase_auth: 7.0.0
   url_launcher: ^6.3.3
   http: ^1.5.0
+  qr: ^3.0.2 # Pure-Dart QR encoder for the app download QR code
   webview_flutter: ^4.14.1
   webview_flutter_web: ^0.2.3+4
+  # Already used by webview_flutter; listed directly for the Android file
+  # chooser (resume photo upload inside the NSRP/resume WebView).
+  webview_flutter_android: ^4.14.1
   web: ^1.1.1 # Native, security-checked NSRP iframe message events.
   camera: 0.12.2
+  video_player: ^2.14.1
   shared_preferences: ^2.5.6
+  google_sign_in: ^6.3.0 # Native Google sign-in so Android uses the same Google account as the website
+  pdfrx: ^3.0.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -68,10 +75,29 @@ flutter:
     - lib/assets/job_photos/
     - lib/assets/peso_gallery/
     - lib/assets/peso_partners/
+    - mini_ai/data/source_jobs_v1.json
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  # Inter (SIL Open Font License 1.1, see lib/assets/fonts/Inter-OFL.txt).
+  # Bundled so web and Android render the same JobKonek typography offline.
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: lib/assets/fonts/Inter-Regular.ttf
+          weight: 400
+        - asset: lib/assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: lib/assets/fonts/Inter-SemiBold.ttf
+          weight: 600
+        - asset: lib/assets/fonts/Inter-Bold.ttf
+          weight: 700
+        - asset: lib/assets/fonts/Inter-ExtraBold.ttf
+          weight: 800
+        - asset: lib/assets/fonts/Inter-Black.ttf
+          weight: 900
 
   # To add assets to your application, add an assets section, like this:
   # assets:

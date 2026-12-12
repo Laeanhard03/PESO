@@ -1,6 +1,51 @@
 import 'package:flutter/material.dart';
 
-import '../Reusable_Designs/peso_green_texture.dart';
+import '../Reusable_Designs/peso_theme.dart';
+import 'qualification_decision_panel.dart';
+
+class _ReadinessTag extends StatelessWidget {
+  const _ReadinessTag({
+    required this.label,
+    required this.background,
+    required this.border,
+    this.icon,
+  });
+
+  final String label;
+  final Color background;
+  final Color border;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = context.isPesoDark;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: dark ? context.pesoRaisedSurface : background,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: dark ? context.pesoBorder : border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 10, color: context.pesoAccent),
+            const SizedBox(width: 4),
+          ],
+          Text(
+            label,
+            style: TextStyle(
+              color: dark ? context.pesoTextPrimary : const Color(0xFF3B5E4E),
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 /// Visible only while the authenticated trained-model request is in flight.
 /// This indeterminate indicator never invents a percentage or a decision.
@@ -11,6 +56,7 @@ class JobMatchProgressOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return Stack(
       children: [
         const Positioned.fill(
@@ -24,7 +70,7 @@ class JobMatchProgressOverlay extends StatelessWidget {
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 450),
                   child: Material(
-                    color: Colors.white,
+                    color: context.pesoSurface,
                     elevation: 20,
                     borderRadius: BorderRadius.circular(24),
                     child: Padding(
@@ -33,18 +79,18 @@ class JobMatchProgressOverlay extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.auto_awesome_rounded,
                             size: 31,
-                            color: Color(0xFF236349),
+                            color: colors.primary,
                           ),
                           const SizedBox(height: 12),
-                          const Text(
+                          Text(
                             'PESO Mini-AI is checking your qualifications',
                             style: TextStyle(
                               fontSize: 20,
                               fontWeight: FontWeight.w900,
-                              color: Color(0xFF17352B),
+                              color: colors.onSurface,
                             ),
                           ),
                           const SizedBox(height: 8),
@@ -52,42 +98,37 @@ class JobMatchProgressOverlay extends StatelessWidget {
                             jobTitle,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Color(0xFF52675D),
+                            style: TextStyle(
+                              color: colors.onSurfaceVariant,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
                           const SizedBox(height: 22),
-                          const Row(
-                            children: [
-                              SizedBox(
-                                width: 36,
-                                height: 36,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 3,
-                                  color: Color(0xFF236349),
-                                  semanticsLabel: 'Evaluating qualifications',
-                                ),
-                              ),
-                              SizedBox(width: 16),
-                              Expanded(
-                                child: Text(
-                                  'Comparing your saved qualifications with the requirements of this specific role...',
-                                  style: TextStyle(
-                                    height: 1.4,
-                                    color: Color(0xFF354C42),
-                                  ),
-                                ),
-                              ),
-                            ],
+                          Text(
+                            'Comparing your saved qualifications with the requirements of this specific role...',
+                            style: TextStyle(
+                              height: 1.4,
+                              color: colors.onSurface,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(6),
+                            child: LinearProgressIndicator(
+                              key: const Key('job-match-loading-line'),
+                              minHeight: 8,
+                              color: colors.primary,
+                              backgroundColor: context.pesoBorder,
+                              semanticsLabel: 'Evaluating qualifications',
+                            ),
                           ),
                           const SizedBox(height: 18),
-                          const Text(
+                          Text(
                             'This is guidance only, not an automatic hiring decision. You can still send your application to PESO.',
                             style: TextStyle(
                               fontSize: 12,
                               height: 1.5,
-                              color: Color(0xFF667B70),
+                              color: colors.onSurfaceVariant,
                             ),
                           ),
                         ],
@@ -105,7 +146,7 @@ class JobMatchProgressOverlay extends StatelessWidget {
 }
 
 /// A supportive, transparent, non-disqualifying career-readiness report.
-class ReadinessReportCard extends StatelessWidget {
+class ReadinessReportCard extends StatefulWidget {
   const ReadinessReportCard({
     super.key,
     required this.data,
@@ -113,6 +154,8 @@ class ReadinessReportCard extends StatelessWidget {
     this.onEditQualifications,
     this.onEditPersonalInfo,
     this.onRecheck,
+    this.onAnswerAppeal,
+    this.appealBusy = false,
     this.submitting = false,
   });
 
@@ -121,9 +164,306 @@ class ReadinessReportCard extends StatelessWidget {
   final VoidCallback? onEditQualifications;
   final VoidCallback? onEditPersonalInfo;
   final VoidCallback? onRecheck;
+
+  /// Opens the 10 MRQ questions as an appeal when the match is below 50%.
+  final VoidCallback? onAnswerAppeal;
+  final bool appealBusy;
   final bool submitting;
 
-  Widget _qualificationBanner(Map<String, dynamic> report) {
+  @override
+  State<ReadinessReportCard> createState() => _ReadinessReportCardState();
+}
+
+class _ReadinessReportCardState extends State<ReadinessReportCard> {
+  final GlobalKey _submitTarget = GlobalKey();
+  bool _detailsExpanded = false;
+
+  Map<String, dynamic> get data => widget.data;
+  VoidCallback? get onSubmitApplication => widget.onSubmitApplication;
+  VoidCallback? get onEditQualifications => widget.onEditQualifications;
+  VoidCallback? get onEditPersonalInfo => widget.onEditPersonalInfo;
+  VoidCallback? get onRecheck => widget.onRecheck;
+  bool get submitting => widget.submitting;
+
+  bool get _isDark => context.isPesoDark;
+
+  Color _surface(Color light) => _isDark ? context.pesoSurface : light;
+
+  Color _panel(Color light) => _isDark ? context.pesoRaisedSurface : light;
+
+  Color _border(Color light) => _isDark ? context.pesoBorder : light;
+
+  Color _textPrimary(Color light) => _isDark ? context.pesoTextPrimary : light;
+
+  Color _textSecondary(Color light) =>
+      _isDark ? context.pesoTextSecondary : light;
+
+  Color _accent(Color light) => _isDark ? context.pesoAccent : light;
+
+  Color _tone(Color light) =>
+      _isDark ? Color.lerp(light, Colors.white, 0.42)! : light;
+
+  Duration get _surfaceTransition => MediaQuery.disableAnimationsOf(context)
+      ? Duration.zero
+      : const Duration(milliseconds: 280);
+
+  void _toggleDetails() => setState(() {
+    _detailsExpanded = !_detailsExpanded;
+  });
+
+  Future<void> _scrollToSubmit() async {
+    final target = _submitTarget.currentContext;
+    if (target == null) return;
+    await Scrollable.ensureVisible(
+      target,
+      duration: const Duration(milliseconds: 450),
+      curve: Curves.easeInOutCubic,
+      alignment: 0.85,
+    );
+  }
+
+  Widget _journeyStep({
+    required Key key,
+    required int number,
+    required String title,
+    required String subtitle,
+    required bool complete,
+    required bool active,
+    required VoidCallback? onTap,
+  }) {
+    final accent = _tone(
+      complete || active ? const Color(0xFF168456) : const Color(0xFF8A9B92),
+    );
+    final background = active
+        ? _panel(const Color(0xFFF4FBF6))
+        : complete
+        ? _panel(const Color(0xFFE5F4EB))
+        : _panel(const Color(0xFFF7F9F8));
+    return Tooltip(
+      key: key,
+      message: onTap == null ? subtitle : 'Open $title',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(10),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 240),
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: background,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: active
+                    ? accent.withValues(alpha: 0.65)
+                    : complete
+                    ? _border(const Color(0xFFC9E4D2))
+                    : _border(const Color(0xFFE3EAE6)),
+                width: active ? 1.4 : 1,
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 25,
+                  height: 25,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: complete || active ? accent : _surface(Colors.white),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: accent.withValues(alpha: 0.4)),
+                  ),
+                  child: complete
+                      ? const Icon(
+                          Icons.check_rounded,
+                          size: 15,
+                          color: Colors.white,
+                        )
+                      : Text(
+                          '$number',
+                          style: TextStyle(
+                            color: active ? Colors.white : accent,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                ),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '$number. $title',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: _textPrimary(const Color(0xFF0F2A1E)),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: _textSecondary(const Color(0xFF607369)),
+                          fontSize: 11.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _journeyCard(BuildContext context, {required bool compact}) {
+    final submitted = data['applicationSubmitted'] == true;
+    final currentStep = submitted ? 3 : 2;
+    final progress = submitted ? 1.0 : 2 / 3;
+    final steps = [
+      _journeyStep(
+        key: const Key('readiness-journey-profile'),
+        number: 1,
+        title: 'NSRP Profile',
+        subtitle: 'Saved',
+        complete: true,
+        active: false,
+        onTap: onEditQualifications,
+      ),
+      _journeyStep(
+        key: const Key('readiness-journey-preview'),
+        number: 2,
+        title: 'Readiness Preview',
+        subtitle: submitted ? 'Reviewed' : 'You are here',
+        complete: submitted,
+        active: !submitted,
+        onTap: _toggleDetails,
+      ),
+      _journeyStep(
+        key: const Key('readiness-journey-submit'),
+        number: 3,
+        title: 'Apply',
+        subtitle: submitted ? 'Saved – waiting for PESO report' : 'Final step',
+        complete: submitted,
+        active: false,
+        onTap: submitted || onSubmitApplication == null
+            ? null
+            : _scrollToSubmit,
+      ),
+    ];
+
+    return Container(
+      key: const Key('readiness-application-journey'),
+      padding: EdgeInsets.all(compact ? 11 : 13),
+      decoration: BoxDecoration(
+        color: _panel(const Color(0xFFF7FAF8)),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _border(const Color(0xFFDCE9E1))),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.directions_walk_rounded,
+                    size: 16,
+                    color: _accent(const Color(0xFF006D37)),
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      'Your Application Journey',
+                      style: TextStyle(
+                        color: _textPrimary(const Color(0xFF254238)),
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: context.pesoSoftGreen,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Text(
+                  'Step $currentStep of 3 • ${submitted ? 'Application saved' : 'Almost ready!'}',
+                  style: TextStyle(
+                    color: _accent(const Color(0xFF006D37)),
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          TweenAnimationBuilder<double>(
+            tween: Tween<double>(begin: 0, end: progress),
+            duration: const Duration(milliseconds: 650),
+            curve: Curves.easeOutCubic,
+            builder: (context, value, child) => ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: LinearProgressIndicator(
+                value: value,
+                minHeight: 4,
+                backgroundColor: _border(const Color(0xFFDCE8E0)),
+                valueColor: AlwaysStoppedAnimation<Color>(
+                  _accent(const Color(0xFF168456)),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth < 490) {
+                return Column(
+                  children: [
+                    for (var index = 0; index < steps.length; index++) ...[
+                      if (index > 0) const SizedBox(height: 6),
+                      SizedBox(width: double.infinity, child: steps[index]),
+                    ],
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  for (var index = 0; index < steps.length; index++) ...[
+                    if (index > 0) const SizedBox(width: 7),
+                    Expanded(child: steps[index]),
+                  ],
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _qualificationBanner(
+    Map<String, dynamic> report, {
+    required bool compact,
+  }) {
     final rawMatch = report['modelMatch'];
     final model = rawMatch is Map ? rawMatch : null;
     final status = report['aiMatchingStatus']?.toString() ?? 'unavailable';
@@ -153,7 +493,7 @@ class ReadinessReportCard extends StatelessWidget {
           : Icons.lightbulb_outline_rounded;
       background = isMatch ? const Color(0xFFE8F4EB) : const Color(0xFFFFF4DF);
       border = isMatch ? const Color(0xFFC9E4D2) : const Color(0xFFE9CE91);
-      foreground = isMatch ? const Color(0xFF236349) : const Color(0xFF79500E);
+      foreground = isMatch ? const Color(0xFF006D37) : const Color(0xFF79500E);
     } else if (model != null) {
       final missing = model['missingMandatory'];
       final hasGaps = missing is List && missing.isNotEmpty;
@@ -202,7 +542,7 @@ class ReadinessReportCard extends StatelessWidget {
         icon = Icons.check_circle_outline_rounded;
         background = const Color(0xFFE8F4EB);
         border = const Color(0xFFC9E4D2);
-        foreground = const Color(0xFF236349);
+        foreground = const Color(0xFF006D37);
       } else {
         heading = 'Some qualifications align';
         explanation = 'You have relevant experience or skills worth discussing. Additional training or evidence may help, and you can still apply through PESO.';
@@ -249,61 +589,369 @@ class ReadinessReportCard extends StatelessWidget {
       }
     }
 
+    if (_isDark) {
+      background = context.pesoRaisedSurface;
+      border = context.pesoBorder;
+      foreground = _tone(foreground);
+    }
+
+    final message = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, color: foreground, size: compact ? 19 : 22),
+        SizedBox(width: compact ? 8 : 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                eyebrow,
+                style: TextStyle(
+                  color: foreground,
+                  fontSize: compact ? 11 : 11.5,
+                  letterSpacing: 0.7,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              const SizedBox(height: 5),
+              Text(
+                heading,
+                style: TextStyle(
+                  color: foreground,
+                  fontSize: compact ? 12 : 14,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                explanation,
+                style: TextStyle(
+                  color: foreground,
+                  height: 1.45,
+                  fontSize: compact ? 12 : 12.5,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+    final recheckButton = onRecheck == null
+        ? null
+        : OutlinedButton.icon(
+            key: const Key('recheck_saved_job'),
+            onPressed: onRecheck,
+            icon: const Icon(Icons.refresh_rounded, size: 12),
+            label: const Text('Recheck'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(0, 29),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              foregroundColor: foreground,
+              side: BorderSide(color: border),
+              textStyle: const TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          );
     return Semantics(
       container: true,
       child: Container(
         key: const Key('qualification_status_banner'),
         width: double.infinity,
-        padding: const EdgeInsets.all(17),
+        padding: EdgeInsets.all(compact ? 11 : 13),
         decoration: BoxDecoration(
           color: background,
           border: Border.all(color: border),
           borderRadius: BorderRadius.circular(17),
         ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, color: foreground, size: 27),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            if (recheckButton == null ||
+                report['applicationSubmitted'] == true) {
+              return message;
+            }
+            if (constraints.maxWidth < 500) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    eyebrow,
-                    style: TextStyle(
-                      color: foreground,
-                      fontSize: 11,
-                      letterSpacing: 0.7,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    heading,
-                    style: TextStyle(
-                      color: foreground,
-                      fontSize: 17,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    explanation,
-                    style: TextStyle(
-                      color: foreground,
-                      height: 1.45,
-                      fontSize: 13,
-                    ),
-                  ),
+                  message,
+                  Align(alignment: Alignment.centerRight, child: recheckButton),
                 ],
-              ),
-            ),
-          ],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(child: message),
+                const SizedBox(width: 8),
+                recheckButton,
+              ],
+            );
+          },
         ),
       ),
     );
   }
+
+  Widget _checkStatusNotice({required bool compact}) {
+    if (data['modelMatch'] is Map || data['applicationSubmitted'] == true) {
+      return const SizedBox.shrink();
+    }
+    final profileNeedsRecheck = data['aiMatchingStatus'] == 'needs_recheck';
+    return Container(
+      key: const Key('readiness-check-status-notice'),
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 10),
+      padding: EdgeInsets.all(compact ? 10 : 12),
+      decoration: BoxDecoration(
+        color: _panel(const Color(0xFFF0F6F2)),
+        border: Border.all(color: _border(const Color(0xFFDCE9E1))),
+        borderRadius: BorderRadius.circular(11),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            Icons.cloud_off_outlined,
+            color: _textSecondary(const Color(0xFF607369)),
+            size: 15,
+          ),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  profileNeedsRecheck
+                      ? 'Your profile was updated'
+                      : 'We could not check this job',
+                  style: TextStyle(
+                    color: _textPrimary(const Color(0xFF40564B)),
+                    fontSize: compact ? 12 : 12.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  profileNeedsRecheck
+                      ? 'Please recheck using your updated details. You can still apply or ask PESO for help.'
+                      : 'Please try again. You can still apply or ask PESO for help.',
+                  style: TextStyle(
+                    color: _textSecondary(const Color(0xFF607369)),
+                    fontSize: compact ? 11.5 : 12,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+            decoration: BoxDecoration(
+              color: _panel(const Color(0xFFFFF4DF)),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: _border(const Color(0xFFE9CE91))),
+            ),
+            child: Text(
+              'Preview mode',
+              style: TextStyle(
+                color: _tone(const Color(0xFF79500E)),
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _readinessDetailsDrawer({
+    required bool compact,
+    required int answerCount,
+    required Widget details,
+  }) {
+    return Material(
+      key: const Key('readiness-details-drawer'),
+      color: _panel(const Color(0xFFF5F8F6)),
+      shape: RoundedRectangleBorder(
+        side: BorderSide(color: _border(const Color(0xFFDCE9E1))),
+        borderRadius: BorderRadius.circular(11),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final narrow = constraints.maxWidth < 500;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              InkWell(
+                key: const Key('readiness-details-toggle'),
+                onTap: _toggleDetails,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: compact ? 10 : 12,
+                    vertical: 10,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.tune_rounded,
+                        color: _accent(const Color(0xFF006D37)),
+                        size: 15,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'View readiness details, checklist & $answerCount answers',
+                              style: TextStyle(
+                                color: _textPrimary(const Color(0xFF254238)),
+                                fontSize: compact ? 12 : 12.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Tap to inspect next steps, requirements, or update your NSRP profile',
+                              maxLines: narrow ? 2 : 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: _textSecondary(const Color(0xFF607369)),
+                                fontSize: compact ? 11 : 11.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (!narrow) ...[
+                        const SizedBox(width: 8),
+                        Text(
+                          _detailsExpanded ? 'Tap to close' : 'Tap to open',
+                          style: TextStyle(
+                            color: _textSecondary(const Color(0xFF607369)),
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(width: 5),
+                      AnimatedRotation(
+                        turns: _detailsExpanded ? 0.5 : 0,
+                        duration: const Duration(milliseconds: 260),
+                        curve: Curves.easeInOut,
+                        child: Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          color: _textSecondary(const Color(0xFF607369)),
+                          size: 16,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              ClipRect(
+                child: AnimatedSize(
+                  alignment: Alignment.topCenter,
+                  duration: const Duration(milliseconds: 360),
+                  curve: Curves.easeInOutCubic,
+                  child: _detailsExpanded
+                      ? Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            compact ? 9 : 12,
+                            0,
+                            compact ? 9 : 12,
+                            compact ? 9 : 12,
+                          ),
+                          child: details,
+                        )
+                      : const SizedBox(width: double.infinity, height: 0),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _journeyGuidanceCard({required bool compact}) => Container(
+    width: double.infinity,
+    margin: const EdgeInsets.only(bottom: 10),
+    padding: EdgeInsets.all(compact ? 9 : 11),
+    decoration: BoxDecoration(
+      color: _panel(const Color(0xFFF8FBF9)),
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(color: _border(const Color(0xFFE2EBE5))),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'How your application journey works',
+          style: TextStyle(
+            color: _textPrimary(const Color(0xFF254238)),
+            fontSize: compact ? 12 : 12.5,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 7),
+        for (final (index, text) in <(int, String)>[
+          (
+            1,
+            'NSRP Profile — your saved career details are used for this job review.',
+          ),
+          (
+            2,
+            'Readiness Preview — guidance only; it is not a pass/fail or hiring decision.',
+          ),
+          (3, 'Apply — save your application for the next PESO report.'),
+        ])
+          Padding(
+            padding: const EdgeInsets.only(bottom: 5),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 15,
+                  height: 15,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: context.pesoSoftGreen,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Text(
+                    '$index',
+                    style: TextStyle(
+                      color: _accent(const Color(0xFF006D37)),
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    text,
+                    style: TextStyle(
+                      color: _textSecondary(const Color(0xFF4A5E54)),
+                      fontSize: compact ? 11.5 : 12,
+                      height: 1.35,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    ),
+  );
 
   static List<String> _lines(Object? raw) => raw is List
       ? raw
@@ -316,56 +964,57 @@ class ReadinessReportCard extends StatelessWidget {
     String heading,
     IconData icon,
     Color accent,
-    List<String> lines,
-  ) {
+    List<String> lines, {
+    required bool compact,
+  }) {
     if (lines.isEmpty) return const SizedBox.shrink();
     return Container(
-      padding: const EdgeInsets.all(20),
-      margin: const EdgeInsets.only(bottom: 13),
+      padding: EdgeInsets.all(compact ? 11 : 13),
+      margin: const EdgeInsets.only(bottom: 9),
       decoration: BoxDecoration(
-        color: const Color(0xFFF8FBF9),
-        border: Border.all(color: const Color(0xFFDCE9E1)),
-        borderRadius: BorderRadius.circular(18),
+        color: _panel(const Color(0xFFF8FBF9)),
+        border: Border.all(color: _border(const Color(0xFFDCE9E1))),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(icon, color: accent, size: 22),
-              const SizedBox(width: 10),
+              Icon(icon, color: accent, size: compact ? 15 : 17),
+              const SizedBox(width: 7),
               Expanded(
                 child: Text(
                   heading,
-                  style: const TextStyle(
-                    fontSize: 17,
+                  style: TextStyle(
+                    fontSize: compact ? 12 : 12.5,
                     fontWeight: FontWeight.w800,
-                    color: Color(0xFF17352B),
+                    color: _textPrimary(const Color(0xFF0F2A1E)),
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 15),
+          const SizedBox(height: 8),
           for (final line in lines)
             Padding(
-              padding: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.only(bottom: 6),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Icon(
                     Icons.check_circle_outline_rounded,
-                    size: 17,
+                    size: compact ? 12 : 14,
                     color: accent,
                   ),
-                  const SizedBox(width: 9),
+                  const SizedBox(width: 7),
                   Expanded(
                     child: Text(
                       line,
-                      style: const TextStyle(
-                        color: Color(0xFF40564B),
-                        height: 1.5,
-                        fontSize: 14,
+                      style: TextStyle(
+                        color: _textPrimary(const Color(0xFF40564B)),
+                        height: 1.35,
+                        fontSize: compact ? 12 : 12.5,
                       ),
                     ),
                   ),
@@ -374,6 +1023,72 @@ class ReadinessReportCard extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+
+  Widget _sectionPair({
+    required String firstTitle,
+    required IconData firstIcon,
+    required Color firstColor,
+    required List<String> firstLines,
+    required String secondTitle,
+    required IconData secondIcon,
+    required Color secondColor,
+    required List<String> secondLines,
+    required bool compact,
+  }) {
+    if (firstLines.isEmpty && secondLines.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    if (firstLines.isEmpty) {
+      return _section(
+        secondTitle,
+        secondIcon,
+        secondColor,
+        secondLines,
+        compact: compact,
+      );
+    }
+    if (secondLines.isEmpty) {
+      return _section(
+        firstTitle,
+        firstIcon,
+        firstColor,
+        firstLines,
+        compact: compact,
+      );
+    }
+    final first = _section(
+      firstTitle,
+      firstIcon,
+      firstColor,
+      firstLines,
+      compact: compact,
+    );
+    final second = _section(
+      secondTitle,
+      secondIcon,
+      secondColor,
+      secondLines,
+      compact: compact,
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 500) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [first, second],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: first),
+            const SizedBox(width: 10),
+            Expanded(child: second),
+          ],
+        );
+      },
     );
   }
 
@@ -403,420 +1118,678 @@ class ReadinessReportCard extends StatelessWidget {
     final answers = rawAnswers is Map
         ? Map<String, dynamic>.from(rawAnswers)
         : const <String, dynamic>{};
-    return Container(
+    final strengths = _lines(data['strengths']);
+    final improvements = _lines(data['improvements']);
+    final savedAnswerCount = answers.length.clamp(0, 10);
+    final answerProgress = savedAnswerCount / 10.0;
+    final company = data['company']?.toString() ?? 'Employer';
+    final initials = company
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((word) => word.isNotEmpty)
+        .take(2)
+        .map((word) => word.substring(0, 1).toUpperCase())
+        .join();
+    return AnimatedContainer(
+      key: const Key('readiness-report-card'),
+      duration: _surfaceTransition,
+      curve: Curves.easeInOutCubic,
       width: double.infinity,
-      padding: EdgeInsets.all(compact ? 18 : 30),
-      margin: const EdgeInsets.only(bottom: 24),
+      padding: EdgeInsets.all(compact ? 13 : 17),
+      margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border.all(color: const Color(0xFFD5E6DA)),
-        borderRadius: BorderRadius.circular(25),
-        boxShadow: const [
+        color: _surface(Colors.white),
+        border: Border.all(color: _border(const Color(0xFFD5E6DA))),
+        borderRadius: BorderRadius.circular(15),
+        boxShadow: [
           BoxShadow(
-            color: Color(0x0E173F30),
-            blurRadius: 18,
-            offset: Offset(0, 7),
+            color: Colors.black.withValues(alpha: _isDark ? 0.14 : 0.055),
+            blurRadius: 10,
+            offset: Offset(0, 3),
           ),
         ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: const [
-              Chip(
-                avatar: Icon(
-                  Icons.auto_awesome_outlined,
-                  size: 18,
-                  color: Color(0xFF236349),
-                ),
-                label: Text('Career readiness'),
-                backgroundColor: Color(0xFFEAF5ED),
-                side: BorderSide(color: Color(0xFFD5E8DB)),
+          _journeyCard(context, compact: compact),
+          const SizedBox(height: 8),
+          const Wrap(
+            spacing: 6,
+            runSpacing: 5,
+            children: [
+              _ReadinessTag(
+                label: 'Career readiness',
+                icon: Icons.auto_awesome_outlined,
+                background: Color(0xFFEAF5ED),
+                border: Color(0xFFD5E8DB),
               ),
-              Chip(
-                label: Text('No pass or fail'),
-                backgroundColor: Color(0xFFF4F7F4),
-                side: BorderSide(color: Color(0xFFDDE7DF)),
+              _ReadinessTag(
+                label: 'No pass or fail',
+                background: Color(0xFFF4F7F4),
+                border: Color(0xFFDDE7DF),
               ),
             ],
           ),
-          const SizedBox(height: 13),
-          Text(
-            data['job']?.toString() ?? 'Job opportunity',
-            style: TextStyle(
-              fontSize: compact ? 22 : 29,
-              fontWeight: FontWeight.w900,
-              color: const Color(0xFF17352B),
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            data['company']?.toString() ?? 'Employer',
-            style: const TextStyle(color: Color(0xFF52675D), fontSize: 14),
-          ),
-          const SizedBox(height: 18),
-          _qualificationBanner(data),
-          if (data['jobFeedback'] is Map) ...[
-            const SizedBox(height: 12),
-            Builder(
-              builder: (context) {
-                final detail = Map<String, dynamic>.from(
-                  data['jobFeedback'] as Map,
-                );
-                final evidence = detail['feedback'];
-                if (evidence is! Map) return const SizedBox.shrink();
-                final explanation = Map<String, dynamic>.from(evidence);
-                final rawRelated = detail['recommendations'];
-                final related = rawRelated is List
-                    ? rawRelated.whereType<Map>().take(3).toList()
-                    : <Map>[];
-                return Container(
-                  key: const Key('saved-gemini-job-explanation'),
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(15),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF5F8F7),
-                    border: Border.all(color: const Color(0xFFDCE8E1)),
-                    borderRadius: BorderRadius.circular(14),
+          const SizedBox(height: 8),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final identity = Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: _panel(const Color(0xFFE9F2F8)),
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: Text(
+                      initials.isEmpty ? 'JOB' : initials,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: _tone(const Color(0xFF245374)),
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        explanation['headline']?.toString() ??
-                            'Your evaluation summary',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 15,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        explanation['explanation']?.toString() ?? '',
-                        style: const TextStyle(fontSize: 13, height: 1.5),
-                      ),
-                      if (explanation['explanationSource'] == 'gemini') ...[
-                        const SizedBox(height: 6),
-                        const Text(
-                          'Explained by Gemini from your saved Go evaluation.',
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          data['job']?.toString() ?? 'Job opportunity',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: Color(0xFF607369),
-                            fontSize: 11,
+                            fontSize: compact ? 15 : 17,
+                            height: 1.15,
+                            fontWeight: FontWeight.w900,
+                            color: _textPrimary(const Color(0xFF0F2A1E)),
                           ),
                         ),
-                      ],
-                      if (related.isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        const Text(
-                          'Related openings to explore',
+                        const SizedBox(height: 3),
+                        Text(
+                          company,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
+                            color: _textPrimary(const Color(0xFF40564B)),
+                            fontSize: 12,
                             fontWeight: FontWeight.w700,
-                            fontSize: 13,
                           ),
                         ),
-                        ...related.map(
-                          (job) => Padding(
-                            padding: const EdgeInsets.only(top: 5),
-                            child: Text(
-                              '• ${job['title']?.toString() ?? 'Related job'} — ${job['company']?.toString() ?? 'Employer'}',
-                              style: const TextStyle(fontSize: 12, height: 1.4),
+                        if ((data['location']?.toString().trim() ?? '')
+                            .isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            data['location'].toString(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: _textSecondary(const Color(0xFF607369)),
+                              fontSize: 11.5,
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 5),
-                        const Text(
-                          'These are related career fields, not guaranteed eligibility.',
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              );
+              final answerBadge = Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+                decoration: BoxDecoration(
+                  color: context.pesoSoftGreen,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: _border(const Color(0xFFD5E8DB))),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 27,
+                      height: 27,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          CircularProgressIndicator(
+                            value: answerProgress,
+                            strokeWidth: 2.5,
+                            backgroundColor: _border(const Color(0xFFD5E8DB)),
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              _accent(const Color(0xFF168456)),
+                            ),
+                          ),
+                          Text(
+                            '$savedAnswerCount/10',
+                            style: TextStyle(
+                              color: _accent(const Color(0xFF006D37)),
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'ANSWERS SAVED',
                           style: TextStyle(
-                            fontSize: 11,
-                            color: Color(0xFF617269),
+                            color: _textSecondary(const Color(0xFF607369)),
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        Text(
+                          savedAnswerCount == 10
+                              ? 'Ready to Apply'
+                              : 'Application preview',
+                          style: TextStyle(
+                            color: _textPrimary(const Color(0xFF0F2A1E)),
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        Text(
+                          'NSRP profile checked',
+                          style: TextStyle(
+                            color: _textSecondary(const Color(0xFF607369)),
+                            fontSize: 10.5,
                           ),
                         ),
                       ],
-                    ],
-                  ),
-                );
-              },
-            ),
-          ],
-          if (onEditQualifications != null &&
-              (data['modelMatch'] is! Map ||
-                  (data['modelMatch'] as Map)['confidence'] == 'low' ||
-                  ((data['modelMatch'] as Map)['missingMandatory'] is List &&
-                      ((data['modelMatch'] as Map)['missingMandatory'] as List)
-                          .isNotEmpty))) ...[
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 10,
-              runSpacing: 8,
-              children: [
-                OutlinedButton.icon(
-                  key: const Key('edit_nsrp_from_readiness'),
-                  onPressed: onEditQualifications,
-                  icon: const Icon(Icons.edit_note_outlined),
-                  label: const Text('Update NSRP career details'),
+                    ),
+                  ],
                 ),
-                if (onEditPersonalInfo != null)
-                  OutlinedButton.icon(
-                    onPressed: onEditPersonalInfo,
-                    icon: const Icon(Icons.person_outline),
-                    label: const Text('Edit personal information'),
-                  ),
-                if (onRecheck != null)
-                  TextButton.icon(
-                    key: const Key('recheck_saved_job'),
-                    onPressed: onRecheck,
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('Recheck this job'),
-                  ),
-              ],
-            ),
-          ],
-          const SizedBox(height: 17),
-          Container(
-            clipBehavior: Clip.antiAlias,
-            width: double.infinity,
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFFE8F4EB), Color(0xFFF8FCF8)],
-              ),
-              borderRadius: BorderRadius.circular(17),
-            ),
-            child: PesoGreenTextureLayer(
-              tone: PesoGreenTextureTone.pale,
-              intensity: 0.78,
-              child: Padding(
-                padding: const EdgeInsets.all(18),
-            child: Column(
+              );
+              if (constraints.maxWidth < 500) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    identity,
+                    const SizedBox(height: 8),
+                    Align(alignment: Alignment.centerRight, child: answerBadge),
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: identity),
+                  const SizedBox(width: 10),
+                  answerBadge,
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 11),
+          _qualificationBanner(data, compact: compact),
+          QualificationDecisionPanel(
+            report: data,
+            onAnswerAppeal: widget.onAnswerAppeal,
+            appealBusy: widget.appealBusy,
+          ),
+          const SizedBox(height: 10),
+          _readinessDetailsDrawer(
+            compact: compact,
+            answerCount: answers.length,
+            details: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'YOUR PATH FORWARD',
-                  style: TextStyle(
-                    color: Color(0xFF236349),
-                    fontSize: 11,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 1,
+                _journeyGuidanceCard(compact: compact),
+                _checkStatusNotice(compact: compact),
+                if (data['jobFeedback'] is Map) ...[
+                  const SizedBox(height: 12),
+                  Builder(
+                    builder: (context) {
+                      final detail = Map<String, dynamic>.from(
+                        data['jobFeedback'] as Map,
+                      );
+                      final evidence = detail['feedback'];
+                      if (evidence is! Map) return const SizedBox.shrink();
+                      final explanation = Map<String, dynamic>.from(evidence);
+                      final rawRelated = detail['recommendations'];
+                      final related = rawRelated is List
+                          ? rawRelated.whereType<Map>().take(3).toList()
+                          : <Map>[];
+                      return Container(
+                        key: const Key('saved-gemini-job-explanation'),
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(15),
+                        decoration: BoxDecoration(
+                          color: _panel(const Color(0xFFF5F8F7)),
+                          border: Border.all(
+                            color: _border(const Color(0xFFDCE8E1)),
+                          ),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              explanation['headline']?.toString() ??
+                                  'Your evaluation summary',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 15,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              explanation['explanation']?.toString() ?? '',
+                              style: const TextStyle(fontSize: 13, height: 1.5),
+                            ),
+                            if (explanation['explanationSource'] ==
+                                'gemini') ...[
+                              const SizedBox(height: 6),
+                              Text(
+                                'Explained by Gemini from your saved Go evaluation.',
+                                style: TextStyle(
+                                  color: _textSecondary(
+                                    const Color(0xFF607369),
+                                  ),
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                            ],
+                            if (related.isNotEmpty) ...[
+                              const SizedBox(height: 10),
+                              const Text(
+                                'Related openings to explore',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13,
+                                ),
+                              ),
+                              ...related.map(
+                                (job) => Padding(
+                                  padding: const EdgeInsets.only(top: 5),
+                                  child: Text(
+                                    '• ${job['title']?.toString() ?? 'Related job'} — ${job['company']?.toString() ?? 'Employer'}',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      height: 1.4,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 5),
+                              Text(
+                                'These are related career fields, not guaranteed eligibility.',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: _textSecondary(
+                                    const Color(0xFF617269),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      );
+                    },
                   ),
-                ),
-                const SizedBox(height: 7),
-                Text(
-                  data['message']?.toString() ??
-                      'Here are some possible next steps.',
-                      style: const TextStyle(
-                        color: Color(0xFF354C42),
-                        height: 1.5,
-                      ),
-                ),
-              ],
-            ),
-          ),
-            ),
-          ),
-          const SizedBox(height: 18),
-          if (data['modelMatch'] is Map) ...[
-            Builder(
-              builder: (context) {
-                final match = Map<String, dynamic>.from(
-                  data['modelMatch'] as Map,
-                );
-                final basis = match['assessmentBasis']?.toString() ?? '';
-                final matchedOccupations = _lines(
-                  match['matchedOccupationFields'],
-                ).map((s) => s.replaceAll('_', ' ')).toList();
-                final occupationIdeas = _lines(
-                  match['occupationFieldsToExplore'],
-                ).map((s) => s.replaceAll('_', ' ')).toList();
-                final matchedClues = _lines(match['matchedTitleClues'])
-                    .map((skill) => skill.replaceAll('_', ' '))
-                    .toList();
-                final exploreClues = _lines(match['skillsToExplore'])
-                    .map((skill) => skill.replaceAll('_', ' '))
-                    .toList();
-                return Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF0F7F2),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: const Color(0xFFD5E8DB)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                ],
+                if (onEditQualifications != null &&
+                    (data['modelMatch'] is! Map ||
+                        (data['modelMatch'] as Map)['confidence'] == 'low' ||
+                        ((data['modelMatch'] as Map)['missingMandatory']
+                                is List &&
+                            ((data['modelMatch'] as Map)['missingMandatory']
+                                    as List)
+                                .isNotEmpty))) ...[
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
                     children: [
-                      const Text(
-                        'OCCUPATION & ROLE COMPARISON',
-                        style: TextStyle(
-                          color: Color(0xFF236349),
-                          fontWeight: FontWeight.w900,
+                      OutlinedButton.icon(
+                        key: const Key('edit_nsrp_from_readiness'),
+                        onPressed: onEditQualifications,
+                        icon: const Icon(Icons.edit_note_outlined, size: 14),
+                        label: const Text('Update NSRP career details'),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 32),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 6,
+                          ),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          textStyle: const TextStyle(
+                            fontFamily: 'Inter',
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      if (match['confidence']?.toString().toLowerCase() ==
-                          'low') ...[
-                        const Text(
-                          'Partial comparison completed — review available evidence',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xFF245374),
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        const Text(
-                          'The job and your saved qualifications were checked. A numeric score is withheld because specific requirements or applicant evidence still need verification. Relevant skills and actionable review items are shown below. This is not a failed qualification, and you can still apply.',
-                          style: TextStyle(
-                            fontSize: 13,
-                            height: 1.5,
-                            color: Color(0xFF52675D),
-                          ),
-                        ),
-                        if (basis == 'job_title_clues_only' ||
-                            basis == 'occupation_category_clues_only' ||
-                            basis == 'job_details_unverified') ...[
-                          const SizedBox(height: 10),
-                          Text(
-                            basis == 'job_title_clues_only' ||
-                                    basis == 'occupation_category_clues_only'
-                                ? 'Evidence available: general occupation-category or job-title clues only. These are guidance, NOT employer-confirmed qualification requirements.'
-                                : 'Evidence available: job title only. No reliably attributable role requirements or recognizable skill clues were found.',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              height: 1.45,
-                              color: Color(0xFF52675D),
+                      if (onEditPersonalInfo != null)
+                        OutlinedButton.icon(
+                          onPressed: onEditPersonalInfo,
+                          icon: const Icon(Icons.person_outline, size: 14),
+                          label: const Text('Edit personal information'),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 32),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 6,
                             ),
-                          ),
-                          if (matchedClues.isNotEmpty) ...[
-                            const SizedBox(height: 9),
-                            Text(
-                              'Skills in your profile related to this title: ${matchedClues.join(', ')}',
-                              style: const TextStyle(fontSize: 13),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            textStyle: const TextStyle(
+                              fontFamily: 'Inter',
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
                             ),
-                          ],
-                          if (exploreClues.isNotEmpty) ...[
-                            const SizedBox(height: 7),
-                            Text(
-                              'Possible skills to explore: ${exploreClues.join(', ')}. These are not confirmed employer requirements.',
-                              style: const TextStyle(fontSize: 13),
-                            ),
-                          ],
-                        ],
-                      ] else ...[
-                        Text(
-                          '${match['score'] ?? '—'}/100 — ${match['readiness'] ?? 'Needs review'}',
-                          style: const TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        const SizedBox(height: 5),
-                        Text(
-                          'Evidence confidence: ${match['confidence'] ?? 'unknown'}. '
-                          'The number reflects occupational similarity from taxonomy-trained examples; it does not establish hiring eligibility, licenses, or employment probability.',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF52675D),
-                          ),
-                        ),
-                      ],
-                      if (matchedOccupations.isNotEmpty) ...[
-                        const SizedBox(height: 12),
-                        Text(
-                          'Relevant occupation categories from your saved NSRP/resume: ${matchedOccupations.join(', ')}',
-                          style: const TextStyle(fontSize: 13, height: 1.45),
-                        ),
-                      ],
-                      if (occupationIdeas.isNotEmpty) ...[
-                        const SizedBox(height: 9),
-                        Text(
-                          'Occupation fields to explore: ${occupationIdeas.join(', ')}. These are not mandatory employer qualifications.',
-                          style: const TextStyle(fontSize: 13, height: 1.45),
-                        ),
-                      ],
-                      if (match['missingSkills'] is List &&
-                          (match['missingSkills'] as List).isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 9),
-                          child: Text(
-                            'Skills to consider: ${(match['missingSkills'] as List).join(', ')}',
                           ),
                         ),
                     ],
                   ),
-                );
-              },
-            ),
-            const SizedBox(height: 18),
-          ],
-          _section(
-            'What you already bring',
-            Icons.stars_rounded,
-            const Color(0xFF236349),
-            _lines(data['strengths']),
-          ),
-          _section(
-            'Areas worth building',
-            Icons.tips_and_updates_outlined,
-            const Color(0xFF92611D),
-            _lines(data['improvements']),
-          ),
-          _section(
-            'Your practical next steps',
-            Icons.route_outlined,
-            const Color(0xFF236349),
-            _lines(data['nextSteps']),
-          ),
-          _section(
-            'Requirements to confirm with the employer',
-            Icons.fact_check_outlined,
-            const Color(0xFF315E76),
-            _lines(data['requirements']),
-          ),
-          if (answers.isNotEmpty)
-            Material(
-              color: Colors.transparent,
-              child: ExpansionTile(
-                title: const Text(
-                  'Review my questionnaire answers',
-                  style: TextStyle(fontWeight: FontWeight.w800),
+                ],
+                const SizedBox(height: 17),
+                Container(
+                  width: double.infinity,
+                  padding: EdgeInsets.all(compact ? 11 : 13),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: _isDark
+                          ? [context.pesoSoftGreen, context.pesoRaisedSurface]
+                          : [const Color(0xFFE8F4EB), const Color(0xFFF8FCF8)],
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: _border(const Color(0xFFD4E8DA))),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'YOUR PATH FORWARD',
+                        style: TextStyle(
+                          color: _accent(const Color(0xFF006D37)),
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.7,
+                        ),
+                      ),
+                      const SizedBox(height: 7),
+                      Text(
+                        data['message']?.toString() ??
+                            'Here are some possible next steps.',
+                        style: TextStyle(
+                          color: _textPrimary(const Color(0xFF354C42)),
+                          height: 1.4,
+                          fontSize: compact ? 12 : 12.5,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                subtitle: Text('${answers.length} answers recorded'),
-                children: [
+                const SizedBox(height: 18),
+                if (data['modelMatch'] is Map) ...[
+                  Builder(
+                    builder: (context) {
+                      final match = Map<String, dynamic>.from(
+                        data['modelMatch'] as Map,
+                      );
+                      final basis = match['assessmentBasis']?.toString() ?? '';
+                      final matchedOccupations = _lines(
+                        match['matchedOccupationFields'],
+                      ).map((s) => s.replaceAll('_', ' ')).toList();
+                      final occupationIdeas = _lines(
+                        match['occupationFieldsToExplore'],
+                      ).map((s) => s.replaceAll('_', ' ')).toList();
+                      final matchedClues = _lines(match['matchedTitleClues'])
+                          .map((skill) => skill.replaceAll('_', ' '))
+                          .toList();
+                      final exploreClues = _lines(match['skillsToExplore'])
+                          .map((skill) => skill.replaceAll('_', ' '))
+                          .toList();
+                      return Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: _panel(const Color(0xFFF0F7F2)),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: _border(const Color(0xFFD5E8DB)),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'OCCUPATION & ROLE COMPARISON',
+                              style: TextStyle(
+                                color: _accent(const Color(0xFF006D37)),
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            if (match['confidence']?.toString().toLowerCase() ==
+                                'low') ...[
+                              Text(
+                                'Partial comparison completed — review available evidence',
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w800,
+                                  color: _tone(const Color(0xFF245374)),
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'The job and your saved qualifications were checked. A numeric score is withheld because specific requirements or applicant evidence still need verification. Relevant skills and actionable review items are shown below. This is not a failed qualification, and you can still apply.',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  height: 1.5,
+                                  color: _textSecondary(
+                                    const Color(0xFF4A5E54),
+                                  ),
+                                ),
+                              ),
+                              if (basis == 'job_title_clues_only' ||
+                                  basis == 'occupation_category_clues_only' ||
+                                  basis == 'job_details_unverified') ...[
+                                const SizedBox(height: 10),
+                                Text(
+                                  basis == 'job_title_clues_only' ||
+                                          basis ==
+                                              'occupation_category_clues_only'
+                                      ? 'Evidence available: general occupation-category or job-title clues only. These are guidance, NOT employer-confirmed qualification requirements.'
+                                      : 'Evidence available: job title only. No reliably attributable role requirements or recognizable skill clues were found.',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    height: 1.45,
+                                    color: _textSecondary(
+                                      const Color(0xFF4A5E54),
+                                    ),
+                                  ),
+                                ),
+                                if (matchedClues.isNotEmpty) ...[
+                                  const SizedBox(height: 9),
+                                  Text(
+                                    'Skills in your profile related to this title: ${matchedClues.join(', ')}',
+                                    style: const TextStyle(fontSize: 13),
+                                  ),
+                                ],
+                                if (exploreClues.isNotEmpty) ...[
+                                  const SizedBox(height: 7),
+                                  Text(
+                                    'Possible skills to explore: ${exploreClues.join(', ')}. These are not confirmed employer requirements.',
+                                    style: const TextStyle(fontSize: 13),
+                                  ),
+                                ],
+                              ],
+                            ] else ...[
+                              Text(
+                                '${match['score'] ?? '—'}/100 — ${match['readiness'] ?? 'Needs review'}',
+                                style: const TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              const SizedBox(height: 5),
+                              Text(
+                                'Evidence confidence: ${match['confidence'] ?? 'unknown'}. '
+                                'The number reflects occupational similarity from taxonomy-trained examples; it does not establish hiring eligibility, licenses, or employment probability.',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: _textSecondary(
+                                    const Color(0xFF4A5E54),
+                                  ),
+                                ),
+                              ),
+                            ],
+                            if (matchedOccupations.isNotEmpty) ...[
+                              const SizedBox(height: 12),
+                              Text(
+                                'Relevant occupation categories from your saved NSRP/resume: ${matchedOccupations.join(', ')}',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  height: 1.45,
+                                ),
+                              ),
+                            ],
+                            if (occupationIdeas.isNotEmpty) ...[
+                              const SizedBox(height: 9),
+                              Text(
+                                'Occupation fields to explore: ${occupationIdeas.join(', ')}. These are not mandatory employer qualifications.',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  height: 1.45,
+                                ),
+                              ),
+                            ],
+                            if (match['missingSkills'] is List &&
+                                (match['missingSkills'] as List).isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 9),
+                                child: Text(
+                                  'Skills to consider: ${(match['missingSkills'] as List).join(', ')}',
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 18),
+                ],
+                _sectionPair(
+                  firstTitle: 'Your practical next steps',
+                  firstIcon: Icons.route_outlined,
+                  firstColor: const Color(0xFF006D37),
+                  firstLines: _lines(data['nextSteps']),
+                  secondTitle: 'Requirements to confirm with the employer',
+                  secondIcon: Icons.fact_check_outlined,
+                  secondColor: const Color(0xFF315E76),
+                  secondLines: _lines(data['requirements']),
+                  compact: compact,
+                ),
+                if (strengths.isNotEmpty || improvements.isNotEmpty) ...[
+                  _section(
+                    'What you already bring',
+                    Icons.stars_rounded,
+                    const Color(0xFF006D37),
+                    strengths,
+                    compact: compact,
+                  ),
+                  _section(
+                    'Areas worth building',
+                    Icons.tips_and_updates_outlined,
+                    const Color(0xFF92611D),
+                    improvements,
+                    compact: compact,
+                  ),
+                ],
+                if (answers.isNotEmpty) ...[
+                  Container(
+                    key: const Key('readiness-questionnaire-answers'),
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    margin: const EdgeInsets.only(top: 2, bottom: 5),
+                    decoration: BoxDecoration(
+                      color: _panel(const Color(0xFFF7FAF8)),
+                      border: Border.all(
+                        color: _border(const Color(0xFFDCE9E1)),
+                      ),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.fact_check_outlined,
+                          color: _accent(const Color(0xFF006D37)),
+                          size: 15,
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            'Review my questionnaire answers',
+                            style: TextStyle(
+                              color: _textPrimary(const Color(0xFF254238)),
+                              fontSize: compact ? 12 : 12.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '${answers.length} answers recorded',
+                          style: TextStyle(
+                            color: _textSecondary(const Color(0xFF607369)),
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                   for (final entry in answers.entries)
                     ListTile(
                       dense: true,
-                      title: Text(_label(entry.key)),
-                      subtitle: Text(entry.value?.toString() ?? ''),
+                      visualDensity: VisualDensity.compact,
+                      title: Text(
+                        _label(entry.key),
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      subtitle: Text(
+                        entry.value?.toString() ?? '',
+                        style: const TextStyle(fontSize: 11.5),
+                      ),
                     ),
                 ],
-              ),
+              ],
             ),
-          const SizedBox(height: 16),
+          ),
+          const SizedBox(height: 11),
           if (data['applicationSubmitted'] == true)
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.all(15),
+              padding: const EdgeInsets.all(11),
               decoration: BoxDecoration(
-                color: const Color(0xFFE7F4EC),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: const Color(0xFFC9E4D2)),
+                color: context.pesoSoftGreen,
+                borderRadius: BorderRadius.circular(11),
+                border: Border.all(color: _border(const Color(0xFFC9E4D2))),
               ),
-              child: const Row(
+              child: Row(
                 children: [
                   Icon(
                     Icons.mark_email_read_outlined,
-                    color: Color(0xFF236349),
+                    color: _accent(const Color(0xFF006D37)),
+                    size: 18,
                   ),
-                  SizedBox(width: 12),
+                  SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Application received by PESO. Await staff or employer review; this does not guarantee selection.',
+                      'Application saved – waiting for PESO report. The IT Admin sends saved applications to PESO Montalban for review; this does not guarantee selection.',
                       style: TextStyle(
-                        color: Color(0xFF17352B),
+                        color: _textPrimary(const Color(0xFF0F2A1E)),
                         fontWeight: FontWeight.w700,
-                        height: 1.4,
+                        height: 1.35,
+                        fontSize: 12,
                       ),
                     ),
                   ),
@@ -825,31 +1798,54 @@ class ReadinessReportCard extends StatelessWidget {
             )
           else if (onSubmitApplication != null)
             SizedBox(
+              key: _submitTarget,
               width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: submitting ? null : onSubmitApplication,
-                icon: submitting
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Icon(Icons.send_outlined),
-                label: Text(
-                  submitting
-                      ? 'Submitting to PESO...'
-                      : answers.length < 10
-                      ? 'Continue application: 10 PESO questions'
-                      : 'Submit application to PESO',
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF125D3E), Color(0xFF07966B)],
+                  ),
+                  borderRadius: BorderRadius.circular(11),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x25236349),
+                      blurRadius: 5,
+                      offset: Offset(0, 2),
+                    ),
+                  ],
                 ),
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFF236349),
-                  minimumSize: const Size(0, 52),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(13),
+                child: FilledButton.icon(
+                  key: const Key('readiness-submit-application'),
+                  onPressed: submitting ? null : onSubmitApplication,
+                  icon: submitting
+                      ? const SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.send_outlined, size: 15),
+                  label: Text(
+                    submitting
+                        ? 'Submitting to PESO...'
+                        : answers.length < 10
+                        ? 'Continue application: 10 PESO questions'
+                        : 'Apply for this job',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.transparent,
+                    foregroundColor: Colors.white,
+                    shadowColor: Colors.transparent,
+                    minimumSize: const Size(0, 42),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(11),
+                    ),
                   ),
                 ),
               ),
@@ -862,9 +1858,9 @@ class ReadinessReportCard extends StatelessWidget {
                 ? 'Your qualifications have changed; recheck this job when ready. PESO can still review your application.'
                 : 'The trained matching result was unavailable or incomplete. This informational readiness preview is not a hiring decision.',
             style: TextStyle(
-              color: Color(0xFF667B70),
-              fontSize: 12,
-              height: 1.5,
+              color: _textSecondary(const Color(0xFF667B70)),
+              fontSize: compact ? 11.5 : 12,
+              height: 1.4,
             ),
           ),
         ],

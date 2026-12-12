@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "626631929262",
+    "project_id": "capstone-4th-year-peso-ai",
+    "storage_bucket": "capstone-4th-year-peso-ai.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:626631929262:android:17519f9743d9a914676c3f",
+        "android_client_info": {
+          "package_name": "com.pesomontalban.jobkonek"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "626631929262-hgo94k93u4jeo51ccbmns660oafi79nt.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.pesomontalban.jobkonek",
+            "certificate_hash": "4f4377cda172805d38ad243ba2e55a702d69aa96"
+          }
+        },
+        {
+          "client_id": "626631929262-drib1kvsb5ctgnvpk4h1qjkhbna1am9g.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBKsSMhHGaRthRIveG90bDBLd_gkJgCGUY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "626631929262-drib1kvsb5ctgnvpk4h1qjkhbna1am9g.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

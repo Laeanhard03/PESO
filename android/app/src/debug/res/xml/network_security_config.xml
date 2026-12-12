@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Debug-only network policy.
+
+  Allows plain HTTP so the Android emulator can reach a locally running
+  backend (10.0.2.2) and a physical phone can reach the developer PC over the
+  LAN. Release builds are unaffected: they keep Android's default HTTPS-only
+  policy, so the production API must be served over HTTPS.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

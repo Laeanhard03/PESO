@@ -6,6 +6,9 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../peso_services/peso_api_client.dart';
 import '../../peso_models/job_posting.dart';
+import '../Reusable_Designs/design_tokens.dart';
+import '../Reusable_Designs/peso_components.dart';
+import '../Reusable_Designs/peso_theme.dart';
 
 /// Registers trusted, publicly accessible PDF links for admin review.
 /// Does not present simulated ingestion or matching metrics.
@@ -28,7 +31,6 @@ class _AdminPdfLinkIngestionSectionState
   String? _message;
   String? _error;
   String? _sourceCategory;
-  static const _green = Color(0xFF236349);
 
   @override
   void initState() {
@@ -121,14 +123,10 @@ class _AdminPdfLinkIngestionSectionState
             children: [
               Text(
                 'Online PDF Job Sources',
-                style: TextStyle(
-                  color: const Color(0xFF17352B),
-                  fontSize: compact ? 24 : 30,
-                  fontWeight: FontWeight.w900,
-                ),
+                style: PesoType.pageTitle(context, compact: compact),
               ),
-              const SizedBox(height: 9),
-              const Text(
+              const SizedBox(height: 8),
+              Text(
                 'Add a public recruitment PDF link to the PESO review queue. '
                 'The server verifies the URL and saves it; an admin must review '
                 'the document and publish job listings separately. '
@@ -136,67 +134,46 @@ class _AdminPdfLinkIngestionSectionState
                 'and LRA documents) are reference sources, not confirmed current '
                 'vacancies. Verify dates before posting; new LRA postings '
                 'expire from the applicant feed after 24 hours.',
-                style: TextStyle(color: Color(0xFF52675D), height: 1.55),
+                style: PesoType.body(context),
               ),
-              const SizedBox(height: 25),
-              Container(
-                width: double.infinity,
-                padding: EdgeInsets.all(compact ? 17 : 29),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(22),
-                  border: Border.all(color: const Color(0xFFDCE9E1)),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x0E17352B),
-                      blurRadius: 17,
-                      offset: Offset(0, 6),
-                    ),
-                  ],
-                ),
+              const SizedBox(height: 24),
+              PesoCard(
+                padding: EdgeInsets.all(compact ? 16 : 28),
                 child: Form(
                   key: _formKey,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Row(
-                        children: [
-                          Icon(Icons.picture_as_pdf_outlined, color: _green),
-                          SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              'Attach an online PDF',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w900,
-                                fontSize: 19,
-                              ),
-                            ),
-                          ),
-                        ],
+                      const PesoSectionHeader(
+                        title: 'Attach an online PDF',
+                        icon: Icons.picture_as_pdf_outlined,
                       ),
-                      const SizedBox(height: 22),
+                      const SizedBox(height: 24),
                       TextFormField(
                         controller: _titleController,
                         maxLength: 180,
-                        decoration: const InputDecoration(
-                          labelText: 'Source title',
+                        decoration: pesoInputDecoration(
+                          context,
+                          label: 'Source title',
                           hintText: 'e.g. October Recruitment Bulletin',
-                          prefixIcon: Icon(Icons.title),
+                          icon: Icons.title,
                         ),
                         validator: (value) => (value ?? '').trim().isEmpty
                             ? 'Give this document a title.'
                             : null,
                       ),
-                      const SizedBox(height: 9),
+                      const SizedBox(height: 8),
                       DropdownButtonFormField<String>(
                         key: ValueKey(
                           'pdf-source-category-${_sourceCategory ?? 'unset'}',
                         ),
                         initialValue: _sourceCategory,
                         isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Recruitment source type',
-                          prefixIcon: Icon(Icons.category_outlined),
+                        dropdownColor: context.pesoSurface,
+                        decoration: pesoInputDecoration(
+                          context,
+                          label: 'Recruitment source type',
+                          icon: Icons.category_outlined,
                         ),
                         items: PesoJobCategories.choices
                             .map(
@@ -218,15 +195,16 @@ class _AdminPdfLinkIngestionSectionState
                             ? 'Select Walk-in or Local Recruitment Activity.'
                             : null,
                       ),
-                      const SizedBox(height: 9),
+                      const SizedBox(height: 16),
                       TextFormField(
                         controller: _urlController,
                         keyboardType: TextInputType.url,
                         maxLines: compact ? 2 : 1,
-                        decoration: const InputDecoration(
-                          labelText: 'Direct public HTTPS .pdf link',
+                        decoration: pesoInputDecoration(
+                          context,
+                          label: 'Direct public HTTPS .pdf link',
                           hintText: 'https://example.gov.ph/jobs/bulletin.pdf',
-                          prefixIcon: Icon(Icons.link),
+                          icon: Icons.link,
                         ),
                         validator: (value) {
                           final uri = Uri.tryParse((value ?? '').trim());
@@ -237,172 +215,151 @@ class _AdminPdfLinkIngestionSectionState
                               : null;
                         },
                       ),
-                      const SizedBox(height: 13),
-                      const Text(
+                      const SizedBox(height: 12),
+                      Text(
                         'Supported: public government PDF sources, plus hosts approved '
                         'in the PESO server configuration. Private cloud links, '
                         'webpage viewers, or restricted PDFs need an approved source.',
-                        style: TextStyle(
-                          color: Color(0xFF667B70),
-                          fontSize: 12,
-                          height: 1.5,
-                        ),
+                        style: PesoType.caption(context)
+                            .copyWith(fontSize: 13, height: 1.5),
                       ),
                       if (_error != null) ...[
-                        const SizedBox(height: 13),
-                        Text(
-                          _error!,
-                          style: const TextStyle(color: Colors.red),
-                        ),
+                        const SizedBox(height: 12),
+                        PesoNotice(message: _error!, tone: PesoTone.danger),
                       ],
                       if (_message != null) ...[
-                        const SizedBox(height: 13),
-                        Text(_message!, style: const TextStyle(color: _green)),
+                        const SizedBox(height: 12),
+                        PesoNotice(message: _message!, tone: PesoTone.success),
                       ],
                       const SizedBox(height: 24),
                       Align(
                         alignment: Alignment.centerRight,
-                        child: FilledButton.icon(
+                        child: PesoButton(
+                          label: _saving
+                              ? 'Checking PDF...'
+                              : 'Verify and attach PDF',
+                          icon: Icons.add_link,
+                          loading: _saving,
                           onPressed: _saving ? null : _submit,
-                          icon: _saving
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Icon(Icons.add_link),
-                          label: Text(
-                            _saving
-                                ? 'Checking PDF...'
-                                : 'Verify and attach PDF',
-                          ),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: _green,
-                            minimumSize: const Size(170, 48),
-                          ),
                         ),
                       ),
                     ],
                   ),
                 ),
               ),
-              const SizedBox(height: 26),
+              const SizedBox(height: 32),
               Row(
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Text(
                       'Attached source documents',
-                      style: TextStyle(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w900,
-                        color: Color(0xFF17352B),
-                      ),
+                      style: PesoType.sectionTitle(context),
                     ),
                   ),
                   IconButton(
                     tooltip: 'Refresh attached PDFs',
                     onPressed: _loading ? null : _fetch,
-                    icon: const Icon(Icons.refresh),
+                    icon: Icon(Icons.refresh, color: context.pesoTextMuted),
                   ),
                 ],
               ),
+              const SizedBox(height: 8),
               if (_loading)
-                const Padding(
-                  padding: EdgeInsets.all(22),
-                  child: Center(child: CircularProgressIndicator()),
+                const Column(
+                  children: [
+                    PesoSkeleton(height: 96, radius: PesoTokens.radiusLG),
+                    SizedBox(height: 12),
+                    PesoSkeleton(height: 96, radius: PesoTokens.radiusLG),
+                  ],
                 )
               else if (_sources.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(18),
-                  child: Text(
-                    'No linked PDFs yet. Add a verified source above.',
+                const PesoCard(
+                  child: PesoEmptyState(
+                    icon: Icons.picture_as_pdf_outlined,
+                    title: 'No linked PDFs yet',
+                    message: 'Add a verified source above.',
                   ),
                 )
               else
                 ..._sources.map(
-                  (source) => Container(
-                    padding: const EdgeInsets.all(16),
-                    margin: const EdgeInsets.only(bottom: 10),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      border: Border.all(color: const Color(0xFFE0EAE4)),
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.description_outlined, color: _green),
-                        const SizedBox(width: 13),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                source['title']?.toString() ?? 'PDF',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
+                  (source) => Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: PesoCard(
+                      padding: const EdgeInsets.all(16),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const PesoIconBadge(
+                            icon: Icons.description_outlined,
+                            size: 40,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  source['title']?.toString() ?? 'PDF',
+                                  style: PesoType.label(context).copyWith(
+                                    color: context.pesoTextPrimary,
+                                    fontSize: 15,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 6),
-                              Chip(
-                                label: Text(
-                                  source['category'] == null
+                                const SizedBox(height: 8),
+                                PesoStatusBadge(
+                                  label: source['category'] == null
                                       ? 'Category not set — needs review'
                                       : PesoJobCategories.labelWithShortName(
                                           source['category']?.toString(),
                                         ),
+                                  tone: source['category'] == null
+                                      ? PesoTone.warning
+                                      : PesoTone.brand,
+                                  icon: Icons.sell_outlined,
                                 ),
-                                visualDensity: VisualDensity.compact,
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
+                                const SizedBox(height: 8),
+                                Text(
+                                  source['url']?.toString() ?? '',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: PesoType.caption(context),
+                                ),
+                                const SizedBox(height: 8),
+                                const PesoStatusBadge(
+                                  label: 'Verified link · Awaiting review · No job imported yet',
+                                  tone: PesoTone.warning,
+                                  icon: Icons.hourglass_top_rounded,
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          IconButton(
+                            tooltip: 'Open PDF for admin review',
+                            icon: Icon(
+                              Icons.open_in_new_rounded,
+                              color: context.pesoLink,
+                            ),
+                            onPressed: () async {
+                              final uri = Uri.tryParse(
                                 source['url']?.toString() ?? '',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: Color(0xFF52675D),
-                                ),
-                              ),
-                              const SizedBox(height: 5),
-                              const Text(
-                                'Verified link · Awaiting review · No job imported yet',
-                                style: TextStyle(
-                                  color: Color(0xFF92611D),
-                                  fontSize: 11,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        IconButton(
-                          tooltip: 'Open PDF for admin review',
-                          icon: const Icon(
-                            Icons.open_in_new_rounded,
-                            color: _green,
-                          ),
-                          onPressed: () async {
-                            final uri = Uri.tryParse(
-                              source['url']?.toString() ?? '',
-                            );
-                            if (uri == null || uri.scheme != 'https') return;
-                            final opened = await launchUrl(
-                              uri,
-                              mode: LaunchMode.platformDefault,
-                              webOnlyWindowName: '_blank',
-                            );
-                            if (!opened && context.mounted) {
-                              AppToast.warning(
-                                context,
-                                'The PDF could not open in a new tab. Check your browser popup settings and try again.',
                               );
-                            }
-                          },
-                        ),
-                      ],
+                              if (uri == null || uri.scheme != 'https') return;
+                              final opened = await launchUrl(
+                                uri,
+                                mode: LaunchMode.platformDefault,
+                                webOnlyWindowName: '_blank',
+                              );
+                              if (!opened && context.mounted) {
+                                AppToast.warning(
+                                  context,
+                                  'The PDF could not open in a new tab. Check your browser popup settings and try again.',
+                                );
+                              }
+                            },
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

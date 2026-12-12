@@ -10,6 +10,12 @@ class PesoImageAssets {
   PesoImageAssets._();
 
   static const String heroBanner = 'lib/assets/peso_cover.jpg';
+  static const String heroCareer = 'lib/assets/peso_hero_career.jpg';
+  static const String heroVideo = 'lib/assets/hero_video.mp4';
+  static const String targetHeroPortrait = 'lib/assets/peso_target_hero.png';
+  static const String targetHeroBanner =
+      'lib/assets/peso_target_hero_banner.png';
+  static const String historyBanner = 'lib/assets/peso_about_team.jpg';
   static const String programsBanner = 'lib/assets/peso_programs_workshop.jpg';
   static const String aboutBanner = 'lib/assets/peso_about_reference.jpg';
   static const String jobDefault = 'lib/assets/peso_job_default.jpg';
@@ -87,6 +93,7 @@ class PesoNetworkImage extends StatelessWidget {
     this.fit = BoxFit.cover,
     this.width,
     this.height,
+    this.cacheWidth,
     this.alignment = Alignment.center,
   });
 
@@ -95,6 +102,7 @@ class PesoNetworkImage extends StatelessWidget {
   final BoxFit fit;
   final double? width;
   final double? height;
+  final int? cacheWidth;
   final Alignment alignment;
 
   @override
@@ -112,6 +120,7 @@ class PesoNetworkImage extends StatelessWidget {
         fit: fit,
         width: width,
         height: height,
+        cacheWidth: cacheWidth,
         alignment: alignment,
         errorBuilder: (_, _, _) => _iconFallback(),
       );
@@ -123,12 +132,14 @@ class PesoNetworkImage extends StatelessWidget {
       fit: fit,
       width: width,
       height: height,
+      memCacheWidth: cacheWidth,
       alignment: alignment,
       placeholder: (_, _) => Image.asset(
         fallbackAsset,
         fit: fit,
         width: width,
         height: height,
+        cacheWidth: cacheWidth,
         alignment: alignment,
         errorBuilder: (_, _, _) => _iconFallback(),
       ),
@@ -137,6 +148,7 @@ class PesoNetworkImage extends StatelessWidget {
         fit: fit,
         width: width,
         height: height,
+        cacheWidth: cacheWidth,
         alignment: alignment,
         errorBuilder: (_, _, _) => _iconFallback(),
       ),

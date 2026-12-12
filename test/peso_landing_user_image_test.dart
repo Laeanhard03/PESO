@@ -62,7 +62,7 @@ void main() {
 
       for (final feature in <String>[
         'Find Jobs',
-        'Explore Programs',
+        'Programs',
         'Get Started',
       ]) {
         expect(find.text(feature), findsOneWidget);
@@ -176,7 +176,11 @@ void main() {
     expect(find.text('0 roles shown'), findsOneWidget);
     expect(find.text('IT Support Intern'), findsNothing);
 
-    await tester.tap(find.widgetWithText(ChoiceChip, 'All roles'));
+    // Only the four PESO programs are filters; tapping the selected one
+    // again clears it. Job types such as "STORE CREW" or "2" never show.
+    expect(find.byType(ChoiceChip), findsNWidgets(4));
+    expect(find.widgetWithText(ChoiceChip, 'All roles'), findsNothing);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Walk-in Application'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, 'Prime BPO');
     await tester.pumpAndSettle();
@@ -256,6 +260,10 @@ void main() {
         'type': 'Full-time',
         'vacancies': '1',
         'match': 0,
+        // Only Match-feed jobs show on this tab (preferred occupation,
+        // checked skill or 50% and up).
+        'inMatchFeed': true,
+        'qualificationScore': 80,
         'image': '',
         'description': 'Support daily office operations.',
         'reqs': <String>['Communication skills'],
@@ -286,10 +294,14 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
+      // Cards decode at their own size (cacheWidth), which wraps the asset
+      // in a ResizeImage.
       final hasBundledFallback = find.byWidgetPredicate((widget) {
-        if (widget is! Image || widget.image is! AssetImage) return false;
-        return (widget.image as AssetImage).assetName ==
-            PesoImageAssets.jobFallbackFor(job);
+        if (widget is! Image) return false;
+        var provider = widget.image;
+        if (provider is ResizeImage) provider = provider.imageProvider;
+        return provider is AssetImage &&
+            provider.assetName == PesoImageAssets.jobFallbackFor(job);
       });
       expect(hasBundledFallback, findsWidgets);
       expect(tester.takeException(), isNull);

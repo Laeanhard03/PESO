@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../peso_services/react_message_bridge.dart';
+import '../../peso_services/workspace_webview_setup.dart';
 
 class PesoRegistrationWizard extends StatefulWidget {
   final ValueChanged<Map<String, dynamic>> onComplete;
@@ -20,6 +21,13 @@ class PesoRegistrationWizard extends StatefulWidget {
   final Map<String, String> initialValues;
   final Map<String, dynamic> savedFormData;
   final String? verifiedResumeSex;
+  /// Career answers (education, experience, skills) the applicant already
+  /// gave in the other editor, so they are pre-filled instead of asked twice.
+  final Map<String, dynamic> knownEssentials;
+  /// Suggestions read by AI from the applicant's resume (after consent).
+  /// The form fills only empty fields with them and marks each one so the
+  /// applicant reviews it before saving. Null = nothing to suggest.
+  final Map<String, dynamic>? aiAutofill;
 
   const PesoRegistrationWizard({
     super.key,
@@ -27,6 +35,8 @@ class PesoRegistrationWizard extends StatefulWidget {
     this.initialValues = const <String, String>{},
     this.savedFormData = const <String, dynamic>{},
     this.verifiedResumeSex,
+    this.knownEssentials = const <String, dynamic>{},
+    this.aiAutofill,
   });
 
   @override
@@ -41,6 +51,9 @@ class _PesoRegistrationWizardState extends State<PesoRegistrationWizard> {
   Timer? _draftRetryTimer;
   String? _lastSyncedDraftAt;
   bool _formFinished = false;
+  // The page may say "ready" twice (React StrictMode in development). Only
+  // one restore runs, so saved answers are not applied twice.
+  bool _restoreStarted = false;
   Map<String, dynamic>? _nextDraft;
   final Color _primary = const Color(0xFF2E7D32);
 
@@ -77,6 +90,12 @@ class _PesoRegistrationWizardState extends State<PesoRegistrationWizard> {
           onMessageReceived: (JavaScriptMessage message) =>
               _handleBridgePayload(message.message),
         );
+      unawaited(
+        configureWorkspaceWebView(
+          _controller,
+          contextOf: () => mounted ? context : null,
+        ),
+      );
     }
 
     _controller.loadRequest(_buildWorkspaceUri());
@@ -111,19 +130,37 @@ class _PesoRegistrationWizardState extends State<PesoRegistrationWizard> {
       postReactWorkspaceMessage(payload);
     } else {
       _controller.runJavaScript(
-        'window.postMessage(' + jsonEncode(jsonEncode(message)) + ', "*");',
+        'window.postMessage(${jsonEncode(jsonEncode(message))}, "*");',
       );
     }
   }
 
   Future<void> _restoreDraft() async {
+    if (_restoreStarted) return;
+    _restoreStarted = true;
     final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
-    if (uid.isEmpty) return;
+    if (uid.isEmpty) {
+      // Still answer the page so it unlocks right away (no saved drafts).
+      _postToWorkspace(<String, dynamic>{
+        'event': 'nsrp-prefill',
+        'ownerUid': '',
+        'formData': widget.savedFormData,
+        'verifiedResumeSex': widget.verifiedResumeSex,
+        'knownEssentials': widget.knownEssentials,
+        'autofill': ?widget.aiAutofill,
+      });
+      return;
+    }
     final saved = widget.savedFormData;
     final remote = saved['pendingDraft'] is Map
         ? Map<String, dynamic>.from(saved['pendingDraft'] as Map)
         : <String, dynamic>{};
-    final local = await ApplicantDraftService.read(uid, 'nsrp');
+    Map<String, dynamic>? local;
+    try {
+      local = await ApplicantDraftService.read(uid, 'nsrp');
+    } catch (error) {
+      debugPrint('[NSRP] Local draft unavailable ($error).');
+    }
     final pending = ApplicantDraftService.newest(remote, local);
     final completedAt = DateTime.tryParse(saved['completedAt']?.toString() ?? '');
     final pendingAt = DateTime.tryParse(pending['draftUpdatedAt']?.toString() ?? '');
@@ -136,6 +173,8 @@ class _PesoRegistrationWizardState extends State<PesoRegistrationWizard> {
       'ownerUid': uid,
       'formData': data,
       'verifiedResumeSex': widget.verifiedResumeSex,
+      'knownEssentials': widget.knownEssentials,
+      'autofill': ?widget.aiAutofill,
     });
     if (restorePending && (local != null && local.isNotEmpty)) {
       _nextDraft = pending;
@@ -148,7 +187,9 @@ class _PesoRegistrationWizardState extends State<PesoRegistrationWizard> {
     if (uid.isEmpty) return;
     final local = await ApplicantDraftService.read(uid, 'nsrp');
     if (!mounted || _formFinished || local == null || local.isEmpty ||
-        local['draftUpdatedAt'] == _lastSyncedDraftAt) return;
+        local['draftUpdatedAt'] == _lastSyncedDraftAt) {
+      return;
+    }
     _queueDraft(local);
   }
 
@@ -201,6 +242,8 @@ class _PesoRegistrationWizardState extends State<PesoRegistrationWizard> {
         _queueDraft(Map<String, dynamic>.from(decoded['formData'] as Map));
       } else if (decoded is Map && decoded['status'] == 'completed' &&
           decoded['kind'] == 'nsrp_form') {
+        // A second "completed" (double tap) must not save or navigate twice.
+        if (_formFinished) return;
         _formFinished = true;
         _nextDraft = null;
         // Do not discard the encrypted draft until the backend confirms that

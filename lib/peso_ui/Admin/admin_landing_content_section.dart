@@ -26,6 +26,7 @@ class _AdminLandingContentSectionState
 
   List<_Item> gallery = [];
   List<_Item> partners = [];
+  List<_Event> events = [];
   late final List<_Item> _bundledGallery = [
     for (var i = 0; i < PesoImageAssets.gallery.length; i++)
       _Item(
@@ -50,6 +51,7 @@ class _AdminLandingContentSectionState
   bool galleryConfigured = false;
   bool partnersConfigured = false;
   bool showGallery = true;
+  bool showEvents = false;
   int galleryPage = 0;
   int partnerPage = 0;
   int? selectedPhoto;
@@ -64,13 +66,11 @@ class _AdminLandingContentSectionState
 
   @override
   void dispose() {
-    for (final item in [
-      ...gallery,
-      ...partners,
-      ..._bundledGallery,
-      ..._bundledPartners,
-    ]) {
+    for (final item in [...gallery, ...partners, ..._bundledGallery, ..._bundledPartners]) {
       item.dispose();
+    }
+    for (final event in events) {
+      event.dispose();
     }
     super.dispose();
   }
@@ -90,16 +90,27 @@ class _AdminLandingContentSectionState
   void _applyContent(Map<String, dynamic> result) {
     final newGallery = _decode(result['gallery'], true);
     final newPartners = _decode(result['partners'], false);
+    final newEvents = result['events'] is List
+        ? (result['events'] as List)
+              .whereType<Map>()
+              .map((raw) => _Event.fromMap(Map<String, dynamic>.from(raw)))
+              .toList()
+        : <_Event>[];
     if (!mounted) {
       for (final item in [...newGallery, ...newPartners]) {
         item.dispose();
       }
+      for (final event in newEvents) {
+        event.dispose();
+      }
       return;
     }
-    final previous = [...gallery, ...partners];
+    final previousItems = [...gallery, ...partners];
+    final previousEvents = [...events];
     setState(() {
       gallery = newGallery;
       partners = newPartners;
+      events = newEvents;
       galleryConfigured =
           result['galleryConfigured'] == true || newGallery.isNotEmpty;
       partnersConfigured =
@@ -111,8 +122,11 @@ class _AdminLandingContentSectionState
     });
     // Allow old TextFields to detach from their controllers first.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      for (final item in previous) {
+      for (final item in previousItems) {
         item.dispose();
+      }
+      for (final event in previousEvents) {
+        event.dispose();
       }
     });
   }
@@ -280,6 +294,22 @@ class _AdminLandingContentSectionState
         return false;
       }
     }
+    for (final event in events) {
+      final date = event.date.text.trim();
+      final parsedDate = DateTime.tryParse(date);
+      if (event.title.text.trim().isEmpty ||
+          !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date) ||
+          parsedDate == null ||
+          DateTime(parsedDate.year, parsedDate.month, parsedDate.day)
+                  .toIso8601String()
+                  .substring(0, 10) !=
+              date) {
+        setState(
+          () => error = 'Each PESO event needs a title and a valid date.',
+        );
+        return false;
+      }
+    }
     return true;
   }
 
@@ -296,6 +326,177 @@ class _AdminLandingContentSectionState
           'logoUrl': item.url.text.trim(),
           'websiteUrl': item.detail.text.trim(),
         };
+
+  Map<String, dynamic> _eventJson(_Event event) => {
+    'id': event.id,
+    'title': event.title.text.trim(),
+    'date': event.date.text.trim(),
+    'time': event.time.text.trim(),
+    'venue': event.venue.text.trim(),
+    'description': event.description.text.trim(),
+  };
+
+  void _addEvent() {
+    if (saving || events.length >= 200) return;
+    setState(() {
+      final now = DateTime.now();
+      events.add(
+        _Event(
+          id: 'new-event-${now.microsecondsSinceEpoch}',
+          date: now.toIso8601String().substring(0, 10),
+        ),
+      );
+    });
+  }
+
+  Future<void> _pickEventDate(_Event event) async {
+    final current = DateTime.tryParse(event.date.text) ?? DateTime.now();
+    final selected = await showDatePicker(
+      context: context,
+      initialDate: current,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+      helpText: 'Choose PESO event date',
+    );
+    if (selected != null && mounted) {
+      setState(() {
+        event.date.text = selected.toIso8601String().substring(0, 10);
+      });
+    }
+  }
+
+  void _removeEvent(_Event event) {
+    if (saving) return;
+    setState(() => events.remove(event));
+    WidgetsBinding.instance.addPostFrameCallback((_) => event.dispose());
+  }
+
+  Widget _eventsEditor() => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'PESO events',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ),
+              OutlinedButton.icon(
+                key: const Key('landing-event-add'),
+                onPressed: saving || events.length >= 200 ? null : _addEvent,
+                icon: const Icon(Icons.add),
+                label: const Text('Add event'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Events saved here appear on the Job Feed calendar for job seekers.',
+          ),
+          if (events.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 18),
+              child: Text('No PESO events added yet.'),
+            ),
+          for (var index = 0; index < events.length; index++)
+            _eventEditor(events[index], index),
+        ],
+      ),
+    ),
+  );
+
+  Widget _eventEditor(_Event event, int index) => Container(
+    key: ValueKey('landing-event-editor-${event.id}'),
+    margin: const EdgeInsets.only(top: 14),
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      border: Border.all(color: Theme.of(context).dividerColor),
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Event ${index + 1}',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+            IconButton(
+              key: Key('landing-event-remove-$index'),
+              tooltip: 'Remove event',
+              onPressed: saving ? null : () => _removeEvent(event),
+              icon: const Icon(Icons.delete_outline),
+            ),
+          ],
+        ),
+        TextField(
+          key: Key('landing-event-title-$index'),
+          controller: event.title,
+          maxLength: 120,
+          decoration: const InputDecoration(
+            labelText: 'Event title *',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          key: Key('landing-event-date-$index'),
+          controller: event.date,
+          readOnly: true,
+          onTap: saving ? null : () => _pickEventDate(event),
+          decoration: InputDecoration(
+            labelText: 'Event date *',
+            border: const OutlineInputBorder(),
+            suffixIcon: IconButton(
+              key: Key('landing-event-date-picker-$index'),
+              tooltip: 'Choose event date',
+              onPressed: saving ? null : () => _pickEventDate(event),
+              icon: const Icon(Icons.calendar_month_outlined),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          key: Key('landing-event-time-$index'),
+          controller: event.time,
+          maxLength: 80,
+          decoration: const InputDecoration(
+            labelText: 'Time (optional)',
+            hintText: 'For example, 8:00 AM - 5:00 PM',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          key: Key('landing-event-venue-$index'),
+          controller: event.venue,
+          maxLength: 160,
+          decoration: const InputDecoration(
+            labelText: 'Venue (optional)',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          key: Key('landing-event-description-$index'),
+          controller: event.description,
+          maxLength: 600,
+          maxLines: 3,
+          decoration: const InputDecoration(
+            labelText: 'Details (optional)',
+            border: OutlineInputBorder(),
+          ),
+        ),
+      ],
+    ),
+  );
 
   Future<void> _save({bool reset = false}) async {
     if (saving || (!reset && !_valid())) return;
@@ -315,6 +516,7 @@ class _AdminLandingContentSectionState
                 ? []
                 : partners.map((item) => _json(item, false)).toList(),
             'partnersConfigured': !reset && partnersConfigured,
+            'events': events.map(_eventJson).toList(),
           });
       _applyContent(result);
       if (mounted) {
@@ -341,7 +543,7 @@ class _AdminLandingContentSectionState
       builder: (dialog) => AlertDialog(
         title: const Text('Restore bundled content?'),
         content: const Text(
-          'This clears custom gallery and partner overrides and restores the bundled photos and logos on the public page.',
+          'This clears custom gallery and partner overrides and restores the bundled photos and logos. Saved PESO events will stay unchanged.',
         ),
         actions: [
           TextButton(
@@ -673,7 +875,7 @@ class _AdminLandingContentSectionState
             ),
             const SizedBox(height: 4),
             const Text(
-              'Manage gallery photos and employer logos. Changes are saved to the public website.',
+              'Manage gallery photos, employer logos, and PESO events. Changes are saved to the public website.',
             ),
             const SizedBox(height: 16),
             Wrap(
@@ -684,15 +886,28 @@ class _AdminLandingContentSectionState
                   key: const Key('landing-gallery-tab'),
                   label: const Text('Gallery photos'),
                   avatar: const Icon(Icons.photo_library_outlined, size: 17),
-                  selected: showGallery,
-                  onSelected: (_) => setState(() => showGallery = true),
+                  selected: showGallery && !showEvents,
+                  onSelected: (_) => setState(() {
+                    showGallery = true;
+                    showEvents = false;
+                  }),
                 ),
                 ChoiceChip(
                   key: const Key('landing-partner-tab'),
                   label: const Text('Employer partners'),
                   avatar: const Icon(Icons.business_outlined, size: 17),
-                  selected: !showGallery,
-                  onSelected: (_) => setState(() => showGallery = false),
+                  selected: !showGallery && !showEvents,
+                  onSelected: (_) => setState(() {
+                    showGallery = false;
+                    showEvents = false;
+                  }),
+                ),
+                ChoiceChip(
+                  key: const Key('landing-event-tab'),
+                  label: const Text('PESO events'),
+                  avatar: const Icon(Icons.event_available_outlined, size: 17),
+                  selected: showEvents,
+                  onSelected: (_) => setState(() => showEvents = true),
                 ),
               ],
             ),
@@ -710,7 +925,7 @@ class _AdminLandingContentSectionState
                     ),
                   ),
                 ),
-              _editor(showGallery),
+              showEvents ? _eventsEditor() : _editor(showGallery),
               const SizedBox(height: 12),
               Wrap(
                 spacing: 10,
@@ -720,9 +935,10 @@ class _AdminLandingContentSectionState
                     key: const Key('landing-content-save'),
                     onPressed: saving ? null : _save,
                     icon: const Icon(Icons.save_outlined),
-                    label: Text(saving ? 'Saving...' : 'Save landing content'),
+                    label: Text(saving ? 'Saving...' : 'Save changes'),
                   ),
                   OutlinedButton.icon(
+                    key: const Key('landing-content-reset'),
                     onPressed: saving ? null : _reset,
                     icon: const Icon(Icons.restore),
                     label: const Text('Use bundled defaults'),
@@ -740,6 +956,45 @@ class _AdminLandingContentSectionState
       ),
     ),
   );
+}
+
+class _Event {
+  _Event({
+    required this.id,
+    required String date,
+    String title = '',
+    String time = '',
+    String venue = '',
+    String description = '',
+  }) : title = TextEditingController(text: title),
+       date = TextEditingController(text: date),
+       time = TextEditingController(text: time),
+       venue = TextEditingController(text: venue),
+       description = TextEditingController(text: description);
+
+  factory _Event.fromMap(Map<String, dynamic> row) => _Event(
+    id: row['id']?.toString() ?? '',
+    title: row['title']?.toString() ?? '',
+    date: row['date']?.toString() ?? '',
+    time: row['time']?.toString() ?? '',
+    venue: row['venue']?.toString() ?? '',
+    description: row['description']?.toString() ?? '',
+  );
+
+  final String id;
+  final TextEditingController title;
+  final TextEditingController date;
+  final TextEditingController time;
+  final TextEditingController venue;
+  final TextEditingController description;
+
+  void dispose() {
+    title.dispose();
+    date.dispose();
+    time.dispose();
+    venue.dispose();
+    description.dispose();
+  }
 }
 
 class _Item {

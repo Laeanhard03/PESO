@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:peso_prototype/peso_ui/Landingpage/landingpage_ui.dart';
+import 'package:peso_prototype/peso_ui/Reusable_Designs/animated_entrance.dart';
 import 'package:peso_prototype/peso_ui/Reusable_Designs/adaptive_nav_bar.dart';
 
 void main() {
@@ -52,4 +53,39 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('scroll reveal respects reduced motion', (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(
+          size: Size(320, 640),
+          disableAnimations: true,
+        ),
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: ListView(
+            controller: controller,
+            children: [
+              ScrollReveal(
+                scrollController: controller,
+                child: const Text('Visible without motion'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Visible without motion'), findsOneWidget);
+    expect(find.byType(FadeTransition), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

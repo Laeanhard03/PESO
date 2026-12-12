@@ -463,7 +463,29 @@ export function createGeminiKeyRotator({
                 retryAfterSeconds: failure.retryAfterSeconds,
                 at: toDate(now()),
               });
-              if (typeof store.markModelQuota === 'function') {
+            } catch {
+              // Do not mask the safe provider limit result with storage detail.
+            }
+
+            const quotaProject = typeof record.project === 'string'
+              ? record.project.trim()
+              : '';
+            if (quotaProject) {
+              // Keys that declare a distinct Google Cloud project have
+              // independent quota scopes, so one spent project must not end the
+              // whole request. Try the next eligible key; the exhausted key is
+              // already skipped for this model through its per-key quotaUntil.
+              lastFailure = failure;
+              if (attempts < attemptsLimit) {
+                await sleep(Math.min(250 * (2 ** (attempts - 1)), 1000));
+              }
+              continue;
+            }
+
+            // No project scope declared: keep the conservative behavior and do
+            // not rotate keys to bypass a shared project quota.
+            if (typeof store.markModelQuota === 'function') {
+              try {
                 await store.markModelQuota({
                   model: String(request?.model || ''),
                   retryAfterSeconds: failure.retryAfterSeconds,
@@ -471,9 +493,9 @@ export function createGeminiKeyRotator({
                   metric: failure.quotaMetric,
                   at: toDate(now()),
                 });
+              } catch {
+                // Preserve the provider result if quota bookkeeping is unavailable.
               }
-            } catch {
-              // Do not mask the safe provider limit result with storage detail.
             }
           }
           return safeFailure(failure, attempts);
@@ -515,6 +537,20 @@ export function createGeminiKeyRotator({
       }
     }
 
+    if (lastFailure?.category === 'quota_limited') {
+      // Every eligible project-scoped key was exhausted for this model. Report
+      // the provider limit (429) so the caller can wait or use the fallback.
+      return safeFailure(lastFailure, attempts);
+    }
+
+    if (budgetExhausted && lastFailure?.action === 'failover') {
+      return safeFailure({
+        statusCode: 503,
+        publicCode: 'gemini_request_timed_out',
+        message: 'Gemini did not finish before the request deadline. Please try again in a moment.',
+        retryAfterSeconds: DEFAULT_RETRY_AFTER_SECONDS,
+      }, attempts);
+    }
     if (budgetExhausted) return timeoutFailure(attempts);
 
     return safeFailure(lastFailure && lastFailure.action === 'failover'
@@ -535,11 +571,15 @@ export function createGeminiKeyRotator({
    * per model. When the pool ends in a quota/exhaustion result, retry once with
    * the configured fallback model so one exhausted model does not take the
    * whole app (registration, matching, document Q&A) down for the day.
+   * A model that answers "high demand" (HTTP 5xx) is treated the same way:
+   * measured 2026-12-08, gemini-3.5-flash returned 503 after 2–13 s while
+   * gemini-3.5-flash-lite answered in under a second.
    */
   function exhaustionResult(result) {
     return result?.code === 'gemini_rate_limited' ||
       result?.code === 'gemini_pool_exhausted' ||
-      result?.code === 'gemini_no_eligible_key';
+      result?.code === 'gemini_no_eligible_key' ||
+      result?.code === 'gemini_temporarily_unavailable';
   }
 
   async function generate(request) {

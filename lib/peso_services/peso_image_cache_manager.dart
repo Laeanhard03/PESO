@@ -55,6 +55,6 @@ class PesoImageCacheManager {
 /// Use this provider instead of the default network provider throughout the
 /// app so every displayed remote image uses the same disk cache.
 class PesoCachedNetworkImageProvider extends CachedNetworkImageProvider {
-  PesoCachedNetworkImageProvider(String url)
-      : super(url, cacheManager: PesoImageCacheManager.instance);
+  PesoCachedNetworkImageProvider(super.url)
+      : super(cacheManager: PesoImageCacheManager.instance);
 }

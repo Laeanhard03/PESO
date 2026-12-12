@@ -37,7 +37,7 @@ class PesoProfileAvatar extends StatelessWidget {
     return CircleAvatar(
       radius: radius,
       backgroundColor: const Color(0xFFDBF0E1),
-      foregroundColor: const Color(0xFF236349),
+      foregroundColor: const Color(0xFF006D37),
       backgroundImage: photo ? MemoryImage(photoBytes!) : null,
       child: photo ? null : Icon(pesoAvatarIcon(style), size: radius * 1.1),
     );

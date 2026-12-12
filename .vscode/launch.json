@@ -1,12 +1,31 @@
 {
   "version": "0.2.0",
   "configurations": [
-    
     {
       "name": "PESO 1-Click (Dev.bat + Flutter)",
       "request": "launch",
       "type": "dart",
       "preLaunchTask": "Run Dev Script"
+    },
+    {
+      "name": "PESO Mobile - Deployed backend",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main.dart",
+      "toolArgs": [
+        "--dart-define=PESO_API_BASE_URL=https://peso-jobkonek.vercel.app",
+        "--dart-define=PESO_NSRP_WORKSPACE_URL=https://peso-jobkonek.vercel.app/nsrp/"
+      ]
+    },
+    {
+      "name": "PESO Mobile - Android emulator (local backend)",
+      "request": "launch",
+      "type": "dart",
+      "program": "lib/main.dart",
+      "toolArgs": [
+        "--dart-define=PESO_API_BASE_URL=http://10.0.2.2:3000",
+        "--dart-define=PESO_NSRP_WORKSPACE_URL=http://10.0.2.2:5173/"
+      ]
     }
   ]
 }

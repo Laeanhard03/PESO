@@ -1,11 +1,14 @@
 import 'dart:async';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../peso_services/peso_api_client.dart';
 import 'profile_pdf_view.dart';
+import '../Reusable_Designs/peso_theme.dart';
 
 /// Owner-authenticated PDF/image preview with no popups or signed file URL.
 class ProfileDocumentDialog extends StatefulWidget {
@@ -15,6 +18,8 @@ class ProfileDocumentDialog extends StatefulWidget {
     this.onReplacePdf,
     this.onEditNsrp,
     this.fetchBytes,
+    this.startFullScreen = false,
+    this.enableMousePanZoom = false,
   });
   final Map<String, dynamic> artifact;
   final Future<bool> Function()? onReplacePdf;
@@ -22,6 +27,13 @@ class ProfileDocumentDialog extends StatefulWidget {
 
   /// Test seam for deterministic owner-checked bytes without network calls.
   final Future<Uint8List> Function(String artifactId)? fetchBytes;
+
+  /// Opens the preview filling the whole window (used by the admin, who
+  /// needs to read applicant forms closely).
+  final bool startFullScreen;
+
+  /// Enables mouse-wheel zoom + drag pan controls (admin desktop use).
+  final bool enableMousePanZoom;
 
   @override
   State<ProfileDocumentDialog> createState() => _ProfileDocumentDialogState();
@@ -32,7 +44,12 @@ class _ProfileDocumentDialogState extends State<ProfileDocumentDialog> {
   String? _loadError;
   bool _busy = true;
   bool _replacing = false;
-  Color get _green => const Color(0xFF236349);
+  late bool _fullScreen = widget.startFullScreen;
+  final TransformationController _transformController =
+      TransformationController();
+  String get _mimeType =>
+      widget.artifact['mimeType']?.toString() ?? 'application/pdf';
+  Color get _green => const Color(0xFF006D37);
   String get _fileName =>
       widget.artifact['fileName']?.toString() ?? 'document.pdf';
   String get _category => widget.artifact['category']?.toString() ?? '';
@@ -136,6 +153,24 @@ class _ProfileDocumentDialogState extends State<ProfileDocumentDialog> {
     }
   }
 
+  Future<void> _openInNewTab() async {
+    final bytes = _bytes;
+    if (bytes == null) return;
+    final opened = await ProfilePdfDownload.openInNewTab(
+      bytes,
+      mimeType: _mimeType,
+    );
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Could not open a new tab. Allow pop-ups for this site, or use Full screen.',
+          ),
+        ),
+      );
+    }
+  }
+
   Future<void> _replace() async {
     if (_replacing || widget.onReplacePdf == null) return;
     setState(() => _replacing = true);
@@ -148,18 +183,83 @@ class _ProfileDocumentDialogState extends State<ProfileDocumentDialog> {
   }
 
   @override
+  void dispose() {
+    _transformController.dispose();
+    super.dispose();
+  }
+
+  void _resetZoom() => _transformController.value = Matrix4.identity();
+
+  void _zoomBy(double factor, {Offset? focalPoint}) {
+    final current = _transformController.value.getMaxScaleOnAxis();
+    final next = (current * factor).clamp(0.5, 6.0);
+    final scale = next / (current == 0 ? 1 : current);
+    if (focalPoint != null) {
+      final focal = Matrix4.identity()
+        ..translateByDouble(focalPoint.dx, focalPoint.dy, 0, 1);
+      final invFocal = Matrix4.identity()
+        ..translateByDouble(-focalPoint.dx, -focalPoint.dy, 0, 1);
+      _transformController.value = _transformController.value.clone()
+        ..multiply(focal)
+        ..multiply(Matrix4.identity()..scaleByDouble(scale, scale, scale, 1))
+        ..multiply(invFocal);
+    } else {
+      _transformController.value = _transformController.value.clone()
+        ..multiply(Matrix4.identity()..scaleByDouble(scale, scale, scale, 1));
+    }
+  }
+
+  void _handlePointerSignal(PointerSignalEvent event) {
+    if (!widget.enableMousePanZoom) return;
+    if (event is PointerScrollEvent) {
+      final dy = event.scrollDelta.dy;
+      if (dy == 0) return;
+      final factor = dy < 0 ? 1.12 : 0.9;
+      _zoomBy(factor, focalPoint: event.localPosition);
+    }
+  }
+
+  Widget _buildPdfViewer(Uint8List bytes) {
+    return ProfilePdfView(
+      bytes: bytes,
+      interactive: widget.enableMousePanZoom,
+    );
+  }
+
+  Widget _buildImageViewer(Uint8List bytes) {
+    final viewer = InteractiveViewer(
+      transformationController:
+          widget.enableMousePanZoom ? _transformController : null,
+      minScale: widget.enableMousePanZoom ? 0.5 : 1,
+      maxScale: widget.enableMousePanZoom ? 6 : 5,
+      child: Image.memory(bytes, fit: BoxFit.contain),
+    );
+    if (!widget.enableMousePanZoom) return viewer;
+    return Listener(onPointerSignal: _handlePointerSignal, child: viewer);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final screen = MediaQuery.sizeOf(context);
     final canShowPdf = _isPdf && _bytes != null;
     return Dialog(
-      insetPadding: EdgeInsets.all(screen.width < 600 ? 10 : 25),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      insetPadding: _fullScreen
+          ? EdgeInsets.zero
+          : EdgeInsets.all(screen.width < 600 ? 10 : 25),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(_fullScreen ? 0 : 22),
+      ),
       child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 1000,
-          maxHeight: screen.height * .92,
-          minHeight: screen.height < 600 ? 320 : 450,
-        ),
+        constraints: _fullScreen
+            ? BoxConstraints.tightFor(
+                width: screen.width,
+                height: screen.height,
+              )
+            : BoxConstraints(
+                maxWidth: 1200,
+                maxHeight: screen.height * .95,
+                minHeight: screen.height < 600 ? 320 : 450,
+              ),
         child: Column(
           children: [
             Padding(
@@ -188,13 +288,48 @@ class _ProfileDocumentDialogState extends State<ProfileDocumentDialog> {
                           _fileName,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Color(0xFF687E70),
-                            fontSize: 12,
+                          style: TextStyle(
+                            color: context.pesoTextSecondary,
+                            fontSize: 12.5,
                           ),
                         ),
                       ],
                     ),
+                  ),
+                  if (widget.enableMousePanZoom && !_isPdf) ...[
+                    IconButton(
+                      key: const Key('document-zoom-out'),
+                      icon: const Icon(Icons.zoom_out),
+                      tooltip: 'Zoom out',
+                      onPressed: _busy || _bytes == null ? null : () => _zoomBy(0.9),
+                    ),
+                    IconButton(
+                      key: const Key('document-zoom-in'),
+                      icon: const Icon(Icons.zoom_in),
+                      tooltip: 'Zoom in',
+                      onPressed: _busy || _bytes == null ? null : () => _zoomBy(1.12),
+                    ),
+                    IconButton(
+                      key: const Key('document-zoom-reset'),
+                      icon: const Icon(Icons.center_focus_strong_outlined),
+                      tooltip: 'Reset zoom',
+                      onPressed: _busy || _bytes == null ? null : _resetZoom,
+                    ),
+                  ],
+                  if (kIsWeb)
+                    IconButton(
+                      key: const Key('document-open-new-tab'),
+                      icon: const Icon(Icons.open_in_new),
+                      tooltip: 'Open in new tab',
+                      onPressed: _busy || _bytes == null ? null : _openInNewTab,
+                    ),
+                  IconButton(
+                    key: const Key('document-fullscreen-toggle'),
+                    icon: Icon(
+                      _fullScreen ? Icons.fullscreen_exit : Icons.fullscreen,
+                    ),
+                    tooltip: _fullScreen ? 'Exit full screen' : 'Full screen',
+                    onPressed: () => setState(() => _fullScreen = !_fullScreen),
                   ),
                   IconButton(
                     icon: const Icon(Icons.close),
@@ -207,7 +342,7 @@ class _ProfileDocumentDialogState extends State<ProfileDocumentDialog> {
             const Divider(height: 1),
             Expanded(
               child: Container(
-                color: const Color(0xFFF3F6F4),
+                color: context.pesoInputSurface,
                 child: _busy
                     ? const Center(child: CircularProgressIndicator())
                     : _loadError != null
@@ -231,9 +366,9 @@ class _ProfileDocumentDialogState extends State<ProfileDocumentDialog> {
                         ),
                       )
                     : canShowPdf
-                    ? ProfilePdfView(bytes: _bytes!)
+                    ? _buildPdfViewer(_bytes!)
                     : _bytes != null
-                    ? Image.memory(_bytes!, fit: BoxFit.contain)
+                    ? _buildImageViewer(_bytes!)
                     : const Center(
                         child: Text('No document bytes were returned.'),
                       ),
@@ -255,7 +390,9 @@ class _ProfileDocumentDialogState extends State<ProfileDocumentDialog> {
                       icon: const Icon(Icons.edit_note),
                       label: const Text('Edit NSRP form'),
                     ),
-                  if (widget.onReplacePdf != null && _category.startsWith('resume') && _isPdf)
+                  if (widget.onReplacePdf != null &&
+                      _category.startsWith('resume') &&
+                      _isPdf)
                     OutlinedButton.icon(
                       onPressed: _busy || _bytes == null
                           ? null
@@ -265,15 +402,23 @@ class _ProfileDocumentDialogState extends State<ProfileDocumentDialog> {
                     ),
                   if (_isPdf && widget.onReplacePdf == null)
                     OutlinedButton.icon(
-                      onPressed: _busy || _bytes == null ? null : () async {
-                        final bytes = _bytes;
-                        if (bytes == null) return;
-                        final opened = await ProfilePdfDownload.openForPrint(bytes);
-                        if (!opened && mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                            content: Text('Use the PDF viewer print control or download the PDF to print.')));
-                        }
-                      },
+                      onPressed: _busy || _bytes == null
+                          ? null
+                          : () async {
+                              final bytes = _bytes;
+                              if (bytes == null) return;
+                              final opened =
+                                  await ProfilePdfDownload.openForPrint(bytes);
+                              if (!opened && mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'Use the PDF viewer print control or download the PDF to print.',
+                                    ),
+                                  ),
+                                );
+                              }
+                            },
                       icon: const Icon(Icons.print_outlined),
                       label: const Text('Print PDF'),
                     ),
@@ -282,23 +427,24 @@ class _ProfileDocumentDialogState extends State<ProfileDocumentDialog> {
                     icon: const Icon(Icons.download_outlined),
                     label: const Text('Download PDF'),
                   ),
-                  if (widget.onReplacePdf != null) FilledButton.icon(
-                    style: FilledButton.styleFrom(backgroundColor: _green),
-                    onPressed: _replacing ? null : _replace,
-                    icon: _replacing
-                        ? const SizedBox(
-                            width: 17,
-                            height: 17,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Icon(Icons.upload_file_outlined),
-                    label: Text(
-                      _replacing ? 'Saving...' : 'Upload revised PDF',
+                  if (widget.onReplacePdf != null)
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(backgroundColor: _green),
+                      onPressed: _replacing ? null : _replace,
+                      icon: _replacing
+                          ? const SizedBox(
+                              width: 17,
+                              height: 17,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.upload_file_outlined),
+                      label: Text(
+                        _replacing ? 'Saving...' : 'Upload revised PDF',
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),

@@ -48,18 +48,18 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.text('Google'));
+    await tester.tap(find.text('Continue with Google'));
     await tester.pump();
     expect(find.text('Cancel Google sign-in / unlock form'), findsOneWidget);
     await tester.tap(find.text('Cancel Google sign-in / unlock form'));
     await tester.pump();
-    final loginButton = tester.widget<ElevatedButton>(
-      find.widgetWithText(ElevatedButton, 'Secure Login'),
+    final loginButton = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Sign in'),
     );
     expect(loginButton.onPressed, isNotNull);
     pending.complete();
     await tester.pump();
-    expect(find.text('Secure Login'), findsOneWidget);
+    expect(find.text('Sign in'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -107,8 +107,8 @@ void main() {
     );
     await tester.tap(find.text('Cancel Google sign-in / unlock form'));
     await tester.pump();
-    final registerButton = tester.widget<ElevatedButton>(
-      find.widgetWithText(ElevatedButton, 'Continue to profile photo'),
+    final registerButton = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Continue to profile photo'),
     );
     expect(registerButton.onPressed, isNotNull);
     pending.complete();
@@ -139,7 +139,7 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.text('Google'));
+    await tester.tap(find.text('Continue with Google'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 40));
     expect(find.text('Cancel Google sign-in / unlock form'), findsOneWidget);
@@ -147,7 +147,7 @@ void main() {
     popup.completeError(FirebaseAuthException(code: 'popup-closed-by-user'));
     await tester.pumpAndSettle();
     final googleButton = tester.widget<OutlinedButton>(
-      find.widgetWithText(OutlinedButton, 'Google'),
+      find.widgetWithText(OutlinedButton, 'Continue with Google'),
     );
     expect(googleButton.onPressed, isNotNull);
     expect(find.text('Cancel Google sign-in / unlock form'), findsNothing);
@@ -188,12 +188,25 @@ void main() {
       find.byKey(const Key('registration-password-field')),
       'PastedPassword1!',
     );
+    await tester.enterText(
+      find.byKey(const Key('registration-confirm-password-field')),
+      'PastedPassword2',
+    );
     await tester.ensureVisible(find.byKey(const Key('registration-barangay')));
     await tester.tap(find.byKey(const Key('registration-barangay')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Balite').last);
     await tester.pumpAndSettle();
     await acceptRegistrationConsent(tester);
+    await tester.ensureVisible(find.text('Continue to profile photo'));
+    await tester.tap(find.text('Continue to profile photo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Step 1 of 2: Your account details'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const Key('registration-confirm-password-field')),
+      'PastedPassword1',
+    );
     await tester.ensureVisible(find.text('Continue to profile photo'));
     await tester.tap(find.text('Continue to profile photo'));
     await tester.pumpAndSettle();

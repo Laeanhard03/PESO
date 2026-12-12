@@ -52,6 +52,12 @@ export function sanitizePreferences(input = {}) {
   if (typeof input.appNotifications === 'boolean') {
     out.appNotifications = input.appNotifications;
   }
+  if (typeof input.darkMode === 'boolean') {
+    out.darkMode = input.darkMode;
+  }
+  if (typeof input.shareNsrpProfile === 'boolean') {
+    out.shareNsrpProfile = input.shareNsrpProfile;
+  }
   return out;
 }
 
@@ -74,6 +80,7 @@ export function verifyFileSignature(secret, uid, fileId, exp, supplied) {
 
 export function normalizeProfileForClient(profile) {
   if (!profile) return null;
-  const { _id, ...safe } = profile;
+  // Never expose the server-side single-session record to API clients.
+  const { _id, activeSession, ...safe } = profile;
   return safe;
 }

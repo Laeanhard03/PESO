@@ -17,13 +17,18 @@ test('server validates municipality, barangay and real address', () => {
  assert.equal(validateResidency({ municipality:'Montalban',barangay:'Wawa',address:'Street 12' }).error, 'invalid_rodriguez_barangay');
  assert.equal(validateResidency({ municipality:'Montalban',barangay:'Balite',address:'' }).error, 'residency_address_incomplete');
 });
-test('unreviewed and legacy residency never grant privileges', () => {
+test('a complete Montalban address verifies; incomplete, outside or rejected does not', () => {
+ // PESO rule 2026-12-09: a complete Montalban address in My Account qualifies.
  const resident = { municipality:'Rodriguez', barangay:'Mascap', address:'Block 12 Lot 5', residency:{status:'pending'} };
- assert.equal(isVerifiedResident(resident),false);
+ assert.equal(isVerifiedResident(resident),true);
+ resident.residency.status='rejected';
+ assert.equal(isVerifiedResident(resident),false, 'a PESO rejection wins');
  resident.residency.status='verified';
  assert.equal(isVerifiedResident(resident),true);
  resident.barangay='Wawa';
  assert.equal(isVerifiedResident(resident),false);
+ assert.equal(isVerifiedResident({ municipality:'Rodriguez', barangay:'Mascap', address:'Lot', residency:{status:'pending'} }),false);
+ assert.equal(isVerifiedResident({ municipality:'Marikina', barangay:'Mascap', address:'Block 12 Lot 5' }),false);
  assert.equal(isVerifiedResident({location:'San Jose'}),false);
 });
 test('date of birth derives age and rejects impossible dates', () => {
@@ -37,4 +42,26 @@ test('document status honors saved content independently of AI',()=>{
  const result=documentSummary({ resumeData: {skills:['Excel']},pesoFormData:{birthDate:'2000-01-01'},aiExtractionStatus:'failed'});
  assert.equal(result.resumeSubmitted,true);
  assert.equal(result.formSubmitted,true);
+});
+
+test('a Montalban address on the resume qualifies the applicant (no admin wait)', async () => {
+  const { isVerifiedResident, effectiveResidencyStatus, residencyBasis, resumeShowsMontalban } =
+    await import('../src/residency.js');
+  const fromAi = { residency: { status: 'pending' }, aiProfile: { address: '12 Mabini St., Balite', city: 'Montalban, Rizal' } };
+  assert.equal(isVerifiedResident(fromAi), true);
+  assert.equal(effectiveResidencyStatus(fromAi), 'verified');
+  assert.equal(residencyBasis(fromAi), 'resume');
+  const builder = { resumeData: { fields: [{ section: 'CONTACT', label: 'Address', value: 'Brgy. San Jose, Rodriguez, Rizal' }] } };
+  assert.equal(resumeShowsMontalban(builder), true);
+  // "Rodriguez" alone is a surname, not the town.
+  assert.equal(resumeShowsMontalban({ aiProfile: { fullName: 'Ana Rodriguez', city: 'Marikina' } }), false);
+  // PESO rule (2026-12-09): "Montalban" anywhere in the resume is enough.
+  assert.equal(resumeShowsMontalban({ resumeData: { fields: [
+    { section: 'WORK EXPERIENCE', label: 'Company', value: 'Montalban Hardware' }] } }), true);
+  assert.equal(resumeShowsMontalban({ resumeData: { plainText: 'Lives in San Rafael, Montalban' } }), true);
+  assert.equal(isVerifiedResident({ aiProfile: { city: 'Quezon City' } }), false);
+  // An admin's rejection still wins.
+  const rejected = { ...fromAi, residency: { status: 'rejected' } };
+  assert.equal(isVerifiedResident(rejected), false);
+  assert.equal(effectiveResidencyStatus(rejected), 'rejected');
 });

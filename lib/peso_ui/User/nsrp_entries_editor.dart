@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../Reusable_Designs/peso_theme.dart';
+
 /// Edits the saved, structured NSRP Form 1 entries (not the immutable original
 /// PDF). Users may separately upload an updated PDF after editing the fields.
 class NsrpEntriesEditor extends StatefulWidget {
@@ -140,7 +142,7 @@ class _NsrpEntriesEditorState extends State<NsrpEntriesEditor> {
                 children: [
                   const Icon(
                     Icons.edit_document,
-                    color: Color(0xFF236349),
+                    color: Color(0xFF006D37),
                     size: 28,
                   ),
                   const SizedBox(width: 10),
@@ -161,13 +163,16 @@ class _NsrpEntriesEditorState extends State<NsrpEntriesEditor> {
                 ],
               ),
             ),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 22),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 22),
               child: Text(
                 'Update the form values saved to your PESO account. '
                 'The original PDF is preserved. To change the PDF itself, '
                 'upload a revised official NSRP Form 1 after saving these details.',
-                style: TextStyle(color: Color(0xFF68796F), height: 1.4),
+                style: TextStyle(
+                  color: context.pesoTextSecondary,
+                  height: 1.45,
+                ),
               ),
             ),
             const SizedBox(height: 14),
@@ -199,7 +204,7 @@ class _NsrpEntriesEditorState extends State<NsrpEntriesEditor> {
                             contentPadding: EdgeInsets.zero,
                             title: Text(heading, maxLines: 3),
                             value: _checked[index],
-                            activeColor: const Color(0xFF236349),
+                            activeColor: const Color(0xFF006D37),
                             onChanged: _saving
                                 ? null
                                 : (v) => setState(
@@ -254,7 +259,7 @@ class _NsrpEntriesEditorState extends State<NsrpEntriesEditor> {
                         : const Icon(Icons.save_outlined),
                     label: Text(_saving ? 'Saving...' : 'Save NSRP changes'),
                     style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF236349),
+                      backgroundColor: const Color(0xFF006D37),
                     ),
                   ),
                 ],

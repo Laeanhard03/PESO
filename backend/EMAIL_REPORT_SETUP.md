@@ -33,3 +33,14 @@ A SMTP-only starting template is in backend/.env.smtp.example; the existing gene
 POST /api/admin/applications/email-report requires a verified Firebase identity with the MongoDB-backed IT Admin role and a healthy MongoDB connection. The server rebuilds the XLSX from live records, attaches it to the email, and responds with success only after sendMail resolves. Missing configuration returns a service-unavailable response; a provider failure returns a generic delivery error without echoing credential values or raw provider details.
 
 The attached workbook contains applicant personal information and screening/application answers. Treat it as confidential, restrict mailbox access, and retain it only according to PESO/LGU records and privacy policies. This code change did not send any report or alter deployment settings.
+
+## Send Application to PESO (job seeker)
+
+Each job seeker sends their own application from Outcomes. The backend sends it; the admin only monitors it.
+
+- Uses the same `PESO_SMTP_*` sender settings as above.
+- `PESO_RECIPIENT_EMAIL` — the PESO mailbox that receives applications (required; sending stays off until set).
+- From: `"<Full Name> via JobKonek" <PESO_SMTP_FROM>`; Reply-To: the job seeker's account email. The job seeker's address is never used as From, so Gmail does not mark it as spoofed.
+- Attachments: the job seeker's own saved `<Name>_Resume.pdf` and `<Name>_PESO_Form.pdf` (no Excel).
+- Status per application: Not Yet Sent, Sending, Sent (only after the mail server accepted the PESO address), Failed (with retry). Saved on the application: recipient, subject, time, status, message ID and attempt history.
+- Routes: `GET/POST /api/applications/:id/peso-submission` (owner only; POST needs `{ "confirm": true }`).

@@ -192,6 +192,20 @@ Also verify Render `/healthz`. Protected applicant/admin routes require an authe
 ### Historical hostname
 
 Older records refer to `https://peso-psi.vercel.app/`. It is a legacy hostname and is not the preferred public app link. Use the maintainer-confirmed `https://peso-jobkonek.vercel.app/` URL above.
+
+### Application build layout
+
+The source folder `react_workspace/` is not a separate Vercel or Render project; it provides the NSRP and resume screens embedded inside the Flutter app. The build scripts `scripts/vercel_install_flutter.sh` and `scripts/vercel_build_flutter.sh` install the required Flutter/React/backend dependencies, build Flutter into `build/web`, build Vite with `/nsrp/` as its public base, and copy the generated assets into `build/web/nsrp`.
+
+The Node/Express backend lives in `backend/`. Vercel routes `/api/:path*` through `api/index.mjs`; the Render service starts the same backend from the repository. MongoDB, Firebase service-account, and Gemini secrets remain in hosting environment settings, never in source control.
+
+### Rollback and operational safety
+
+1. Review and test changes before updating either deployment branch.
+2. Roll back with a reviewed revert commit; do not force-push `main` or move `backup/stable` automatically.
+3. Preserve uncommitted local changes and never create duplicate backend, React, or database projects to work around a hosting issue.
+4. Keep Firebase Authentication for identity only. MongoDB Atlas/GridFS remains the application profile and private-document data path.
+
 ## Admin Development Notepad
 
 The Admin dashboard includes a shared Development Notepad for the PESO programming team. Administrators can record bugs, improvements, and development tasks; assign a programmer; set priority and tags; add step-by-step checklists; attach private screenshots; discuss findings in comments; and archive or restore resolved items. Completing every checklist item automatically marks bugs as Fixed and improvements/tasks as Implemented. The workspace stores notes in MongoDB, screenshots in private GridFS storage, and uses revision checks to prevent concurrent edits from silently overwriting one another. The Admin view refreshes shared notes every 20 seconds when no search term is active. See backend/ADMIN_API.md for the protected API contract.

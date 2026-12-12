@@ -53,7 +53,67 @@ export function residencyStatus(profile) {
   return RESIDENCY_STATES.includes(status) ? status : 'needs_review';
 }
 
+// "Montalban" or "Rodriguez, Rizal" written in the applicant's own address.
+// "Rodriguez" alone is not enough: it is also a common surname.
+const MONTALBAN_PATTERN = /\bmontalban\b|\brodriguez\s*,?\s*rizal\b/i;
+
+/**
+ * PESO rule (2026-12-08): an applicant whose resume gives a Montalban
+ * (Rodriguez, Rizal) address qualifies as a resident without waiting for an
+ * admin. Read from the AI reading of the resume (home address and city only,
+ * never an employer or school address) and from the address lines of a
+ * Resume Builder resume.
+ */
+export function resumeShowsMontalban(profile) {
+  const ai = profile?.aiProfile && typeof profile.aiProfile === 'object' ? profile.aiProfile : {};
+  if (MONTALBAN_PATTERN.test([ai.address, ai.city, ai.location].filter(Boolean).join(' '))) return true;
+  // The AI reading of an uploaded resume only repeats what the resume says,
+  // so "Montalban" anywhere in it also counts.
+  let aiText = '';
+  try { aiText = JSON.stringify(ai).slice(0, 200000); } catch { aiText = ''; }
+  if (MONTALBAN_PATTERN.test(aiText)) return true;
+  // PESO rule (2026-12-09): "Montalban" anywhere in the applicant's resume
+  // text is enough; the applicant no longer has to put it in an address line.
+  const resume = profile?.resumeData && typeof profile.resumeData === 'object' ? profile.resumeData : {};
+  if (MONTALBAN_PATTERN.test(String(resume.plainText || resume.aiText || ''))) return true;
+  const fields = Array.isArray(resume.fields) ? resume.fields : [];
+  return fields.some((field) => field && typeof field === 'object' &&
+    MONTALBAN_PATTERN.test(String(field.value || '')));
+}
+
+/**
+ * PESO rule (2026-12-09): an applicant who saved a complete Montalban address
+ * in My Account (one of the 11 Rodriguez barangays plus a street address of
+ * at least 5 characters) also qualifies without waiting for an admin.
+ */
+export function profileShowsMontalban(profile) {
+  const municipality = normalizeMunicipality(profile?.municipality || profile?.residency?.municipality);
+  const barangay = normalizeBarangay(profile?.barangay || profile?.residency?.barangay);
+  const address = String(profile?.address || profile?.residency?.address || '').trim();
+  return municipality === 'Rodriguez' && Boolean(barangay) && address.length >= 5;
+}
+
+/**
+ * The status shown to the applicant and admin: an admin decision wins;
+ * otherwise a Montalban address on the resume or in My Account makes the
+ * applicant verified.
+ */
+export function effectiveResidencyStatus(profile) {
+  const status = residencyStatus(profile);
+  if (status === 'verified' || status === 'rejected') return status;
+  return resumeShowsMontalban(profile) || profileShowsMontalban(profile) ? 'verified' : status;
+}
+
+export function residencyBasis(profile) {
+  const status = residencyStatus(profile);
+  if (status === 'verified' || status === 'rejected') return 'admin';
+  if (resumeShowsMontalban(profile)) return 'resume';
+  return profileShowsMontalban(profile) ? 'profile' : 'none';
+}
+
 export function isVerifiedResident(profile) {
+  if (residencyStatus(profile) !== 'rejected' &&
+      (resumeShowsMontalban(profile) || profileShowsMontalban(profile))) return true;
   return residencyStatus(profile) === 'verified' &&
     normalizeMunicipality(profile?.municipality || profile?.residency?.municipality) === 'Rodriguez' &&
     Boolean(normalizeBarangay(profile?.barangay || profile?.residency?.barangay)) &&
