@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -336,7 +335,6 @@ class _AuthPageState extends State<AuthPage> {
           name: fileName,
           size: bytes.length,
           bytes: bytes,
-          extension: extension,
         ),
       );
     } catch (error) {
@@ -596,20 +594,6 @@ class _AuthPageState extends State<AuthPage> {
     return minutes > 0
         ? '${minutes}m ${remainder.toString().padLeft(2, '0')}s'
         : '${remainder}s';
-  }
-
-  static String _verificationSendProblem(Object error) {
-    final code = error is FirebaseAuthException ? error.code : '';
-    return switch (code) {
-      'too-many-requests' =>
-        'Too many verification emails were sent. Wait a few minutes, then '
-            'tap "Resend verification email".',
-      'network-request-failed' =>
-        'No internet connection. Check your connection and try again.',
-      'user-token-expired' || 'requires-recent-login' || 'user-not-found' =>
-        'Your sign-in expired. Use a different account, then sign in again.',
-      _ => 'Please try again in a moment.',
-    };
   }
 
   Future<void> _resendVerificationEmail({bool automatic = false}) async {
