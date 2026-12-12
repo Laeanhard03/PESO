@@ -133,8 +133,12 @@ class PesoGeminiKeyAdminApi implements GeminiKeyManagementApi {
           ? 'Your sign-in session expired. Sign in again.'
           : status == 403
           ? 'Administrator access is required for Gemini key management.'
+          : status == 503 && code == 'gemini_key_encryption_not_ready'
+          ? 'Gemini key storage is not configured on the server. Set GEMINI_KEY_ENCRYPTION_SECRET (base64, 32 bytes) in the API environment, then restart/redeploy.'
+          : status == 503 && code == 'gemini_key_store_unavailable'
+          ? 'Gemini key storage is unavailable. Check the API MongoDB connection, then retry.'
           : status == 503
-          ? 'Gemini key management is not ready. Check secure API configuration.'
+          ? 'Gemini key management is not ready. Check API configuration and MongoDB connection.'
           : status == 400
           ? 'Check the label, submitted key, or confirmation and try again.'
           : 'Gemini key management failed (HTTP $status).';
