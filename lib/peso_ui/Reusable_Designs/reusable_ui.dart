@@ -306,43 +306,29 @@ class GlobalFooter extends StatelessWidget {
 
   Widget _buildOfficialLink(String label, String url) => Padding(
     padding: const EdgeInsets.only(bottom: 15),
-    child: InkWell(
-      onTap: () =>
-          launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
-      child: label == 'Montalban Local Government'
-          ? Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: const Color(0xFFB8E4C9).withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: const Color(0xFFB8E4C9).withValues(alpha: 0.65),
-                ),
+    child: label == 'Montalban Local Government'
+        ? OutlinedButton.icon(
+            onPressed: () =>
+                launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
+            icon: const Icon(Icons.account_balance_outlined, size: 18),
+            label: const Text('Official Montalban LGU Website'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: const Color(0xFFD5F0DF),
+              backgroundColor: const Color(0xFFB8E4C9).withValues(alpha: 0.10),
+              side: BorderSide(
+                color: const Color(0xFFB8E4C9).withValues(alpha: 0.62),
               ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.account_balance_outlined,
-                    color: Color(0xFFB8E4C9),
-                    size: 18,
-                  ),
-                  SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      'Official Montalban LGU Website ?',
-                      style: TextStyle(
-                        color: Color(0xFFB8E4C9),
-                        fontWeight: FontWeight.w800,
-                        decoration: TextDecoration.underline,
-                        decorationColor: Color(0xFFB8E4C9),
-                      ),
-                    ),
-                  ),
-                ],
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
               ),
-            )
-          : Text(
+              textStyle: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+          )
+        : InkWell(
+            onTap: () =>
+                launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
+            child: Text(
               label,
               style: const TextStyle(
                 color: Colors.white70,
@@ -351,7 +337,7 @@ class GlobalFooter extends StatelessWidget {
                 decorationColor: Colors.white70,
               ),
             ),
-    ),
+          ),
   );
 
   Widget _buildFooterContact(IconData icon, String text) {
