@@ -13,6 +13,7 @@ import '../../peso_services/auth_service.dart';
 import '../../peso_services/onboarding_draft_sync.dart';
 import '../../peso_services/applicant_draft_service.dart';
 import '../../peso_services/profile_artifact_service.dart';
+import '../../peso_services/workspace_mode_navigation.dart';
 import '../User/user_ui.dart';
 import 'design_tokens.dart';
 import 'peso_components.dart';
@@ -307,6 +308,7 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
         sourceSaved: sourceSaved,
         warnings: List<String>.unmodifiable(persistenceWarnings),
       );
+      final navigator = Navigator.of(context);
       final noticeOverlay = Overlay.of(context, rootOverlay: true);
       Navigator.pushReplacement(
         context,
@@ -322,6 +324,7 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
                 retryArtifacts: extractionArtifacts,
                 aiExtractionUnavailable: extractionUnavailable,
                 onboardingSourcesSaved: sourceSaved,
+                onSwitchToAdmin: () => replaceWithAdminWorkspace(navigator),
               ),
           transitionDuration: const Duration(milliseconds: 520),
           transitionsBuilder: (context, animation, secondaryAnimation, child) =>

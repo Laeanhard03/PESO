@@ -37,8 +37,7 @@ import '../Reusable_Designs/peso_theme.dart';
 import 'login_ui.dart';
 import 'register_ui.dart';
 import 'privacy_notice.dart';
-import '../Admin/admin_ui.dart';
-import '../User/user_ui.dart';
+import '../../peso_services/workspace_mode_navigation.dart';
 
 enum AuthView { login, register, emailVerification, onboarding }
 
@@ -795,13 +794,12 @@ class _AuthPageState extends State<AuthPage> {
       if (!mounted) return;
       openAdmin = choice == 'admin';
     }
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(
-        builder: (_) =>
-            openAdmin ? const AdminDashboard() : const UserProfile(),
-      ),
-    );
+    final navigator = Navigator.of(context);
+    if (openAdmin) {
+      replaceWithAdminWorkspace(navigator);
+    } else {
+      replaceWithUserWorkspace(navigator);
+    }
   }
 
   /// Registration data inherited by the resume builder, the AI extractor, and

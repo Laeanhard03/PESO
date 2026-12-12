@@ -22,6 +22,9 @@ class AdminProfileSection extends StatefulWidget {
   /// Ends this admin session. Settings and Profile are one page now.
   final Future<void> Function()? onSignOut;
 
+  /// Opens the user-facing workspace without changing this account's role.
+  final VoidCallback? onSwitchToUser;
+
   const AdminProfileSection({
     super.key,
     required this.displayName,
@@ -31,6 +34,7 @@ class AdminProfileSection extends StatefulWidget {
     required this.signInProvider,
     required this.onDeleteAccount,
     this.onSignOut,
+    this.onSwitchToUser,
   });
 
   @override
@@ -186,15 +190,33 @@ class _AdminProfileSectionState extends State<AdminProfileSection> {
                     icon: Icons.admin_panel_settings_outlined,
                   ),
                 ],
-                child: widget.onSignOut == null
+                child: widget.onSignOut == null && widget.onSwitchToUser == null
                     ? null
                     : Align(
                         alignment: Alignment.centerLeft,
-                        child: OutlinedButton.icon(
-                          key: const ValueKey<String>('admin-account-sign-out'),
-                          onPressed: () => widget.onSignOut!(),
-                          icon: const Icon(Icons.logout),
-                          label: const Text('Sign out'),
+                        child: Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          children: [
+                            if (widget.onSwitchToUser != null)
+                              FilledButton.tonalIcon(
+                                key: const ValueKey<String>(
+                                  'admin-switch-to-user-workspace',
+                                ),
+                                onPressed: widget.onSwitchToUser,
+                                icon: const Icon(Icons.person_outline_rounded),
+                                label: const Text('Switch to User'),
+                              ),
+                            if (widget.onSignOut != null)
+                              OutlinedButton.icon(
+                                key: const ValueKey<String>(
+                                  'admin-account-sign-out',
+                                ),
+                                onPressed: () => widget.onSignOut!(),
+                                icon: const Icon(Icons.logout),
+                                label: const Text('Sign out'),
+                              ),
+                          ],
                         ),
                       ),
               ),

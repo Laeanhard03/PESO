@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../peso_services/app_toast.dart';
 
 import '../../peso_services/auth_service.dart';
+import '../../peso_services/peso_role_policy.dart';
 import '../../peso_services/onboarding_prompt_lifecycle.dart';
 import '../../peso_logic/peso_ai_engine.dart';
 import '../../peso_logic/onboarding_ai_evidence.dart';
@@ -67,6 +68,7 @@ class UserProfile extends StatefulWidget {
   final List<ProfileArtifactInput> retryArtifacts;
   final bool aiExtractionUnavailable;
   final bool onboardingSourcesSaved;
+  final VoidCallback? onSwitchToAdmin;
 
   const UserProfile({
     super.key,
@@ -78,6 +80,7 @@ class UserProfile extends StatefulWidget {
     this.retryArtifacts = const [],
     this.aiExtractionUnavailable = false,
     this.onboardingSourcesSaved = true,
+    this.onSwitchToAdmin,
   });
 
   @override
@@ -85,6 +88,9 @@ class UserProfile extends StatefulWidget {
 }
 
 class _UserProfileState extends State<UserProfile> {
+  bool get _isAdministrator =>
+      normalizePesoRole(_accountProfile['role']) == 'admin';
+
   final GlobalKey<SpotlightTourState> _tourKey =
       GlobalKey<SpotlightTourState>();
   final GlobalKey _tourFeedKey = GlobalKey(debugLabel: 'jobseeker-feed-tab');
@@ -2373,6 +2379,8 @@ class _UserProfileState extends State<UserProfile> {
                   await _logoutAndReturnToLanding();
                 } else if (value == 7) {
                   await _openNotifications();
+                } else if (value == 8) {
+                  widget.onSwitchToAdmin?.call();
                 } else {
                   setState(() => _selectedIndex = value);
                 }
@@ -2395,6 +2403,15 @@ class _UserProfileState extends State<UserProfile> {
                     title: Text('My Account'),
                   ),
                 ),
+                if (_isAdministrator && widget.onSwitchToAdmin != null)
+                  const PopupMenuItem(
+                    value: 8,
+                    child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.admin_panel_settings_outlined),
+                      title: Text('Switch to Admin'),
+                    ),
+                  ),
                 const PopupMenuDivider(),
                 PopupMenuItem(
                   value: 6,
@@ -2569,6 +2586,14 @@ class _UserProfileState extends State<UserProfile> {
                 ),
               ),
               SizedBox(width: compactDesktop ? 8 : 15),
+              if (_isAdministrator && widget.onSwitchToAdmin != null)
+                IconButton(
+                  key: const Key('jobseeker-switch-to-admin-workspace'),
+                  tooltip: 'Switch to Admin workspace',
+                  onPressed: widget.onSwitchToAdmin,
+                  icon: const Icon(Icons.admin_panel_settings_outlined),
+                  color: _primary,
+                ),
               IconButton(
                 icon: const Icon(Icons.logout, size: 22),
                 color: Colors.redAccent,

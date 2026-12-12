@@ -65,6 +65,20 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
     return AppOnboarding(onExit: _finishOnboarding);
   }
 
+  void _switchToUserWorkspace() {
+    if (!mounted) return;
+    setState(() {
+      _destination = UserProfile(onSwitchToAdmin: _switchToAdminWorkspace);
+    });
+  }
+
+  void _switchToAdminWorkspace() {
+    if (!mounted) return;
+    setState(() {
+      _destination = AdminDashboard(onSwitchToUser: _switchToUserWorkspace);
+    });
+  }
+
   void _finishOnboarding(OnboardingExit exit) {
     unawaited(OnboardingPreferences.markSeen());
     if (!mounted) return;
@@ -124,8 +138,8 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
       unawaited(OnboardingDraftSync.live.resumeAfterSignIn(user.uid));
       setState(() {
         _destination = role == 'admin'
-            ? const AdminDashboard()
-            : const UserProfile();
+            ? AdminDashboard(onSwitchToUser: _switchToUserWorkspace)
+            : UserProfile(onSwitchToAdmin: _switchToAdminWorkspace);
         _loading = false;
       });
     } on PesoApiException catch (error) {

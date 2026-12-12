@@ -12,7 +12,7 @@ Configure these variables on the backend hosting environment (for example, the V
 - PESO_SMTP_PASS ? SMTP account password or provider-issued SMTP credential.
 - PESO_SMTP_FROM ? optional verified sender address; defaults to PESO_SMTP_USER.
 - PESO_SMTP_SECURE ? optional true/false; when omitted, port 465 uses implicit TLS and other ports do not.
-- PESO_REPORT_EMAIL - required PESO-approved report recipient. The email action stays disabled until explicitly configured.
+- PESO_REPORT_EMAIL - report recipient; set to `pesoprototype@gmail.com` for the PESO prototype.
 
 After adding or changing the variables, redeploy/restart the backend and test using a non-sensitive QA register first. SMTP providers may require a verified sender address or app-specific credential.
 
@@ -23,7 +23,7 @@ For a Gmail sender account, the code defaults to **smtp.gmail.com**, port **465*
 - **PESO_SMTP_USER**: your complete Gmail address (the account that sends the report).
 - **PESO_SMTP_PASS**: a Google App Password created for this app; do not use your normal Google password.
 - **PESO_SMTP_FROM**: optional; normally the same Gmail address as PESO_SMTP_USER.
-- **PESO_REPORT_EMAIL**: required destination. Confirm the address with PESO management before enabling report delivery.
+- **PESO_REPORT_EMAIL**: destination for the admin report; configured as `pesoprototype@gmail.com` for the PESO prototype.
 
 Google requires 2-Step Verification for App Passwords. Visit [Google's official App Password instructions](https://support.google.com/mail/answer/185833?hl=en) while signed into the intended Gmail account, enable 2-Step Verification if needed, and create an app password. If your account is Google Workspace, account policy may disable this option. Keep the generated passcode private and enter it directly into your local private environment or Vercel's sensitive environment-variable field; never paste it into source code, a task note, or this chat.
 
@@ -32,14 +32,14 @@ A SMTP-only starting template is in backend/.env.smtp.example; the existing gene
 
 POST /api/admin/applications/email-report requires a verified Firebase identity with the MongoDB-backed IT Admin role and a healthy MongoDB connection. The server rebuilds the XLSX from live records, attaches it to the email, and responds with success only after sendMail resolves. Missing configuration returns a service-unavailable response; a provider failure returns a generic delivery error without echoing credential values or raw provider details.
 
-The attached workbook contains applicant personal information and screening/application answers. Treat it as confidential, restrict mailbox access, and retain it only according to PESO/LGU records and privacy policies. This code change did not send any report or alter deployment settings.
+The attached workbook contains applicant personal information and screening/application answers. Treat it as confidential, restrict mailbox access, and retain it only according to PESO/LGU records and privacy policies. Configuring recipient addresses does not send a report; SMTP sender credentials must also be present before delivery can work.
 
 ## Send Application to PESO (job seeker)
 
-Each job seeker sends their own application from Outcomes. The backend sends it; the admin only monitors it.
+Each job seeker sends their own application from Outcomes. The backend sends it to `pesoprototype@gmail.com`; the admin only monitors it.
 
 - Uses the same `PESO_SMTP_*` sender settings as above.
-- `PESO_RECIPIENT_EMAIL` — the PESO mailbox that receives applications (required; sending stays off until set).
+- `PESO_RECIPIENT_EMAIL` — the PESO mailbox that receives applications; configured as `pesoprototype@gmail.com` for the PESO prototype.
 - From: `"<Full Name> via JobKonek" <PESO_SMTP_FROM>`; Reply-To: the job seeker's account email. The job seeker's address is never used as From, so Gmail does not mark it as spoofed.
 - Attachments: the job seeker's own saved `<Name>_Resume.pdf` and `<Name>_PESO_Form.pdf` (no Excel).
 - Status per application: Not Yet Sent, Sending, Sent (only after the mail server accepted the PESO address), Failed (with retry). Saved on the application: recipient, subject, time, status, message ID and attempt history.

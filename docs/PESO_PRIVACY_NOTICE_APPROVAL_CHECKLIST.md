@@ -3,7 +3,7 @@
 Date: 2026-10-23
 Source file: `lib/peso_ui/Login_register_pages/privacy_notice.dart`
 Consent endpoint: `PUT /api/account/privacy-consent`
-Current version: `prototype-2026-10-23`
+Current version: `prototype-2026-11-14`
 
 ## Implemented in code
 
