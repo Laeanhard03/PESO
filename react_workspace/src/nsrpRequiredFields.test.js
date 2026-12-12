@@ -214,7 +214,7 @@ test('resume completion requires a verified applicant photo and does not inject 
   const source = await readFile(new URL('./ResumeApp.jsx', import.meta.url), 'utf8');
   assert.match(source, /isVerifiedResumePhoto\(photo, photoValidation\.status\)/);
   assert.match(source, /A verified profile photo is required before generating your resume/);
-  assert.match(source, /disabled=\{isProcessing \|\| isPhotoChecking \|\| !hasVerifiedPhoto\}/);
+  assert.match(source, /disabled=\{isProcessing \|\| waitingForSaved \|\| isPhotoChecking \|\| !hasVerifiedPhoto\}/);
   assert.match(source, /aria-describedby="resume-photo-requirement"/);
   assert.match(source, /const hasVerifiedPhoto = isVerifiedResumePhoto\(photo, photoValidation\.status\)/);
   assert.match(source, /previousPhotoStillVerified/);

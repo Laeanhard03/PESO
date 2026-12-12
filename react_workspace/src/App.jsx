@@ -1718,7 +1718,7 @@ export default function App() {
           </p>
 
           {/* items-end: the Date line sits level with the signature line. */}
-          <div className="flex justify-between items-end px-12 mb-8">
+          <div className="flex justify-between items-end gap-8 px-8 mb-8">
             <div className="flex flex-col items-center w-64">
                 <canvas
                   ref={signatureCanvasRef}

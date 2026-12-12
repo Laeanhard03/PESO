@@ -468,6 +468,15 @@ export default function ResumeApp() {
   const handleCompleteResume = async () => {
     if (submittingRef.current || waitingForSaved) return;
     setSubmitNotice({ tone: '', message: '' });
+    const photoMissing = resumePhotoProblem({ photo, status: photoValidation.status, checking: isPhotoChecking });
+    if (isPhotoChecking || !hasVerifiedPhoto) {
+      setMissingEssentials([photoMissing || {
+        key: 'photo',
+        label: 'A verified profile photo is required before generating your resume.',
+      }]);
+      document.getElementById('resume-photo-controls')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
     // Unedited resume-template examples do not constitute applicant facts.
     const readRealValue = key => {
       const node = document.querySelector(`#resume-node [data-prefill-key="${key}"]`);
@@ -487,9 +496,6 @@ export default function ResumeApp() {
       skills: careerSkills.trim(),
     };
     const missing = validateApplicantEssentials(essentialSnapshot, { nsrp: false });
-    // A resume is not sent without the applicant's own verified photo.
-    const photoMissing = resumePhotoProblem({ photo, status: photoValidation.status, checking: isPhotoChecking });
-    if (photoMissing) missing.unshift(photoMissing);
     if (missing.length) {
       setMissingEssentials(missing);
       // Name and contact are typed on the resume itself: outline those spots.
@@ -500,10 +506,10 @@ export default function ResumeApp() {
         : null;
       resumeKeys.forEach(key => document.querySelectorAll('#resume-node [data-prefill-key="' + key + '"]')
         .forEach(node => node.setAttribute('data-validation-error', '')));
-      const onlyResumeFields = missing.every(item => onResume[item.key] || item.key === 'photo');
-      const target = photoMissing
-        ? document.getElementById('resume-photo-controls')
-        : onlyResumeFields && firstOnResume ? firstOnResume : document.getElementById('resume-applicant-essentials');
+      const onlyResumeFields = missing.every(item => onResume[item.key]);
+      const target = onlyResumeFields && firstOnResume
+        ? firstOnResume
+        : document.getElementById('resume-applicant-essentials');
       target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
@@ -984,8 +990,9 @@ export default function ResumeApp() {
             type="button"
             data-testid="resume-complete-button"
             onClick={handleCompleteResume}
-            disabled={isProcessing || waitingForSaved || isPhotoChecking}
+            disabled={isProcessing || waitingForSaved || isPhotoChecking || !hasVerifiedPhoto}
             aria-busy={isProcessing}
+            aria-describedby="resume-photo-requirement"
             className="w-full min-h-14 bg-green-700 hover:bg-green-800 text-white text-lg font-black rounded-xl shadow-lg shadow-green-900/25 flex items-center justify-center gap-3 disabled:opacity-60 disabled:cursor-not-allowed"
           >
             {isProcessing ? (
