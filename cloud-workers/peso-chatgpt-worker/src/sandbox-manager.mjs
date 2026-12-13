@@ -3,7 +3,7 @@ import { getHostedRuntimeConfig } from './runtime-config.mjs';
 
 const DEFAULT_REGION = 'sin1';
 const DEFAULT_BOOTSTRAP_PORTS = Object.freeze([3099, 6080]);
-const DEFAULT_TIMEOUT_MS = 2_400_000;
+const DEFAULT_TIMEOUT_MS = 45 * 60 * 1000;
 const DEFAULT_HEALTH_ATTEMPTS = 30;
 const DEFAULT_HEALTH_DELAY_MS = 1_000;
 const REMOTE_DESKTOP_USERNAME = 'jobkonek-admin';
