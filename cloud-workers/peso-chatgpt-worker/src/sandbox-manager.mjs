@@ -36,7 +36,7 @@ nohup x11vnc -display "\${DISPLAY:-:99}" -rfbport 5900 -localhost -forever -shar
 echo $! > /dev/shm/peso-chatgpt-x11vnc.pid
 nohup env PYTHONPATH=/vercel/sandbox/provider websockify --web=/usr/share/novnc --web-auth \
   --auth-plugin=websockify_auth.FileBasicHTTPAuth --auth-source=/dev/shm/peso-chatgpt-http-auth \
-  --heartbeat=30 --timeout=900 0.0.0.0:6080 localhost:5900 \
+  --heartbeat=30 --timeout=2700 0.0.0.0:6080 localhost:5900 \
   >/tmp/peso-chatgpt-novnc.log 2>&1 </dev/null &
 echo $! > /dev/shm/peso-chatgpt-websockify.pid
 `;
