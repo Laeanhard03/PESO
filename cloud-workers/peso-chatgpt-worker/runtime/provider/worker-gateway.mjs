@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { createJobkonekMcpClient } from './jobkonek-mcp-client.mjs';
-import { buildJobPrompt as buildNativeMcpPrompt } from '../../src/hosted-prompt.mjs';
+import { buildJobPrompt as buildNativeMcpPrompt } from './hosted-prompt.mjs';
 
 const DEFAULT_MAX_BODY_BYTES = 64 * 1024;
 const DEFAULT_MAX_QUEUE_DEPTH = 4;

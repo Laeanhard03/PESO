@@ -10,6 +10,7 @@ const PROVIDER_FILES = Object.freeze([
   'hosted-controller.cjs',
   'auth.mjs',
   'worker-gateway.mjs',
+  'hosted-prompt.mjs',
   'jobkonek-mcp-client.mjs',
   'runtime-config.mjs',
   'thinking-mode.cjs',
