@@ -39,8 +39,9 @@ import 'login_ui.dart';
 import 'register_ui.dart';
 import 'privacy_notice.dart';
 import '../../peso_services/workspace_mode_navigation.dart';
+import '../User/user_profile_avatar.dart';
 
-enum AuthView { login, register, emailVerification, onboarding }
+enum AuthView { login, register, emailVerification, residency, onboarding }
 
 class AuthPage extends StatefulWidget {
   final bool initialIsLogin;
@@ -90,12 +91,18 @@ class _AuthPageState extends State<AuthPage> with WidgetsBindingObserver {
   bool _verificationForRegistration = false;
   String _verificationEmail = '';
   bool _verificationBusy = false;
+  String? _verificationError;
   Timer? _verificationPollTimer;
   Duration _verificationCooldownRemaining = Duration.zero;
   Timer? _verificationCooldownTimer;
   bool _verificationEmailSent = false;
   String? _verificationEmailError;
   bool _sendingVerification = false;
+  final TextEditingController _residencyAddressController =
+      TextEditingController();
+  String? _residencyBarangay;
+  bool _savingResidency = false;
+  String? _residencyError;
   // Firebase limits how often a verification email can be sent.
   DateTime? _lastVerificationSentAt;
   static const _verificationResendWait = Duration(seconds: 60);
@@ -134,6 +141,7 @@ class _AuthPageState extends State<AuthPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _verificationPollTimer?.cancel();
     _verificationCooldownTimer?.cancel();
+    _residencyAddressController.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -587,6 +595,7 @@ class _AuthPageState extends State<AuthPage> with WidgetsBindingObserver {
       _verificationForRegistration = true;
       _verificationEmailSent = request.verificationEmailSent;
       _verificationEmailError = request.verificationEmailError;
+      _verificationError = null;
       _currentView = AuthView.emailVerification;
     });
     _startVerificationMonitoring();
@@ -600,12 +609,28 @@ class _AuthPageState extends State<AuthPage> with WidgetsBindingObserver {
       _verificationForRegistration = false;
       _verificationEmailSent = false;
       _verificationEmailError = null;
+      _verificationError = null;
       _currentView = AuthView.emailVerification;
     });
     _startVerificationMonitoring(checkImmediately: false);
     // Signing in with an unverified address used to show this screen without
     // sending anything. Send the link right away.
     unawaited(_prepareVerificationEmail());
+  }
+
+  void _requireRegistrationResidency(RegistrationVerificationRequest request) {
+    setState(() {
+      _verificationRequest = request;
+      _registrationIdentity = request.identity;
+      _verificationEmail = request.identity['email'] ?? '';
+      _verificationForRegistration = true;
+      _residencyBarangay = request.identity['barangay'];
+      _residencyAddressController.text = request.identity['address'] ?? '';
+      _residencyError = null;
+      _verificationError = null;
+      _currentView = AuthView.residency;
+    });
+    _stopVerificationMonitoring();
   }
 
   Future<void> _prepareVerificationEmail() async {
@@ -759,70 +784,149 @@ class _AuthPageState extends State<AuthPage> with WidgetsBindingObserver {
         setState(() => _verificationCooldownRemaining = Duration.zero);
       }
 
-      final user = FirebaseAuth.instance.currentUser;
-      if (user == null) throw StateError('No signed-in account was found.');
-      await AuthService.ensureUserProfile(
-        user,
-        firstName: _registrationIdentity['firstName'],
-        lastName: _registrationIdentity['lastName'],
-        phoneNumber: _registrationIdentity['phone'],
-        municipality: _registrationIdentity['municipality'],
-        barangay: _registrationIdentity['barangay'],
-        address: _registrationIdentity['address'],
-      );
-      if (_verificationForRegistration) {
-        final acceptedAt = _verificationRequest?.termsAcceptedAt;
-        final personalDataConsentAt =
-            _verificationRequest?.personalDataConsentAt;
-        if (acceptedAt == null ||
-            acceptedAt.isEmpty ||
-            personalDataConsentAt == null ||
-            personalDataConsentAt.isEmpty) {
-          throw StateError(
-            'Please accept the Terms and Conditions, Privacy Notice and data-processing consent before continuing.',
-          );
-        }
-        await PesoApiClient.savePrivacyConsent(
-          termsAcceptedAt: acceptedAt,
-          personalDataConsentAt: personalDataConsentAt,
-          policyVersion: pesoPrivacyNoticeVersion,
-        );
-      }
-      if (_verificationForRegistration) {
-        if ((_registrationIdentity['barangay'] ?? '').isNotEmpty) {
-          await PesoApiClient.updateProfile({
-            'municipality': 'Montalban',
-            'barangay': _registrationIdentity['barangay'],
-            'address': _registrationIdentity['address'] ?? '',
-          });
-        }
-        await ApplicantDraftService.clear(
-          registrationDraftScope(),
-          'registration',
-        );
-        await _saveRegistrationAvatar(_verificationRequest);
-        if (!mounted) return;
+      if (_verificationForRegistration &&
+          _verificationRequest?.isExistingAccount != true) {
+        // Verification is complete. Collect the municipality-specific address
+        // before making profile, consent, or residency API calls.
         _stopVerificationMonitoring();
         setState(() {
-          _verificationRequest = null;
-          _currentView = AuthView.onboarding;
+          _verificationError = null;
+          _currentView = AuthView.residency;
         });
       } else {
+        final user = FirebaseAuth.instance.currentUser;
+        if (user == null) throw StateError('No signed-in account was found.');
+        await AuthService.ensureUserProfile(
+          user,
+          firstName: _registrationIdentity['firstName'],
+          lastName: _registrationIdentity['lastName'],
+          phoneNumber: _registrationIdentity['phone'],
+        );
         await _openVerifiedUserArea();
         _stopVerificationMonitoring();
       }
     } catch (error) {
       if (mounted) {
-        if (showNotVerifiedMessage) {
-          AppToast.error(context, 'Could not verify your email: $error');
-        } else {
-          debugPrint(
-            '[AUTH] Automatic email verification check failed: $error',
-          );
-        }
+        debugPrint('[AUTH] Email verification refresh failed: $error');
+        final message = error is StateError
+            ? error.message.toString()
+            : error is FirebaseAuthException &&
+                  error.code == 'network-request-failed'
+            ? 'A network issue prevented PESO from refreshing your email status. Check your connection and try again.'
+            : 'PESO could not refresh your email verification status. Check your connection and try again.';
+        setState(() => _verificationError = message);
+        if (showNotVerifiedMessage) AppToast.error(context, message);
       }
     } finally {
       if (mounted) setState(() => _verificationBusy = false);
+    }
+  }
+
+  Future<void> _saveResidencyAndContinue() async {
+    final request = _verificationRequest;
+    final barangay = _residencyBarangay?.trim() ?? '';
+    final address = _residencyAddressController.text.trim();
+    if (request == null) {
+      setState(() {
+        _residencyError =
+            'Your registration details expired. Please sign in and try again.';
+      });
+      return;
+    }
+    if (!pesoRegistrationBarangays.contains(barangay)) {
+      setState(() => _residencyError = 'Choose your barangay in Montalban.');
+      return;
+    }
+    if (address.length < 5) {
+      setState(
+        () => _residencyError =
+            'Enter your house number, street, subdivision or sitio.',
+      );
+      return;
+    }
+
+    setState(() {
+      _savingResidency = true;
+      _residencyError = null;
+    });
+    try {
+      final verified = await AuthService.reloadCurrentUserVerification();
+      if (!verified) {
+        if (!mounted) return;
+        setState(() {
+          _verificationError =
+              'Please verify your email again before saving your address.';
+          _currentView = AuthView.emailVerification;
+        });
+        _startVerificationMonitoring();
+        return;
+      }
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) throw StateError('No signed-in account was found.');
+
+      await AuthService.ensureUserProfile(
+        user,
+        firstName: request.identity['firstName'],
+        lastName: request.identity['lastName'],
+        phoneNumber: request.identity['phone'],
+        municipality: 'Montalban',
+        barangay: barangay,
+        address: address,
+        rethrowOnProfileError: true,
+      );
+
+      final acceptedAt = request.termsAcceptedAt;
+      final personalDataConsentAt = request.personalDataConsentAt;
+      if (acceptedAt == null ||
+          acceptedAt.isEmpty ||
+          personalDataConsentAt == null ||
+          personalDataConsentAt.isEmpty) {
+        throw StateError(
+          'Please accept the Terms and Conditions, Privacy Notice and data-processing consent before continuing.',
+        );
+      }
+      await PesoApiClient.savePrivacyConsent(
+        termsAcceptedAt: acceptedAt,
+        personalDataConsentAt: personalDataConsentAt,
+        policyVersion: pesoPrivacyNoticeVersion,
+      );
+      await PesoApiClient.updateAccountResidency(
+        barangay: barangay,
+        address: address,
+      );
+      await _saveRegistrationAvatar(request);
+      await ApplicantDraftService.clear(
+        registrationDraftScope(),
+        'registration',
+      );
+      if (!mounted) return;
+      setState(() {
+        _registrationIdentity = <String, String>{
+          ...request.identity,
+          'municipality': 'Montalban',
+          'barangay': barangay,
+          'address': address,
+        };
+        _verificationRequest = null;
+        _verificationForRegistration = false;
+        _currentView = AuthView.onboarding;
+      });
+    } catch (error) {
+      debugPrint('[AUTH] Verified account setup failed: $error');
+      if (mounted) {
+        final details = error is PesoApiException
+            ? error.message
+            : error is StateError
+            ? error.message.toString()
+            : 'Please check your connection and try again.';
+        setState(() {
+          _residencyError =
+              'Your email is verified, but account setup could not finish. '
+              'Your address is still here; please try again. $details';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _savingResidency = false);
     }
   }
 
@@ -1067,6 +1171,7 @@ class _AuthPageState extends State<AuthPage> with WidgetsBindingObserver {
       AuthView.login => 'Find work and follow your applications.',
       AuthView.register => 'One account for the JobKonek app and website.',
       AuthView.emailVerification => 'Verify your email to continue.',
+      AuthView.residency => 'Add your Montalban address to continue.',
       AuthView.onboarding => 'Set up your resume and NSRP Form 1.',
     };
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -1397,6 +1502,8 @@ class _AuthPageState extends State<AuthPage> with WidgetsBindingObserver {
           isLight: isLight,
           onSwitchToLogin: () => setState(() => _currentView = AuthView.login),
           onEmailVerificationRequired: _requireRegistrationVerification,
+          onProceedToResidency: _requireRegistrationResidency,
+          onGoogleExistingAccount: () => unawaited(_openVerifiedUserArea()),
           onProceedToOnboarding: (identity) => setState(() {
             _registrationIdentity = identity;
             _currentView = AuthView.onboarding;
@@ -1404,6 +1511,8 @@ class _AuthPageState extends State<AuthPage> with WidgetsBindingObserver {
         );
       case AuthView.emailVerification:
         return _buildEmailVerificationView(pesoGreen, isLight);
+      case AuthView.residency:
+        return _buildResidencyView(pesoGreen, isLight);
       case AuthView.onboarding:
         return _buildOnboardingView(pesoGreen, isLight);
     }
@@ -1439,6 +1548,10 @@ class _AuthPageState extends State<AuthPage> with WidgetsBindingObserver {
             message:
                 'We could not send the verification email. $_verificationEmailError',
           ),
+          const SizedBox(height: 16),
+        ],
+        if (_verificationError != null) ...[
+          PesoNotice(tone: PesoTone.danger, message: _verificationError!),
           const SizedBox(height: 16),
         ],
         if (_verificationCooldownRemaining > Duration.zero) ...[
@@ -1509,6 +1622,102 @@ class _AuthPageState extends State<AuthPage> with WidgetsBindingObserver {
                         : AuthView.login;
                   });
                 },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildResidencyView(Color pesoGreen, bool isLight) {
+    final request = _verificationRequest;
+    final identity = request?.identity ?? const <String, String>{};
+    final photoUrl = request?.profilePhotoUrl ?? '';
+    return Column(
+      key: const ValueKey<String>('registration-residency-step'),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Step 1 of 2', style: PesoType.caption(context)),
+        const SizedBox(height: 8),
+        Text('Your Montalban address', style: PesoType.pageTitle(context)),
+        const SizedBox(height: 8),
+        Text(
+          'Your email is verified. Add your barangay and full address to finish setting up your PESO account.',
+          style: PesoType.body(context),
+        ),
+        const SizedBox(height: 20),
+        if (photoUrl.isNotEmpty || identity['firstName']?.isNotEmpty == true)
+          Row(
+            children: [
+              PesoProfileAvatar(
+                radius: 24,
+                style: request?.avatarStyle ?? 'person',
+                photoBytes: request?.photoBytes,
+                photoUrl: photoUrl,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  [
+                    identity['firstName'] ?? '',
+                    identity['lastName'] ?? '',
+                  ].where((part) => part.isNotEmpty).join(' '),
+                  style: PesoType.label(context),
+                ),
+              ),
+            ],
+          ),
+        if (photoUrl.isNotEmpty || identity['firstName']?.isNotEmpty == true)
+          const SizedBox(height: 20),
+        DropdownButtonFormField<String>(
+          key: const Key('registration-residency-barangay'),
+          initialValue: _residencyBarangay,
+          decoration: pesoInputDecoration(
+            context,
+            label: 'Barangay',
+            icon: Icons.location_city_outlined,
+          ),
+          items: [
+            for (final barangay in pesoRegistrationBarangays)
+              DropdownMenuItem(value: barangay, child: Text(barangay)),
+          ],
+          onChanged: _savingResidency
+              ? null
+              : (value) => setState(() => _residencyBarangay = value),
+        ),
+        const SizedBox(height: 16),
+        TextField(
+          key: const Key('registration-residency-address'),
+          controller: _residencyAddressController,
+          enabled: !_savingResidency,
+          minLines: 2,
+          maxLines: 3,
+          textCapitalization: TextCapitalization.words,
+          textInputAction: TextInputAction.done,
+          decoration: pesoInputDecoration(
+            context,
+            label: 'Full address',
+            icon: Icons.home_outlined,
+            hintText: 'House number, street, subdivision or sitio',
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Municipality: Rodriguez (Montalban), Rizal',
+          style: PesoType.caption(context),
+        ),
+        if (_residencyError != null) ...[
+          const SizedBox(height: 16),
+          PesoNotice(tone: PesoTone.danger, message: _residencyError!),
+        ],
+        const SizedBox(height: 20),
+        PesoButton(
+          key: const Key('registration-residency-continue'),
+          label: 'Save address and continue',
+          icon: Icons.arrow_forward_rounded,
+          loading: _savingResidency,
+          onPressed: _savingResidency ? null : _saveResidencyAndContinue,
+          expand: true,
+          large: true,
         ),
       ],
     );

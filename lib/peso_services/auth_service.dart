@@ -313,8 +313,7 @@ class AuthService {
 
     final storedUid = await PesoAuthSession.getSessionUid();
     final storedToken = await PesoAuthSession.getSessionToken();
-    final ownsStoredToken =
-        storedUid == current.uid && storedToken != null && storedToken.isNotEmpty;
+    final ownsStoredToken = storedUid == current.uid && storedToken != null && storedToken.isNotEmpty;
     if (ownsStoredToken && !forceRefresh) return true;
 
     final platform = kIsWeb ? 'web' : defaultTargetPlatform.name;
@@ -351,6 +350,7 @@ class AuthService {
     String? municipality,
     String? barangay,
     String? address,
+    bool rethrowOnProfileError = false,
   }) async {
     final requestedName = ('${firstName ?? ''} ${lastName ?? ''}').trim();
     final resolvedName = _nonEmpty(
@@ -404,6 +404,7 @@ class AuthService {
               'lastName': resolvedLastName,
             };
     } catch (error) {
+      if (rethrowOnProfileError) rethrow;
       // Firebase has already created/authenticated the identity. An unavailable
       // profile API should not report a false sign-in/registration failure.
       debugPrint(

@@ -174,7 +174,7 @@ test('privacy consent is authenticated, explicit and pinned to the current notic
     personalDataConsent: true,
     termsAcceptedAt: '2026-10-23T00:00:00.000Z',
     personalDataConsentAt: '2026-10-23T00:00:00.000Z',
-    policyVersion: 'prototype-2026-11-14',
+    policyVersion: 'prototype-2026-12-12-local-resume-reader',
   };
   const anonymous = await request('/api/account/privacy-consent', {
     method: 'PUT', body: payload,
@@ -202,7 +202,7 @@ test('privacy consent is authenticated, explicit and pinned to the current notic
   assert.equal(accepted.body.privacyConsent.termsAccepted, true);
   assert.equal(accepted.body.privacyConsent.privacyPolicyRead, true);
   assert.equal(accepted.body.privacyConsent.personalDataConsent, true);
-  assert.equal(accepted.body.privacyConsent.policyVersion, 'prototype-2026-11-14');
+  assert.equal(accepted.body.privacyConsent.policyVersion, 'prototype-2026-12-12-local-resume-reader');
   assert.equal(accepted.body.privacyConsent.termsAcceptedAt, payload.termsAcceptedAt);
   assert.equal(accepted.body.privacyConsent.personalDataConsentAt, payload.personalDataConsentAt);
   assert.ok(accepted.body.privacyConsent.acceptedAt);

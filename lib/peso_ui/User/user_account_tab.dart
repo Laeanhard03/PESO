@@ -742,6 +742,7 @@ class _UserAccountTabState extends State<UserAccountTab> {
             radius: radius,
             style: widget.profile['avatarStyle']?.toString() ?? 'person',
             photoBytes: widget.photoBytes,
+            photoUrl: widget.profile['photoURL']?.toString(),
           ),
         ),
         Positioned(
@@ -1286,6 +1287,7 @@ class _UserAccountTabState extends State<UserAccountTab> {
                 radius: 30,
                 style: widget.profile['avatarStyle']?.toString() ?? 'person',
                 photoBytes: widget.photoBytes,
+                photoUrl: widget.profile['photoURL']?.toString(),
               ),
               const SizedBox(width: 14),
               Expanded(

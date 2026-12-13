@@ -89,16 +89,7 @@ void main() {
         ),
       ),
     );
-    // Residency is mandatory before OAuth; fill real required fields first.
-    await tester.enterText(
-      find.byType(TextField).at(4),
-      'Block 3 Lot 5, Montalban',
-    );
-    await tester.ensureVisible(find.byKey(const Key('registration-barangay')));
-    await tester.tap(find.byKey(const Key('registration-barangay')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Balite').last);
-    await tester.pumpAndSettle();
+    // Google provides the verified identity; residency is collected after it.
     await acceptRegistrationConsent(tester);
     await tester.ensureVisible(find.text('Continue with Google'));
     await tester.tap(find.text('Continue with Google'));

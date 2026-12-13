@@ -73,4 +73,45 @@ void main() {
     );
     expect(source, contains('widget.onEmailVerificationRequired('));
   });
+
+  test('verified registration advances to residency and exposes setup failures there', () {
+    final source = File('lib/peso_ui/Login_register_pages/auth_ui.dart')
+        .readAsStringSync();
+    final verificationStart = source.indexOf(
+      'Future<void> _verifyAndContinue({',
+    );
+    final verificationEnd = source.indexOf(
+      'Future<void> _saveResidencyAndContinue() async {',
+      verificationStart,
+    );
+    expect(verificationStart, isNonNegative);
+    expect(verificationEnd, greaterThan(verificationStart));
+    final verification = source.substring(verificationStart, verificationEnd);
+
+    final residencyStart = source.indexOf(
+      'Future<void> _saveResidencyAndContinue() async {',
+    );
+    final residencyEnd = source.indexOf(
+      'Future<void> _saveRegistrationAvatar(',
+      residencyStart,
+    );
+    expect(residencyStart, isNonNegative);
+    expect(residencyEnd, greaterThan(residencyStart));
+    final residency = source.substring(residencyStart, residencyEnd);
+
+    expect(
+      source,
+      contains(
+        'enum AuthView { login, register, emailVerification, residency, onboarding }',
+      ),
+    );
+    expect(verification, contains('_currentView = AuthView.residency;'));
+    expect(verification, isNot(contains('PesoApiClient.savePrivacyConsent(')));
+    expect(residency, contains('PesoApiClient.savePrivacyConsent('));
+    expect(residency, contains('PesoApiClient.updateAccountResidency('));
+    expect(
+      residency,
+      contains('Your email is verified, but account setup could not finish'),
+    );
+  });
 }

@@ -957,6 +957,7 @@ function profileFromIdentity(identity, requested = {}, legacy = null) {
     lastName: String(fieldsFromClient.lastName || old.lastName || parts.slice(1).join(' ') || ''),
     phoneNumber: identity.phoneNumber || fieldsFromClient.phoneNumber || old.phoneNumber || '',
     photoURL: identity.picture || old.photoURL || '',
+    avatarStyle: identity.picture ? 'photo' : 'person',
     providerIds: identity.signInProvider ? [identity.signInProvider] : (old.providerIds || []),
     emailVerified: identity.emailVerified === true,
     phoneVerified: Boolean(identity.phoneNumber || old.phoneVerified),
@@ -2011,7 +2012,7 @@ app.post('/api/session/logout', requireAuth, requireMongo, async (req, res, next
 
 app.put('/api/account/privacy-consent', requireAuth, requireMongo, async (req, res, next) => {
   try {
-    const policyVersion = 'prototype-2026-11-14';
+    const policyVersion = 'prototype-2026-12-12-local-resume-reader';
     if (req.body?.policyVersion !== policyVersion) {
       return res.status(409).json({ ok: false, error: 'privacy_policy_version_mismatch', requiredPolicyVersion: policyVersion });
     }

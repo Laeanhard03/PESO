@@ -8,7 +8,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 
-import '../../peso_services/peso_api_client.dart';
 import '../User/user_profile_avatar.dart';
 
 import '../../peso_services/app_toast.dart';
@@ -32,8 +31,10 @@ class RegisterForm extends StatefulWidget {
   /// the AI extractor, and the NSRP form inherit the registered applicant's
   /// names (and contact values) instead of asking for them again.
   final ValueChanged<Map<String, String>> onProceedToOnboarding;
+  final ValueChanged<RegistrationVerificationRequest>? onProceedToResidency;
   final ValueChanged<RegistrationVerificationRequest>
   onEmailVerificationRequired;
+  final VoidCallback? onGoogleExistingAccount;
 
   const RegisterForm({
     super.key,
@@ -42,7 +43,9 @@ class RegisterForm extends StatefulWidget {
     required this.onSwitchToLogin,
     this.googleSignIn,
     required this.onProceedToOnboarding,
+    this.onProceedToResidency,
     required this.onEmailVerificationRequired,
+    this.onGoogleExistingAccount,
   });
 
   @override
@@ -59,6 +62,8 @@ class RegistrationVerificationRequest {
     this.verificationEmailError,
     this.termsAcceptedAt,
     this.personalDataConsentAt,
+    this.profilePhotoUrl = '',
+    this.isExistingAccount = false,
   });
 
   final Map<String, String> identity;
@@ -69,7 +74,23 @@ class RegistrationVerificationRequest {
   final String? verificationEmailError;
   final String? termsAcceptedAt;
   final String? personalDataConsentAt;
+  final String profilePhotoUrl;
+  final bool isExistingAccount;
 }
+
+const pesoRegistrationBarangays = <String>[
+  'Balite',
+  'Burgos',
+  'Geronimo',
+  'Macabud',
+  'Manggahan',
+  'Mascap',
+  'Puray',
+  'Rosario',
+  'San Isidro',
+  'San Jose',
+  'San Rafael',
+];
 
 class _GoogleShimmer extends StatefulWidget {
   const _GoogleShimmer({required this.enabled, required this.child});
@@ -174,7 +195,6 @@ class _RegisterFormState extends State<RegisterForm> {
       GlobalKey<SpotlightTourState>();
   final GlobalKey _nameTourKey = GlobalKey(debugLabel: 'register-first-name');
   final GlobalKey _emailTourKey = GlobalKey(debugLabel: 'register-email');
-  final GlobalKey _barangayTourKey = GlobalKey(debugLabel: 'register-barangay');
   final GlobalKey _consentTourKey = GlobalKey(debugLabel: 'register-consent');
   final GlobalKey _actionTourKey = GlobalKey(
     debugLabel: 'register-next-button',
@@ -193,7 +213,6 @@ class _RegisterFormState extends State<RegisterForm> {
   final TextEditingController _firstNameController = TextEditingController();
   final TextEditingController _lastNameController = TextEditingController();
   final TextEditingController _phoneController = TextEditingController();
-  final TextEditingController _addressController = TextEditingController();
   Timer? _draftTimer;
   bool _restoring = false;
   String _lastRestoreEmail = '';
@@ -209,7 +228,6 @@ class _RegisterFormState extends State<RegisterForm> {
       _firstNameController,
       _lastNameController,
       _phoneController,
-      _addressController,
     ]) {
       controller.addListener(_onRegistrationEdited);
     }
@@ -262,13 +280,6 @@ class _RegisterFormState extends State<RegisterForm> {
         if (_phoneController.text.isEmpty) {
           _phoneController.text = stored['phone']?.toString() ?? '';
         }
-        if (_addressController.text.isEmpty) {
-          _addressController.text = stored['address']?.toString() ?? '';
-        }
-        final savedBarangay = stored['barangay']?.toString() ?? '';
-        if (_barangay == null && barangays.contains(savedBarangay)) {
-          _barangay = savedBarangay;
-        }
         _restoring = false;
       }
     }
@@ -281,8 +292,6 @@ class _RegisterFormState extends State<RegisterForm> {
           'firstName': _firstNameController.text.trim(),
           'lastName': _lastNameController.text.trim(),
           'phone': _phoneController.text.trim(),
-          'barangay': _barangay ?? '',
-          'address': _addressController.text.trim(),
           'draftUpdatedAt': DateTime.now().toUtc().toIso8601String(),
         },
       );
@@ -292,20 +301,6 @@ class _RegisterFormState extends State<RegisterForm> {
     }
   }
 
-  static const barangays = <String>[
-    'Balite',
-    'Burgos',
-    'Geronimo',
-    'Macabud',
-    'Manggahan',
-    'Mascap',
-    'Puray',
-    'Rosario',
-    'San Isidro',
-    'San Jose',
-    'San Rafael',
-  ];
-  String? _barangay;
   bool _isLoading = false;
   bool _googlePending = false;
   int _googleRequestId = 0;
@@ -326,7 +321,6 @@ class _RegisterFormState extends State<RegisterForm> {
     _firstNameController.dispose();
     _lastNameController.dispose();
     _phoneController.dispose();
-    _addressController.dispose();
     super.dispose();
   }
 
@@ -431,30 +425,6 @@ class _RegisterFormState extends State<RegisterForm> {
     }
   }
 
-  Future<void> _persistRegistrationAvatar() async {
-    if (_pendingPhoto == null && _avatarStyle == 'person') return;
-    try {
-      if (_pendingPhoto != null) {
-        await PesoApiClient.uploadArtifact(
-          fileName: _pendingPhotoName ?? 'profile.jpg',
-          category: 'profile_photo',
-          mimeType: (_pendingPhotoName ?? '').toLowerCase().endsWith('.png')
-              ? 'image/png'
-              : 'image/jpeg',
-          bytes: _pendingPhoto!,
-        );
-      } else {
-        await PesoApiClient.updateProfile({'avatarStyle': _avatarStyle});
-      }
-    } catch (error) {
-      if (mounted) {
-        _showMessage(
-          'Account created, but the avatar could not be saved: $error. You can update it in My Account.',
-        );
-      }
-    }
-  }
-
   Future<void> _showPolicyDialog(String title, String body) async {
     await showDialog<void>(
       context: context,
@@ -523,14 +493,6 @@ class _RegisterFormState extends State<RegisterForm> {
       _showPasswordMismatch();
       return;
     }
-    if (_barangay == null ||
-        !barangays.contains(_barangay) ||
-        _addressController.text.trim().length < 5) {
-      _showMessage(
-        'Select your Montalban barangay and enter your complete address. PESO will verify residency.',
-      );
-      return;
-    }
     if (_tourKey.currentState?.isShowing ?? false) {
       _tourKey.currentState?.finish();
     }
@@ -589,14 +551,6 @@ class _RegisterFormState extends State<RegisterForm> {
       return;
     }
 
-    if (_barangay == null ||
-        !barangays.contains(_barangay) ||
-        _addressController.text.trim().length < 5) {
-      _showMessage(
-        'Choose your barangay and provide your full Montalban address.',
-      );
-      return;
-    }
     setState(() => _isLoading = true);
     try {
       final phoneNumber = _phoneController.text.trim().isEmpty
@@ -634,8 +588,6 @@ class _RegisterFormState extends State<RegisterForm> {
             'email': email,
             'phone': phoneNumber,
             'municipality': 'Montalban',
-            'barangay': _barangay!,
-            'address': _addressController.text.trim(),
           },
           avatarStyle: _avatarStyle,
           photoBytes: _pendingPhoto,
@@ -671,25 +623,27 @@ class _RegisterFormState extends State<RegisterForm> {
       return;
     }
     if (_isLoading) return;
-    if (_barangay == null ||
-        !barangays.contains(_barangay) ||
-        _addressController.text.trim().length < 5) {
-      _showMessage(
-        'Select your barangay and enter your full address before Google sign-in.',
-      );
-      return;
-    }
     final requestId = ++_googleRequestId;
     setState(() {
       _isLoading = true;
       _googlePending = true;
     });
     try {
-      await (widget.googleSignIn?.call() ?? AuthService.signInWithGoogle());
+      UserCredential? credential;
+      if (widget.googleSignIn != null) {
+        await widget.googleSignIn!.call();
+      } else {
+        credential = await AuthService.signInWithGoogle();
+      }
       // Closing or cancelling the popup must not navigate later.
       if (!mounted || requestId != _googleRequestId) return;
-      final user = FirebaseAuth.instance.currentUser;
-      if (user != null && !user.emailVerified) {
+      final user = FirebaseAuth.instance.currentUser ?? credential?.user;
+      if (user == null) {
+        throw StateError('Google sign-in did not return an account.');
+      }
+      final isExistingAccount =
+          credential?.additionalUserInfo?.isNewUser == false;
+      if (!user.emailVerified) {
         String? verificationError;
         try {
           await AuthService.sendEmailVerification();
@@ -699,48 +653,36 @@ class _RegisterFormState extends State<RegisterForm> {
         final consentAcceptedAt = DateTime.now().toUtc().toIso8601String();
         widget.onEmailVerificationRequired(
           RegistrationVerificationRequest(
-            identity: _identityFromFirebaseUser(),
-            avatarStyle: _avatarStyle,
-            photoBytes: _pendingPhoto,
-            photoName: _pendingPhotoName,
+            identity: _identityFromFirebaseUser(user),
+            avatarStyle: (user.photoURL ?? '').isNotEmpty ? 'photo' : 'person',
             verificationEmailSent: verificationError == null,
             termsAcceptedAt: consentAcceptedAt,
             personalDataConsentAt: consentAcceptedAt,
             verificationEmailError: verificationError,
+            profilePhotoUrl: user.photoURL ?? '',
+            isExistingAccount: isExistingAccount,
           ),
         );
       } else if (mounted && requestId == _googleRequestId) {
-        if (user != null) {
-          await AuthService.ensureUserProfile(
-            user,
-            municipality: 'Montalban',
-            barangay: _barangay,
-          );
-          try {
-            await PesoApiClient.updateAccountResidency(
-              barangay: _barangay!,
-              address: _addressController.text.trim(),
-            );
-          } catch (_) {
-            if (mounted) {
-              _showMessage(
-                'Signed in, but your residency details need synchronization.',
-              );
-            }
-          }
+        if (isExistingAccount) {
+          await AuthService.ensureUserProfile(user);
+          widget.onGoogleExistingAccount?.call();
+          return;
         }
         final consentAcceptedAt = DateTime.now().toUtc().toIso8601String();
-        await PesoApiClient.savePrivacyConsent(
+        final request = RegistrationVerificationRequest(
+          identity: _identityFromFirebaseUser(user),
+          avatarStyle: (user.photoURL ?? '').isNotEmpty ? 'photo' : 'person',
           termsAcceptedAt: consentAcceptedAt,
           personalDataConsentAt: consentAcceptedAt,
-          policyVersion: pesoPrivacyNoticeVersion,
+          profilePhotoUrl: user.photoURL ?? '',
         );
-        await _persistRegistrationAvatar();
-        await ApplicantDraftService.clear(
-          registrationDraftScope(),
-          'registration',
-        );
-        widget.onProceedToOnboarding(_identityFromFirebaseUser());
+        final proceedToResidency = widget.onProceedToResidency;
+        if (proceedToResidency != null) {
+          proceedToResidency(request);
+        } else {
+          widget.onProceedToOnboarding(request.identity);
+        }
       }
     } catch (error) {
       if (mounted && requestId == _googleRequestId) {
@@ -758,9 +700,8 @@ class _RegisterFormState extends State<RegisterForm> {
 
   /// Google sign-up does not type a name, so inherit the Google profile name
   /// that AuthService stored on the Firebase account.
-  Map<String, String> _identityFromFirebaseUser() {
-    final user = FirebaseAuth.instance.currentUser;
-    final parts = (user?.displayName ?? '')
+  Map<String, String> _identityFromFirebaseUser(User user) {
+    final parts = (user.displayName ?? '')
         .trim()
         .split(RegExp(r'\s+'))
         .where((part) => part.isNotEmpty)
@@ -768,11 +709,10 @@ class _RegisterFormState extends State<RegisterForm> {
     return <String, String>{
       'firstName': parts.isNotEmpty ? parts.first : '',
       'lastName': parts.length > 1 ? parts.sublist(1).join(' ') : '',
-      'email': (user?.email ?? '').trim(),
-      'phone': (user?.phoneNumber ?? '').trim(),
+      'email': (user.email ?? '').trim(),
+      'phone': (user.phoneNumber ?? '').trim(),
       'municipality': 'Montalban',
-      'barangay': _barangay ?? '',
-      'address': _addressController.text.trim(),
+      'photoURL': user.photoURL ?? '',
     };
   }
 
@@ -837,11 +777,6 @@ class _RegisterFormState extends State<RegisterForm> {
                 description: 'We send verification to this address. Make sure the spelling is correct.',
               ),
               SpotlightStep(
-                target: _barangayTourKey,
-                title: 'Choose your Montalban barangay',
-                description: 'Select your real barangay and complete your residential address. PESO reviews residency separately.',
-              ),
-              SpotlightStep(
                 target: _consentTourKey,
                 title: 'Read the privacy and consent notices',
                 description: 'Review the Terms and Privacy Notice. The two consent checkboxes must be accepted before proceeding.',
@@ -849,7 +784,7 @@ class _RegisterFormState extends State<RegisterForm> {
               SpotlightStep(
                 target: _actionTourKey,
                 title: 'Continue to your profile photo',
-                description: 'When your required information is valid, this takes you to the next registration stage.',
+                description: 'After account details, add a profile picture. Residency details are collected after email verification.',
               ),
             ]
           : [
@@ -949,40 +884,6 @@ class _RegisterFormState extends State<RegisterForm> {
                   'Philippine numbers are automatically formatted with +63.',
             ),
             const SizedBox(height: 16),
-            KeyedSubtree(
-              key: _barangayTourKey,
-              child: DropdownButtonFormField<String>(
-                key: const Key('registration-barangay'),
-                initialValue: _barangay,
-                isExpanded: true,
-                dropdownColor: context.pesoRaisedSurface,
-                borderRadius: BorderRadius.circular(PesoTokens.radiusMD),
-                style: TextStyle(
-                  color: context.pesoTextPrimary,
-                  fontSize: 15.5,
-                ),
-                decoration: pesoInputDecoration(
-                  context,
-                  label: 'Barangay (required)',
-                  icon: Icons.location_on_outlined,
-                  helperText: 'Your barangay in Montalban, Rizal. Selecting a barangay does not verify residency. PESO must review eligibility.',
-                ),
-                items: barangays
-                    .map(
-                      (name) =>
-                          DropdownMenuItem(value: name, child: Text(name)),
-                    )
-                    .toList(),
-                onChanged: (value) => setState(() => _barangay = value),
-              ),
-            ),
-            const SizedBox(height: 16),
-            _buildTextField(
-              'Full address in Montalban, Rizal',
-              Icons.home_outlined,
-              _addressController,
-            ),
-            const SizedBox(height: 10),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

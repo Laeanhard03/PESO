@@ -110,6 +110,7 @@ Future<void> _openPublicPdfSource(String? value) async {
 class UserJobFeedTab extends StatelessWidget {
   final String userName;
   final Uint8List? profilePhotoBytes;
+  final String? profilePhotoUrl;
   final String avatarStyle;
   final List<Map<String, dynamic>> events;
   final bool eventsLoading;
@@ -153,6 +154,7 @@ class UserJobFeedTab extends StatelessWidget {
     super.key,
     required this.userName,
     this.profilePhotoBytes,
+    this.profilePhotoUrl,
     this.avatarStyle = 'person',
     this.events = const [],
     this.eventsLoading = false,
@@ -1292,6 +1294,7 @@ class UserJobFeedTab extends StatelessWidget {
                         key: const Key('job-feed-profile-avatar'),
                         style: avatarStyle,
                         photoBytes: profilePhotoBytes,
+                        photoUrl: profilePhotoUrl,
                         radius: compact ? 19 : 22,
                       ),
                     ),

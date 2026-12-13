@@ -2506,6 +2506,7 @@ class _UserProfileState extends State<UserProfile> {
                   radius: 15,
                   style: _accountProfile['avatarStyle']?.toString() ?? 'person',
                   photoBytes: _profilePhotoBytes,
+                  photoUrl: _accountProfile['photoURL']?.toString(),
                 ),
               ),
               onSelected: (value) async {
@@ -2713,6 +2714,7 @@ class _UserProfileState extends State<UserProfile> {
                               _accountProfile['avatarStyle']?.toString() ??
                               'person',
                           photoBytes: _profilePhotoBytes,
+                          photoUrl: _accountProfile['photoURL']?.toString(),
                         ),
                       ),
                     ],
@@ -3022,6 +3024,7 @@ class _UserProfileState extends State<UserProfile> {
     return UserJobFeedTab(
       userName: _userName,
       profilePhotoBytes: _profilePhotoBytes,
+      profilePhotoUrl: _accountProfile['photoURL']?.toString(),
       avatarStyle: _accountProfile['avatarStyle']?.toString() ?? 'person',
       events: _pesoEvents,
       eventsLoading: _eventsLoading,

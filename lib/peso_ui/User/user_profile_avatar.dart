@@ -24,22 +24,44 @@ class PesoProfileAvatar extends StatelessWidget {
     super.key,
     this.style = 'person',
     this.photoBytes,
+    this.photoUrl,
     this.radius = 26,
   });
   final String style;
   final Uint8List? photoBytes;
+  final String? photoUrl;
   final double radius;
 
   @override
   Widget build(BuildContext context) {
-    final photo =
+    final photoBytesAvailable =
         style == 'photo' && photoBytes != null && photoBytes!.isNotEmpty;
+    final photoUri = Uri.tryParse(photoUrl ?? '');
+    final safePhotoUrl =
+        style == 'photo' &&
+        photoUri != null &&
+        photoUri.scheme == 'https' &&
+        (photoUri.host == 'googleusercontent.com' ||
+            photoUri.host.endsWith('.googleusercontent.com'));
     return CircleAvatar(
       radius: radius,
       backgroundColor: const Color(0xFFDBF0E1),
       foregroundColor: const Color(0xFF006D37),
-      backgroundImage: photo ? MemoryImage(photoBytes!) : null,
-      child: photo ? null : Icon(pesoAvatarIcon(style), size: radius * 1.1),
+      backgroundImage: photoBytesAvailable ? MemoryImage(photoBytes!) : null,
+      child: photoBytesAvailable
+          ? null
+          : safePhotoUrl
+          ? ClipOval(
+              child: Image.network(
+                photoUrl!,
+                width: radius * 2,
+                height: radius * 2,
+                fit: BoxFit.cover,
+                errorBuilder: (context, error, stackTrace) =>
+                    Icon(pesoAvatarIcon(style), size: radius * 1.1),
+              ),
+            )
+          : Icon(pesoAvatarIcon(style), size: radius * 1.1),
     );
   }
 }
