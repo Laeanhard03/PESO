@@ -3429,7 +3429,7 @@ class _UserProfileState extends State<UserProfile> {
       } finally {
         // Let users actually see that a request happened, even when it is fast.
         // This is an indeterminate spinner, never fabricated progress or scoring.
-        final remaining = const Duration(milliseconds: 950) - clock.elapsed;
+        final remaining = const Duration(milliseconds: 400) - clock.elapsed;
         if (remaining > Duration.zero) await Future<void>.delayed(remaining);
         progress.remove();
         progress.dispose();

@@ -104,7 +104,7 @@ class FadeSlideEntrance extends StatefulWidget {
     super.key,
     required this.child,
     this.delayMs = 0,
-    this.duration = const Duration(milliseconds: 480),
+    this.duration = const Duration(milliseconds: 320),
   });
 
   @override
@@ -129,7 +129,8 @@ class _FadeSlideEntranceState extends State<FadeSlideEntrance>
   @override
   void initState() {
     super.initState();
-    Future.delayed(Duration(milliseconds: widget.delayMs), () {
+    // Stagger stays short so content never feels like it is lagging.
+    Future.delayed(Duration(milliseconds: (widget.delayMs * 0.4).round()), () {
       if (mounted) _controller.forward();
     });
   }
@@ -163,7 +164,7 @@ class AnimatedCounterText extends StatefulWidget {
     required this.style,
     this.prefix = '',
     this.suffix = '',
-    this.duration = const Duration(milliseconds: 900),
+    this.duration = const Duration(milliseconds: 600),
   });
 
   @override
@@ -3865,6 +3866,42 @@ class _DoleSprsExportSectionState extends State<DoleSprsExportSection> {
 
   final Set<int> _handedOff = {};
   bool _sendingEmail = false;
+  Map<String, dynamic>? _drive;
+
+  Future<void> _loadDriveStatus() async {
+    try {
+      final response = await PesoApiClient.adminDriveSyncStatus();
+      final drive = response['drive'];
+      if (mounted && drive is Map) {
+        setState(() => _drive = Map<String, dynamic>.from(drive));
+      }
+    } catch (_) {
+      // The status line simply stays hidden when it cannot be loaded.
+    }
+  }
+
+  Future<void> _openDriveFolder() async {
+    final url =
+        _drive?['folderUrl']?.toString() ?? _drive?['fileUrl']?.toString();
+    if (url == null || url.isEmpty) return;
+    await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+  }
+
+  String _driveStatusText() {
+    final drive = _drive;
+    if (drive == null) return '';
+    if (drive['configured'] != true) {
+      return 'Google Drive: not set up yet';
+    }
+    final saved = DateTime.tryParse(drive['lastSyncedAt']?.toString() ?? '');
+    final failed = drive['lastResult'] == 'failed';
+    final when = saved == null
+        ? 'not saved yet'
+        : 'last saved ${MaterialLocalizations.of(context).formatShortDate(saved.toLocal())} '
+              '${TimeOfDay.fromDateTime(saved.toLocal()).format(context)}';
+    return 'Google Drive: updates automatically · $when'
+        '${failed ? ' · last attempt failed' : ''}';
+  }
 
   Future<void> _viewExcelOnline() async {
     await showDialog<void>(
@@ -3881,9 +3918,20 @@ class _DoleSprsExportSectionState extends State<DoleSprsExportSection> {
       if (!mounted) return;
       final recipient =
           response['recipient']?.toString() ?? 'the configured PESO email';
+      final drive = response['drive'];
+      final savedToDrive = drive is Map && drive['ok'] == true;
+      final driveNotSetUp =
+          drive is! Map || drive['error'] == 'drive_sync_not_configured';
+      unawaited(_loadDriveStatus());
       AppToast.show(
         context,
-        'Excel report sent to $recipient.',
+        savedToDrive
+            ? 'Excel report sent to $recipient and saved to Google Drive.'
+            : driveNotSetUp
+            ? 'Excel report sent to $recipient.'
+            : 'Excel report sent to $recipient. '
+                  'Google Drive was not updated: '
+                  '${drive['message'] ?? 'unknown error'}',
         kind: AppToastKind.success,
         icon: Icons.mark_email_read_outlined,
       );
@@ -3933,6 +3981,7 @@ class _DoleSprsExportSectionState extends State<DoleSprsExportSection> {
   void initState() {
     super.initState();
     // No longer pre-filtering to matched only; all applicants are shown sorted.
+    _loadDriveStatus();
   }
 
   @override
@@ -4014,6 +4063,26 @@ class _DoleSprsExportSectionState extends State<DoleSprsExportSection> {
                         ),
                       ),
                     ),
+                    if ((_drive?['folderUrl']?.toString() ?? '').isNotEmpty)
+                      OutlinedButton.icon(
+                        key: const Key('admin-open-drive-folder'),
+                        onPressed: _openDriveFolder,
+                        icon: const Icon(Icons.add_to_drive_outlined, size: 15),
+                        label: const Text(
+                          'Open Google Drive',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: _C.primary,
+                          side: const BorderSide(color: _C.primary),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
                     // Secondary: Handoff to PESO Admin (behavior unchanged)
                     OutlinedButton.icon(
                       onPressed: _handoff,
@@ -4038,6 +4107,30 @@ class _DoleSprsExportSectionState extends State<DoleSprsExportSection> {
               ],
             ),
           ),
+          if (_drive?['configured'] == true) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Icon(
+                  _drive?['lastResult'] == 'failed'
+                      ? Icons.cloud_off_outlined
+                      : Icons.cloud_done_outlined,
+                  size: 15,
+                  color: _drive?['lastResult'] == 'failed'
+                      ? Colors.orange.shade800
+                      : _C.slate500,
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    _driveStatusText(),
+                    key: const Key('admin-drive-sync-status'),
+                    style: const TextStyle(fontSize: 12, color: _C.slate600),
+                  ),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 20),
           // Candidate cards: ALL applicants sorted matched-first, using Column with proper spacing
           ..._sortedApplicants.map(

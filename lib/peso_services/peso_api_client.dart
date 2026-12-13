@@ -824,6 +824,22 @@ class PesoApiClient {
     timeout: const Duration(seconds: 90),
   );
 
+  /// Status of the Excel copy kept in the PESO Google Drive folder. The backend
+  /// refreshes it automatically after registrations, profile/NSRP edits and
+  /// applications.
+  static Future<Map<String, dynamic>> adminDriveSyncStatus() => _request(
+    'GET',
+    '/api/admin/applications/drive-sync',
+    timeout: const Duration(seconds: 30),
+  );
+
+  /// Re-saves the Excel to Google Drive right now.
+  static Future<Map<String, dynamic>> adminDriveSyncNow() => _request(
+    'POST',
+    '/api/admin/applications/drive-sync',
+    timeout: const Duration(seconds: 120),
+  );
+
   /// Returns a short-lived signed URL that opens the DOLE SPRS Excel workbook in
   /// a browser tab. The workbook is rebuilt from the database on every open.
   static Future<Map<String, dynamic>> adminCreateExportLink() => _request(

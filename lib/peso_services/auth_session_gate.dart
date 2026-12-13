@@ -209,12 +209,21 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
         ? null
         : (_problem == null ? _destination : null);
     if (!_inApp) {
-      // Website in a browser: unchanged plain loading, no splash.
-      if (_loading) {
-        return const Scaffold(body: Center(child: CircularProgressIndicator()));
-      }
-      if (ready != null) return ready;
-      return _problemScreen();
+      // Website in a browser: no splash. The branded loader matches the HTML
+      // loader in web/index.html, so the hand-off is seamless, and the page
+      // fades in instead of popping.
+      final Widget web = _loading
+          ? const _WebLoadingScreen()
+          : ready ?? _problemScreen();
+      return AnimatedSwitcher(
+        duration: const Duration(milliseconds: 260),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        child: KeyedSubtree(
+          key: ValueKey<Object>(_loading ? 'loading' : web.runtimeType),
+          child: web,
+        ),
+      );
     }
     final Widget screen =
         (_loading || (ready != null && !_splashShownLongEnough))
@@ -270,6 +279,79 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Website loading state while a saved sign-in is restored. Mirrors the
+/// HTML loader (logo, name, sliding brand bar) instead of a bare spinner.
+class _WebLoadingScreen extends StatelessWidget {
+  const _WebLoadingScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Scaffold(
+      backgroundColor: dark ? const Color(0xFF0E1512) : const Color(0xFFF1F8F4),
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 96,
+              height: 96,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white,
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF006D37).withValues(alpha: 0.18),
+                    blurRadius: 30,
+                    offset: const Offset(0, 10),
+                  ),
+                ],
+              ),
+              child: ClipOval(
+                child: Image.asset(
+                  'lib/assets/peso_app_icon.png',
+                  fit: BoxFit.cover,
+                ),
+              ),
+            ),
+            const SizedBox(height: 22),
+            Text(
+              'PESO JobKonek',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: dark ? const Color(0xFFE7F2EB) : const Color(0xFF00321A),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Loading your workspace…',
+              style: TextStyle(
+                fontSize: 13,
+                color: dark ? const Color(0xFFA9BDB1) : const Color(0xFF4B5B52),
+              ),
+            ),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: 168,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(99),
+                child: LinearProgressIndicator(
+                  minHeight: 4,
+                  color: const Color(0xFF006D37),
+                  backgroundColor: dark
+                      ? const Color(0xFF1F3328)
+                      : const Color(0xFFD5EADD),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
