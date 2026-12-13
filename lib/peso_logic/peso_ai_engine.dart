@@ -29,12 +29,7 @@ class PesoAIEngine {
   }) async {
     final supplementalText = rawText?.trim() ?? '';
     final includedArtifacts = artifacts
-        .where(
-          (item) =>
-              item.includeInProfileExtraction &&
-              item.bytes.isNotEmpty &&
-              _isSupportedMimeType(item.mimeType),
-        )
+        .where((item) => item.canBeProfileExtracted)
         .toList();
 
     if (supplementalText.isEmpty && includedArtifacts.isEmpty) {
@@ -92,13 +87,4 @@ class PesoAIEngine {
     }
     return result;
   }
-
-  static bool _isSupportedMimeType(String value) => const {
-    'application/pdf',
-    'image/jpeg',
-    'image/png',
-    'image/webp',
-    'image/bmp',
-    'image/gif',
-  }.contains(value.toLowerCase());
 }

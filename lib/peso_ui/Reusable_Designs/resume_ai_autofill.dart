@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -161,6 +162,76 @@ Future<ResumeAutofillResult> readResumeForNsrpAutofill(
     extracted: extracted,
     autofill: autofillHasValues(autofill) ? autofill : null,
   );
+}
+
+/// Re-reads the newest already-saved uploaded resume when an applicant returns
+/// to finish a missing NSRP form. The server fetches the owner-scoped artifact
+/// by ID after the applicant grants local-processing consent.
+Future<ResumeAutofillResult?> readSavedResumeForNsrpAutofill(
+  BuildContext context, {
+  required List<Map<String, dynamic>> savedArtifacts,
+  LocalResumeProfileReader? localProfileReader,
+}) async {
+  final candidates = savedArtifacts
+      .where((record) => record['category']?.toString() == 'resume_upload')
+      .toList();
+  int timestamp(Map<String, dynamic> record) {
+    final value = record['uploadedAt'];
+    if (value is DateTime) return value.millisecondsSinceEpoch;
+    return DateTime.tryParse(value?.toString() ?? '')?.millisecondsSinceEpoch ??
+        0;
+  }
+
+  candidates.sort((left, right) => timestamp(right).compareTo(timestamp(left)));
+
+  const supportedMimeTypes = <String>{
+    'application/pdf',
+    'image/jpeg',
+    'image/png',
+    'image/webp',
+    'image/bmp',
+    'image/gif',
+  };
+  for (final record in candidates) {
+    final id = record['id']?.toString().trim() ?? '';
+    final storagePath = record['storagePath']?.toString().trim() ?? '';
+    final artifactId = id.isNotEmpty ? id : storagePath;
+    if (artifactId.isEmpty) continue;
+
+    final rawFileName = record['fileName']?.toString().trim() ?? '';
+    final fileName = rawFileName.isEmpty
+        ? 'resume.pdf'
+        : rawFileName.split(RegExp(r'[/\\]')).last;
+    var mimeType = record['mimeType']?.toString().trim().toLowerCase() ?? '';
+    if (!supportedMimeTypes.contains(mimeType)) {
+      final extension = fileName.split('.').last.toLowerCase();
+      mimeType = switch (extension) {
+        'pdf' => 'application/pdf',
+        'jpg' || 'jpeg' => 'image/jpeg',
+        'png' => 'image/png',
+        'webp' => 'image/webp',
+        'bmp' => 'image/bmp',
+        'gif' => 'image/gif',
+        _ => '',
+      };
+    }
+    if (!supportedMimeTypes.contains(mimeType)) continue;
+
+    final artifact = ProfileArtifactInput(
+      fileName: fileName,
+      category: 'resume_upload',
+      mimeType: mimeType,
+      bytes: Uint8List(0),
+      storedArtifactId: artifactId,
+    );
+    return readResumeForNsrpAutofill(
+      context,
+      artifacts: <ProfileArtifactInput>[artifact],
+      source: 'resume_upload',
+      localProfileReader: localProfileReader,
+    );
+  }
+  return null;
 }
 
 class _ResumeLocalProcessingConsentDialog extends StatelessWidget {

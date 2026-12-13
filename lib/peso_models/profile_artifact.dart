@@ -60,6 +60,24 @@ class ProfileArtifactInput {
   bool get includeInProfileExtraction =>
       localProcessingAllowed && category == 'resume_upload';
 
+  /// A saved artifact can be read by owner-scoped ID without copying its bytes
+  /// into the request. Inline files still need bytes. Only supported uploaded
+  /// resume formats are eligible for profile extraction.
+  bool get canBeProfileExtracted {
+    const supportedMimeTypes = <String>{
+      'application/pdf',
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+      'image/bmp',
+      'image/gif',
+    };
+    final hasStoredId = storedArtifactId?.trim().isNotEmpty == true;
+    return includeInProfileExtraction &&
+        (bytes.isNotEmpty || hasStoredId) &&
+        supportedMimeTypes.contains(mimeType.toLowerCase());
+  }
+
   static ProfileArtifactInput? fromBridgePayload(Object? rawPayload) {
     if (rawPayload is! Map) return null;
     final payload = Map<String, dynamic>.from(rawPayload);

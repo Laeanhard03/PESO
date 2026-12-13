@@ -5,6 +5,44 @@ import 'package:peso_prototype/peso_logic/peso_ai_engine.dart';
 import 'package:peso_prototype/peso_models/profile_artifact.dart';
 
 void main() {
+  test(
+    'stored resume references can be read without copying file bytes',
+    () async {
+      List<String>? requestArtifactIds;
+      final extracted = await PesoAIEngine.generateProfile(
+        artifacts: [
+          ProfileArtifactInput(
+            fileName: 'resume.png',
+            category: 'resume_upload',
+            mimeType: 'image/png',
+            bytes: Uint8List(0),
+            storedArtifactId: 'saved-resume-9',
+          ),
+        ],
+        persist: false,
+        localOnly: true,
+        requestProfile:
+            ({
+              required rawText,
+              required artifacts,
+              required artifactIds,
+              required persist,
+              required localOnly,
+            }) async {
+              requestArtifactIds = artifactIds;
+              return {
+                'profile': {
+                  'education': ['BS Information Systems'],
+                },
+              };
+            },
+      );
+
+      expect(requestArtifactIds, ['saved-resume-9']);
+      expect(extracted['education'], ['BS Information Systems']);
+    },
+  );
+
   test('profile extraction forwards local-only preview requests', () async {
     var requestLocalOnly = false;
     var requestPersist = true;

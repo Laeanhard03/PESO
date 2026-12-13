@@ -19,6 +19,7 @@ import '../../peso_logic/job_interest_recommendations.dart';
 import '../../peso_logic/historical_job_openings.dart';
 import '../../peso_logic/qualification_decision.dart';
 import '../../peso_logic/resume_autofill.dart';
+import '../../peso_logic/required_nsrp_flow.dart';
 import '../../peso_models/profile_artifact.dart';
 import '../../peso_services/profile_artifact_service.dart';
 import '../../peso_services/peso_api_client.dart';
@@ -1154,7 +1155,11 @@ class _UserProfileState extends State<UserProfile> {
         case 'upload':
           await _uploadResumeAndFillNsrp();
         case 'nsrp':
-          await _editOfficialNsrp();
+          await openRequiredNsrpForm(
+            resumeAlreadySaved: !resumeMissing,
+            readSavedResume: _readSavedResumeNsrpAutofill,
+            editForm: _editOfficialNsrp,
+          );
         default:
           // Closed some other way (e.g. a sign-out elsewhere): stop here.
           return;
@@ -1791,6 +1796,17 @@ class _UserProfileState extends State<UserProfile> {
       );
     }
     return agreed;
+  }
+
+  Future<Map<String, dynamic>?> _readSavedResumeNsrpAutofill() async {
+    final read = await readSavedResumeForNsrpAutofill(
+      context,
+      savedArtifacts: _profileArtifacts,
+    );
+    if (read == null) return null;
+    _resumeProcessingConsentGranted = read.consented;
+    _resumeReadingDeclined = !read.consented;
+    return read.autofill;
   }
 
   Future<void> _editOfficialNsrp({Map<String, dynamic>? aiAutofill}) async {

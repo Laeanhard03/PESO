@@ -179,6 +179,78 @@ void main() {
     expect(result?.autofill?['skills'], ['Welding']);
   });
 
+  testWidgets('saved uploaded resume can provide NSRP suggestions', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    ResumeAutofillResult? result;
+    var calls = 0;
+    var requestArtifactId = '';
+    var requestLocalOnly = false;
+    var requestPersist = true;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async {
+              result = await readSavedResumeForNsrpAutofill(
+                context,
+                savedArtifacts: [
+                  {
+                    'id': 'saved-resume-9',
+                    'category': 'resume_upload',
+                    'fileName': 'jobkonek-mock-resume.png',
+                    'mimeType': 'image/png',
+                  },
+                ],
+                localProfileReader:
+                    ({
+                      required artifacts,
+                      required rawText,
+                      required persist,
+                      required localOnly,
+                    }) async {
+                      calls++;
+                      requestArtifactId =
+                          artifacts.single.storedArtifactId as String;
+                      requestLocalOnly = localOnly;
+                      requestPersist = persist;
+                      return {
+                        'education': [
+                          'Bachelor of Science in Information Systems',
+                        ],
+                        'skills': ['Excel', 'SQL'],
+                      };
+                    },
+              );
+            },
+            child: const Text('read saved resume'),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('read saved resume'));
+    await tester.pumpAndSettle();
+    expect(calls, 0, reason: 'reading must wait for the applicant consent');
+    await tester.tap(find.byKey(const Key('resume-local-consent-allow')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+
+    expect(calls, 1);
+    expect(requestArtifactId, 'saved-resume-9');
+    expect(requestLocalOnly, isTrue);
+    expect(requestPersist, isFalse);
+    expect(result?.autofill?['education'], [
+      'Bachelor of Science in Information Systems',
+    ]);
+  });
+
   testWidgets('declining local processing does not call the resume reader', (
     tester,
   ) async {
