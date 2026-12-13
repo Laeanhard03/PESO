@@ -229,26 +229,42 @@ export async function bootstrapResumedSandbox(sandbox, options = {}) {
   if (!sandbox || typeof sandbox.runCommand !== 'function' || typeof sandbox.writeFiles !== 'function') {
     throw new TypeError('A Vercel Sandbox execution context is required.');
   }
-  const config = validateBootstrapOptions(options);
-  const runtimeFiles = Array.isArray(options.runtimeFiles) ? options.runtimeFiles : await loadRuntimeFiles();
-  validateRuntimeFiles(runtimeFiles);
-  await sandbox.writeFiles(runtimeFiles);
-  const providerCheck = await sandbox.runCommand({
-    cmd: 'bash',
-    args: ['-lc', 'test -d /vercel/sandbox/provider/node_modules/puppeteer-core'],
-    cwd: '/vercel/sandbox/provider',
-  });
-  if (providerCheck?.exitCode !== 0) {
-    await runChecked(sandbox, 'bash', ['-lc', INSTALL_PROVIDER_SCRIPT], {
+  let phase = 'validate_options';
+  try {
+    const config = validateBootstrapOptions(options);
+    phase = 'load_runtime_files';
+    const runtimeFiles = Array.isArray(options.runtimeFiles) ? options.runtimeFiles : await loadRuntimeFiles();
+    validateRuntimeFiles(runtimeFiles);
+    phase = 'write_runtime_files';
+    await sandbox.writeFiles(runtimeFiles);
+    phase = 'check_provider_dependencies';
+    const providerCheck = await sandbox.runCommand({
+      cmd: 'bash',
+      args: ['-lc', 'test -d /vercel/sandbox/provider/node_modules/puppeteer-core'],
       cwd: '/vercel/sandbox/provider',
-      failureCode: 'chatgpt_worker_browser_runtime_install_failed',
     });
+    if (providerCheck?.exitCode !== 0) {
+      phase = 'install_provider_dependencies';
+      await runChecked(sandbox, 'bash', ['-lc', INSTALL_PROVIDER_SCRIPT], {
+        cwd: '/vercel/sandbox/provider',
+        failureCode: 'chatgpt_worker_browser_runtime_install_failed',
+      });
+    }
+    phase = 'check_chrome_runtime';
+    await runChecked(sandbox, 'bash', ['-lc', 'command -v google-chrome-stable >/dev/null && test -s /vercel/sandbox/provider/main.cjs'], {
+      cwd: '/vercel/sandbox/provider',
+      failureCode: 'chatgpt_worker_snapshot_missing_chrome',
+    });
+    phase = 'start_services';
+    return await startSession(sandbox, config);
+  } catch (error) {
+    const rawCode = String(error?.code || error?.message || '');
+    const safeCode = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/.test(rawCode) ? rawCode : 'unclassified';
+    const rawName = String(error?.name || 'Error');
+    const errorName = /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(rawName) ? rawName : 'Error';
+    console.error(JSON.stringify({ event: 'sandbox_resume_bootstrap_failed', phase, errorName, safeCode }));
+    throw error;
   }
-  await runChecked(sandbox, 'bash', ['-lc', 'command -v google-chrome-stable >/dev/null && test -s /vercel/sandbox/provider/main.cjs'], {
-    cwd: '/vercel/sandbox/provider',
-    failureCode: 'chatgpt_worker_snapshot_missing_chrome',
-  });
-  return startSession(sandbox, config);
 }
 
 export const SANDBOX_BOOTSTRAP_SCRIPTS = Object.freeze({
