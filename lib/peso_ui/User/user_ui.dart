@@ -162,7 +162,7 @@ class _UserProfileState extends State<UserProfile> {
   bool _workspaceOpen = false;
   // True while a picked resume/PDF uploads, so it cannot be sent twice.
   bool _uploadingDocument = false;
-  // The applicant declined local resume processing (RA 10173 consent):
+  // The applicant declined resume processing (RA 10173 consent):
   // leave the resume out of later profile extraction too.
   bool _resumeReadingDeclined = false;
   bool _resumeProcessingConsentGranted = false;
@@ -1708,7 +1708,7 @@ class _UserProfileState extends State<UserProfile> {
       final extracted = await PesoAIEngine.generateProfile(
         artifacts: retryArtifacts,
         rawText: safeText,
-        localOnly: true,
+        localOnly: false,
       );
       final existingProfile = <String, dynamic>{
         ..._aiProfileData,
@@ -1729,7 +1729,7 @@ class _UserProfileState extends State<UserProfile> {
       if (profileForUi.isEmpty) {
         throw const FormatException('Empty extraction');
       }
-      // POST /api/ai/profile already persisted the verified extraction.
+      // The hosted profile job already persisted the verified extraction.
       if (!mounted) return;
       setState(() {
         _aiUnavailable = false;
@@ -1745,15 +1745,15 @@ class _UserProfileState extends State<UserProfile> {
       // New verified facts were saved: rank the jobs again with them.
       _lastCareerRecommendationAttempt = null;
       unawaited(_refreshCareerRecommendations());
-      AppToast.success(context, 'Local resume extraction was completed.');
+      AppToast.success(context, 'Hosted resume extraction was completed.');
     } catch (error) {
       debugPrint(
-        '[PROFILE] Local resume retry unavailable (${error.runtimeType}).',
+        '[PROFILE] Hosted resume retry unavailable (${error.runtimeType}).',
       );
       if (mounted) {
         AppToast.warning(
           context,
-          'Local resume extraction is still unavailable. Your source forms remain accessible.',
+          'Hosted resume extraction is still unavailable. Your source forms remain accessible.',
         );
       }
     } finally {

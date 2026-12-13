@@ -115,7 +115,7 @@ void main() {
     );
   });
 
-  testWidgets('resume suggestions use local-only, non-persisting extraction', (
+  testWidgets('resume suggestions use hosted, non-persisting extraction', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -173,7 +173,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(calls, 1);
-    expect(localOnlyRequest, isTrue);
+    expect(localOnlyRequest, isFalse);
     expect(persistRequest, isFalse);
     expect(result?.consented, isTrue);
     expect(result?.autofill?['skills'], ['Welding']);
@@ -244,7 +244,7 @@ void main() {
 
     expect(calls, 1);
     expect(requestArtifactId, 'saved-resume-9');
-    expect(requestLocalOnly, isTrue);
+    expect(requestLocalOnly, isFalse);
     expect(requestPersist, isFalse);
     expect(result?.autofill?['education'], [
       'Bachelor of Science in Information Systems',

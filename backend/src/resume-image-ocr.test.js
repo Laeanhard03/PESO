@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { extractResumeImageTexts, RESUME_IMAGE_OCR_LIMITS } from './resume-image-ocr.js';
 import { extractResumeProfileText } from './resume-profile-extractor.js';
+import { extractResumeImageTexts, findSensitiveImageRedactionBoxes, hasUnlocatedSensitiveOcrContent, RESUME_IMAGE_OCR_LIMITS } from './resume-image-ocr.js';
 
 function fakeWorkerFactory(recognize, calls = {}) {
   return async (language, oem, options) => {
@@ -19,6 +19,178 @@ function fakeWorkerFactory(recognize, calls = {}) {
   };
 }
 
+test('sensitive OCR text without a reliable bounding box is marked unsafe', () => {
+  assert.equal(hasUnlocatedSensitiveOcrContent({
+    text: 'Name: Maria Sample',
+    lines: [{ text: 'Name: Maria Sample', bbox: { x0: 10, y0: 10, x1: 180, y1: 32 } }],
+    words: [],
+  }, 300, 200), false);
+  assert.equal(hasUnlocatedSensitiveOcrContent({
+    text: 'Name: Maria Sample',
+    lines: [{ text: 'Name: Maria Sample', bbox: null }],
+    words: [],
+  }, 300, 200), true);
+  assert.equal(hasUnlocatedSensitiveOcrContent({
+    text: 'Email: maria@example.com',
+    lines: [],
+    words: [],
+  }, 300, 200), true);
+});
+test('Tesseract v7 nested blocks paragraphs lines and words are traversed for visual redaction', () => {
+  const data = {
+    text: 'Name: Maria Sample\nEmail: maria@example.com\nSkills: Microsoft Excel',
+    blocks: [{
+      paragraphs: [{
+        lines: [{
+          text: 'Name: Maria Sample',
+          bbox: { x0: 10, y0: 10, x1: 190, y1: 32 },
+          words: [{
+            text: 'Name:',
+            bbox: { x0: 10, y0: 10, x1: 55, y1: 32 },
+          }, {
+            text: 'Maria',
+            bbox: { x0: 60, y0: 10, x1: 112, y1: 32 },
+          }, {
+            text: 'Sample',
+            bbox: { x0: 116, y0: 10, x1: 180, y1: 32 },
+          }],
+        }, {
+          text: 'Email: maria@example.com',
+          bbox: { x0: 10, y0: 40, x1: 230, y1: 62 },
+          words: [{
+            text: 'Email:',
+            bbox: { x0: 10, y0: 40, x1: 58, y1: 62 },
+          }, {
+            text: 'maria@example.com',
+            bbox: { x0: 64, y0: 40, x1: 220, y1: 62 },
+          }],
+        }, {
+          text: 'Skills: Microsoft Excel',
+          bbox: { x0: 10, y0: 70, x1: 210, y1: 92 },
+          words: [{
+            text: 'Skills:',
+            bbox: { x0: 10, y0: 70, x1: 62, y1: 92 },
+          }, {
+            text: 'Microsoft',
+            bbox: { x0: 68, y0: 70, x1: 145, y1: 92 },
+          }, {
+            text: 'Excel',
+            bbox: { x0: 150, y0: 70, x1: 200, y1: 92 },
+          }],
+        }],
+      }],
+    }],
+  };
+
+  assert.equal(hasUnlocatedSensitiveOcrContent(data, 300, 200), false);
+  const boxes = findSensitiveImageRedactionBoxes(data, 300, 200);
+  assert.ok(boxes.length >= 2);
+  assert.ok(boxes.some((box) => box.x0 <= 7 && box.y0 <= 7 && box.y1 >= 35));
+  assert.ok(boxes.every((box) =>
+    box.x0 >= 0 && box.y0 >= 0 && box.x1 <= 300 && box.y1 <= 200));
+  assert.equal(boxes.some((box) => box.y0 < 92 && box.y1 > 70), false);
+});
+
+test('Tesseract nested sensitive lines without bounding boxes fail closed', () => {
+  const unsafe = {
+    text: 'Name: Maria Sample\nSkills: Microsoft Excel',
+    blocks: [{
+      paragraphs: [{
+        lines: [{
+          text: 'Name: Maria Sample',
+          bbox: null,
+          words: [{ text: 'Maria', bbox: null }],
+        }, {
+          text: 'Skills: Microsoft Excel',
+          bbox: { x0: 10, y0: 40, x1: 200, y1: 62 },
+          words: [],
+        }],
+      }],
+    }],
+  };
+  assert.equal(hasUnlocatedSensitiveOcrContent(unsafe, 300, 200), true);
+  assert.deepEqual(findSensitiveImageRedactionBoxes(unsafe, 300, 200), []);
+});
+test('sensitive OCR labels and values produce bounded visual redaction boxes', () => {
+  const boxes = findSensitiveImageRedactionBoxes({
+    lines: [{
+      text: 'Name: Maria Sample',
+      bbox: { x0: 10, y0: 10, x1: 180, y1: 32 },
+    }, {
+      text: 'Email: maria@example.com',
+      bbox: { x0: 10, y0: 40, x1: 210, y1: 62 },
+    }],
+    words: [{
+      text: '09171234567',
+      bbox: { x0: 20, y0: 75, x1: 110, y1: 91 },
+    }],
+  }, 300, 200);
+
+  assert.equal(boxes.length, 3);
+  assert.ok(boxes.every((box) =>
+    box.x0 >= 0 && box.y0 >= 0 && box.x1 <= 300 && box.y1 <= 200 &&
+    box.x1 > box.x0 && box.y1 > box.y0));
+  assert.ok(boxes.some((box) => box.x0 <= 7 && box.y0 <= 7 && box.x1 >= 183));
+});
+
+test('OCR image bytes are masked before they are returned to a downstream reader', async () => {
+  let redactorCalled = false;
+  const result = await extractResumeImageTexts([
+    { bytes: Buffer.from('original-image'), mimeType: 'image/jpeg' },
+  ], {
+    cachePath: 'unused-test-cache',
+    imageDecoder: async () => ({ width: 1000, height: 1200 }),
+    imageEncoder: async () => Buffer.from('prepared-image'),
+    imageRedactor: async (bytes, boxes, width, height) => {
+      redactorCalled = true;
+      assert.equal(bytes.toString(), 'prepared-image');
+
+      assert.ok(boxes.length > 0);
+      assert.equal(width, 1000);
+      assert.equal(height, 1200);
+      return Buffer.from('masked-image');
+    },
+    workerFactory: fakeWorkerFactory(async () => ({
+      data: {
+        text: 'Professional summary includes customer service, retail work and Microsoft Excel experience.',
+        confidence: 94,
+        lines: [{
+          text: 'Name: Maria Sample',
+          bbox: { x0: 10, y0: 10, x1: 200, y1: 32 },
+        }],
+        words: [],
+      },
+    })),
+  });
+
+  assert.equal(redactorCalled, true);
+  assert.equal(result[0].status, 'readable');
+  assert.equal(result[0].redactionCount, 1);
+  assert.equal(result[0].preparedBytes.toString(), 'masked-image');
+});
+
+test('OCR fails closed when a private field is detected but no image redactor is available', async () => {
+  const result = await extractResumeImageTexts([
+    { bytes: Buffer.from('original-image'), mimeType: 'image/jpeg' },
+  ], {
+    cachePath: 'unused-test-cache',
+    imageDecoder: async () => ({ width: 1000, height: 1200 }),
+    imageEncoder: async () => Buffer.from('prepared-image'),
+    workerFactory: fakeWorkerFactory(async () => ({
+      data: {
+        text: 'Professional summary includes customer service, retail work and Microsoft Excel experience.',
+        confidence: 94,
+        lines: [{
+          text: 'Name: Maria Sample',
+          bbox: { x0: 10, y0: 10, x1: 200, y1: 32 },
+        }],
+      },
+    })),
+  });
+
+  assert.equal(result[0].status, 'image_ocr_failed');
+  assert.equal(result[0].preparedBytes, undefined);
+});
 test('resume image OCR returns independently transcribed text and confidence', async () => {
   const calls = {};
   const result = await extractResumeImageTexts([
@@ -31,8 +203,10 @@ test('resume image OCR returns independently transcribed text and confidence', a
       assert.equal(height, 2800);
       return Buffer.from('prepared-image');
     },
-    workerFactory: fakeWorkerFactory(async (bytes) => {
+    workerFactory: fakeWorkerFactory(async (bytes, options, output) => {
       assert.equal(bytes.toString(), 'prepared-image');
+      assert.deepEqual(options, {});
+      assert.equal(output.text, true);
       return { data: { text: 'Data Entry, MS Excel, Bachelor of Science in Information Technology', confidence: 94.5 } };
     }, calls),
   });
@@ -141,15 +315,23 @@ test('sparse header OCR recovers an all-caps resume name missed by normal layout
     cachePath: 'unused-test-cache',
     imageDecoder: async () => ({ width: 2480, height: 3200 }),
     imageEncoder: async () => Buffer.from('prepared'),
+    imageRedactor: async (bytes) => bytes,
     workerFactory: fakeWorkerFactory(async () => {
       recognizeCount++;
       return {
-        data: {
-          text: recognizeCount === 1
-            ? 'FICTIONAL DEMO RESUME\nBusiness Operations Analyst | Analytics\nname@example.com'
-            : 'FICTIONAL DEMO RESUME\nJOSH LANDER FERRERA\nBusiness Operations Analyst',
-          confidence: 94,
-        },
+        data: recognizeCount === 1
+          ? {
+            text: 'FICTIONAL DEMO RESUME\nBusiness Operations Analyst | Analytics\nname@example.com',
+            confidence: 94,
+            lines: [{
+              text: 'name@example.com',
+              bbox: { x0: 50, y0: 220, x1: 360, y1: 260 },
+            }],
+          }
+          : {
+            text: 'FICTIONAL DEMO RESUME\nJOSH LANDER FERRERA\nBusiness Operations Analyst',
+            confidence: 94,
+          },
       };
     }, calls),
   });

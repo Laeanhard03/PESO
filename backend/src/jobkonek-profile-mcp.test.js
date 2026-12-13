@@ -1,0 +1,794 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { Readable } from 'node:stream';
+import express from 'express';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import {
+  createProfileJobCapability,
+  createJobkonekProfileMcpHandler,
+  sanitizeChatGptProfileExtraction,
+  sanitizeProfilePageEvidenceText,
+  verifyProfileJobCapability,
+} from './jobkonek-profile-mcp.js';
+
+const SECRET = 'profile-job-capability-secret-01234567890123456789';
+const SHARED = 'jobkonek-mcp-shared-bearer-token-0123456789';
+
+function fakeDb(job, files = []) {
+  const setPath = (target, dottedPath, value) => {
+    const parts = dottedPath.split('.');
+    let cursor = target;
+    for (const part of parts.slice(0, -1)) {
+      cursor[part] ||= {};
+      cursor = cursor[part];
+    }
+    cursor[parts.at(-1)] = value;
+  };
+  const getPath = (target, dottedPath) => dottedPath.split('.').reduce((value, part) => value?.[part], target);
+  return {
+    collection(name) {
+      if (name === 'aiProfileProcessingJobs') {
+        return {
+          async findOne(query) {
+            if (query.jobId !== job.jobId) return null;
+            if (query.uid && query.uid !== job.uid) return null;
+            if (typeof query.status === 'string' && query.status !== job.status) return null;
+            if (Array.isArray(query.status?.$in) && !query.status.$in.includes(job.status)) return null;
+            if (query.expiresAt?.$gt && (!(job.expiresAt instanceof Date) ||
+                job.expiresAt.getTime() <= new Date(query.expiresAt.$gt).getTime())) return null;
+            if (Array.isArray(query.documentIds?.$all) &&
+                !query.documentIds.$all.every((id) => job.documentIds.map(String).includes(String(id)))) return null;
+            if (Number.isInteger(query.documentIds?.$size) && job.documentIds.length !== query.documentIds.$size) return null;
+            return job;
+          },
+          async updateOne(filter, update) {
+            for (const [key, value] of Object.entries(update.$set || {})) {
+              setPath(job, key, value);
+            }
+            for (const [key, amount] of Object.entries(update.$inc || {})) {
+              setPath(job, key, Number(getPath(job, key) || 0) + amount);
+            }
+            for (const [key, value] of Object.entries(update.$addToSet || {})) {
+              const current = getPath(job, key);
+              const next = Array.isArray(current) ? current : [];
+              if (!next.includes(value)) next.push(value);
+              setPath(job, key, next);
+            }
+            return { matchedCount: 1 };
+          },
+        };
+      }
+      if (name === 'profileArtifacts.files') {
+        return {
+          find(filter) {
+            assert.deepEqual(filter['metadata.category'].$in.includes('nsrp_form'), true);
+            return { toArray: async () => files };
+          },
+          async findOne(filter) {
+            return files.find((file) =>
+              String(file._id) === String(filter._id.$in?.[0] || filter._id) &&
+              file.metadata?.ownerUid === filter['metadata.ownerUid']) || null;
+          },
+        };
+      }
+      throw new Error('unexpected_collection');
+    },
+  };
+}
+
+function fakeBucket(files = []) {
+  return {
+    openDownloadStream(id) {
+      const file = files.find((item) => String(item._id) === String(id));
+      if (!file?.bytes) throw new Error('gridfs_file_not_found');
+      return Readable.from([Buffer.from(file.bytes)]);
+    },
+  };
+}
+
+async function withMcpServer({
+  job, onDraftReady, clientAuth = SHARED, capabilityHeader, files = [], imageOcr, pdfPageRenderer,
+  oauthAccessTokenVerifier,
+}, run) {
+  if (!job.expiresAt) job.expiresAt = new Date(Date.now() + 60_000);
+  const db = fakeDb(job, files);
+  const handler = createJobkonekProfileMcpHandler({
+    db,
+    bucket: fakeBucket(files),
+    sharedToken: oauthAccessTokenVerifier ? '' : SHARED,
+    capabilitySecret: SECRET,
+    oauthAccessTokenVerifier,
+    oauthChallenge: () => 'Bearer resource_metadata="https://peso.example/.well-known/oauth-protected-resource/api/mcp/jobkonek-profile", scope="profile:process"',
+    onDraftReady: onDraftReady || (async () => ({ saved: false })),
+    now: () => Date.now(),
+    imageOcr,
+    pdfPageRenderer,
+  });
+  const app = express();
+  app.use(express.json());
+  app.post('/api/mcp', handler);
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  const baseUrl = new URL('http://127.0.0.1:' + server.address().port + '/api/mcp');
+  const client = new Client({ name: 'jobkonek-mcp-test', version: '1.0.0' }, { capabilities: {} });
+  const transport = new StreamableHTTPClientTransport(baseUrl, {
+    requestInit: { headers: { Authorization: 'Bearer ' + clientAuth, ...(capabilityHeader ? { 'X-JobKonek-Capability': capabilityHeader } : {}) } },
+  });
+  try {
+    await client.connect(transport);
+    await run(client);
+  } finally {
+    await client.close().catch(() => {});
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
+test('job capability is scoped to UID, job, documents, scopes and expiry', () => {
+  let now = 1_800_000_000_000;
+  const token = createProfileJobCapability({
+    jobId: 'job-a',
+    uid: 'firebase-user-a',
+    documentIds: ['doc-1', 'doc-2', 'doc-1'],
+  }, SECRET, { now: () => now, ttlSeconds: 120 });
+  const valid = verifyProfileJobCapability(token, SECRET, 'job-a', { now: () => now });
+  assert.equal(valid.uid, 'firebase-user-a');
+  assert.deepEqual(valid.documentIds, ['doc-1', 'doc-2']);
+  assert.equal(verifyProfileJobCapability(token, SECRET, 'job-b', { now: () => now }), null);
+  assert.equal(verifyProfileJobCapability(token, SECRET + 'x', 'job-a', { now: () => now }), null);
+  now += 121_000;
+  assert.equal(verifyProfileJobCapability(token, SECRET, 'job-a', { now: () => now }), null);
+});
+
+test('profile extraction is allowlisted and drops identifiers/demographics/unsupported occupation codes', () => {
+  const profile = sanitizeChatGptProfileExtraction({
+    fullName: 'Applicant Name',
+    skills: ['MS Excel', 'Customer Service'],
+    education: ['Senior High School'],
+    employmentHistory: ['Retail cashier'],
+    certifications: ['NC II'],
+    yearsExperience: 12,
+    tin: '123-456-789',
+    sss: '123456789',
+    sex: 'Female',
+    dateOfBirth: '1990-01-01',
+    address: 'Private address',
+    occupationCategories: [
+      { field: 'office_administration', iscoMajorGroup: '4', evidenceQuote: 'office clerk' },
+      { field: 'made_up_field', iscoMajorGroup: '4', evidenceQuote: 'invented' },
+    ],
+  });
+  assert.equal(profile.fullName, 'Applicant Name');
+  assert.deepEqual(profile.skills, ['MS Excel', 'Customer Service']);
+  assert.equal(profile.tin, undefined);
+  assert.equal(profile.sss, undefined);
+  assert.equal(profile.sex, undefined);
+  assert.equal(profile.dateOfBirth, undefined);
+  assert.equal(profile.address, undefined);
+  assert.deepEqual(profile.occupationCategories, [
+    { field: 'office_administration', iscoMajorGroup: '4', evidenceQuote: 'office clerk' },
+  ]);
+});
+
+test('page evidence redacts contact details and long identifiers before retention', () => {
+  const safe = sanitizeProfilePageEvidenceText([
+    'Name: Maria Sample',
+    'Email: maria@example.com',
+    'Phone: 09171234567',
+    'Skills: Microsoft Excel, Customer Service, 1234567890',
+    'Education: Senior High School',
+    'Experience: Retail cashier',
+  ].join('\n'));
+  assert.doesNotMatch(safe, /Maria Sample|maria@example.com|09171234567|1234567890/);
+  assert.match(safe, /Skills: Microsoft Excel/);
+  assert.match(safe, /Education: Senior High School/);
+  assert.match(safe, /Experience: Retail cashier/);
+  assert.match(safe, /\[redacted\]/);
+});
+test('MCP server rejects missing shared authentication before exposing tools', async () => {
+  const job = {
+    _id: 'job-object-id',
+    jobId: 'job-a',
+    uid: 'firebase-user-a',
+    documentIds: [],
+    supplementalText: 'Education: Senior High School. Skills: MS Excel.',
+    status: 'processing',
+  };
+  const handler = createJobkonekProfileMcpHandler({
+    db: fakeDb(job), bucket: fakeBucket(), sharedToken: SHARED,
+    capabilitySecret: SECRET, onDraftReady: async () => ({ saved: false }),
+  });
+  const server = createServer((req, res) => void handler(req, res));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const response = await fetch('http://127.0.0.1:' + server.address().port + '/api/mcp', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer wrong' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {
+        protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'test', version: '1.0' },
+      } }),
+    });
+    assert.equal(response.status, 401);
+    assert.equal(response.headers.get('cache-control').includes('no-store'), true);
+    const bareTokenResponse = await fetch('http://127.0.0.1:' + server.address().port + '/api/mcp', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: SHARED },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'initialize', params: {
+        protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'test', version: '1.0' },
+      } }),
+    });
+    assert.equal(bareTokenResponse.status, 401);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('MCP image page reads return masked bytes and retain only redacted source evidence', async () => {
+  const documentId = '64b000000000000000000002';
+  const originalBytes = Buffer.from('original-private-gridfs-image');
+  const file = {
+    _id: documentId,
+    filename: 'resume-page.png',
+    length: originalBytes.length,
+    contentType: 'image/png',
+    bytes: originalBytes,
+    metadata: {
+      ownerUid: 'firebase-user-a',
+      category: 'resume_upload',
+      mimeType: 'image/png',
+      originalFileName: 'resume-page.png',
+    },
+  };
+  const job = {
+    _id: 'job-object-id-image',
+    jobId: 'job-image',
+    uid: 'firebase-user-a',
+    documentIds: [documentId],
+    supplementalText: '',
+    status: 'processing',
+    persist: false,
+    pagesReadCount: 0,
+    pageEvidence: {},
+  };
+  const token = createProfileJobCapability({
+    jobId: 'job-image',
+    uid: 'firebase-user-a',
+    documentIds: [documentId],
+  }, SECRET);
+  await withMcpServer({
+    job,
+    files: [file],
+    imageOcr: async (images, options) => {
+      assert.equal(images.length, 1);
+      assert.equal(images[0].bytes.toString(), originalBytes.toString());
+      assert.equal(options.maxImages, 3);
+      return [{
+        status: 'readable',
+        text: 'Name: Maria Sample\nEmail: maria@example.com\nPhone: 09171234567\nSkills: Microsoft Excel and customer service experience',
+        confidence: 94,
+        redactionCount: 3,
+        preparedBytes: Buffer.from('masked-private-image'),
+      }];
+    },
+  }, async (client) => {
+    const pageResult = await client.callTool({
+      name: 'jobkonek_read_profile_document_pages',
+      arguments: {
+        jobId: 'job-image',
+        documentId,
+        pageStart: 1,
+        pageCount: 1,
+      },
+    });
+    assert.equal(pageResult.isError, undefined);
+    const pageText = pageResult.content.find((item) => item.type === 'text').text;
+    const parsed = JSON.parse(pageText);
+    assert.equal(parsed.redactedRegions, 3);
+    assert.equal(parsed.extractedText, 'Skills: Microsoft Excel and customer service experience');
+    const imagePart = pageResult.content.find((item) => item.type === 'image');
+    assert.equal(Buffer.from(imagePart.data, 'base64').toString(), 'masked-private-image');
+    assert.equal(job.pagesReadCount, 1);
+    assert.equal(job.pageEvidence[documentId + '_1'], parsed.extractedText);
+    assert.equal(job.pageManifest[documentId].pageCount, 1);
+
+    const saved = await client.callTool({
+      name: 'jobkonek_save_profile_extraction_draft',
+      arguments: {
+        jobId: 'job-image',
+        profile: {
+          skills: ['Microsoft Excel', 'Customer service'],
+          education: [],
+          occupationCategories: [],
+        },
+        fieldEvidence: [{
+          field: 'skills',
+          documentId,
+          pageNumber: 1,
+          quote: 'Skills: Microsoft Excel and customer service experience',
+        }],
+        conflicts: [],
+      },
+    });
+    assert.match(saved.content.find((item) => item.type === 'text').text, /draft_ready/);
+  });
+});
+test('MCP refuses to mark a draft ready until all attached document pages are read', async () => {
+  const documentId = '64b000000000000000000003';
+  const job = {
+    _id: 'job-object-id-incomplete',
+    jobId: 'job-incomplete',
+    uid: 'firebase-user-a',
+    documentIds: [documentId],
+    supplementalText: 'Skills: Excel',
+    status: 'processing',
+    persist: false,
+    pagesReadCount: 1,
+    pageEvidence: { [documentId + '_1']: 'Skills: Excel' },
+    pageManifest: { [documentId]: { pageCount: 2 } },
+  };
+  const token = createProfileJobCapability({
+    jobId: 'job-incomplete',
+    uid: 'firebase-user-a',
+    documentIds: [documentId],
+  }, SECRET);
+  let persisted = false;
+  await withMcpServer({
+    job,
+    onDraftReady: async () => { persisted = true; return { saved: false }; },
+  }, async (client) => {
+    const result = await client.callTool({
+      name: 'jobkonek_save_profile_extraction_draft',
+      arguments: {
+        jobId: 'job-incomplete',
+        profile: {
+          skills: ['Excel'],
+          education: [],
+          occupationCategories: [],
+        },
+        fieldEvidence: [{
+          field: 'skills',
+          documentId,
+          pageNumber: 1,
+          quote: 'Skills: Excel',
+        }],
+        conflicts: [],
+      },
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content.find((item) => item.type === 'text').text, /Read every page/);
+  });
+  assert.equal(persisted, false);
+  assert.notEqual(job.status, 'draft_ready');
+});
+test('MCP reads a three-page PDF in one render/OCR batch and validates the completed page manifest', async () => {
+  const documentId = '64b000000000000000000004';
+  const originalBytes = Buffer.from('original-pdf-gridfs-bytes');
+  const file = {
+    _id: documentId,
+    filename: 'resume.pdf',
+    length: originalBytes.length,
+    contentType: 'application/pdf',
+    bytes: originalBytes,
+    metadata: {
+      ownerUid: 'firebase-user-a',
+      category: 'resume_upload',
+      mimeType: 'application/pdf',
+      originalFileName: 'resume.pdf',
+    },
+  };
+  const job = {
+    _id: 'job-object-id-pdf',
+    jobId: 'job-pdf',
+    uid: 'firebase-user-a',
+    documentIds: [documentId],
+    supplementalText: '',
+    status: 'processing',
+    persist: false,
+    pagesReadCount: 0,
+    pageEvidence: {},
+    pageManifest: {},
+  };
+  const token = createProfileJobCapability({
+    jobId: 'job-pdf',
+    uid: 'firebase-user-a',
+    documentIds: [documentId],
+  }, SECRET);
+  let renderCalls = 0;
+  let ocrCalls = 0;
+
+  await withMcpServer({
+    job,
+    files: [file],
+    pdfPageRenderer: async (bytes, pageNumbers) => {
+      renderCalls++;
+      assert.equal(bytes.toString(), originalBytes.toString());
+      assert.deepEqual(pageNumbers, [1, 2, 3]);
+      return pageNumbers.map((pageNumber) => ({
+        pageNumber,
+        pageCount: 3,
+        text: 'Skills: Microsoft Excel page ' + pageNumber,
+        image: Buffer.from('rendered-pdf-page-' + pageNumber),
+      }));
+    },
+    imageOcr: async (images, options) => {
+      ocrCalls++;
+      assert.equal(images.length, 3);
+      assert.equal(options.maxImages, 3);
+      return images.map((_image, index) => ({
+        status: 'readable',
+        text: 'Skills: Microsoft Excel page ' + (index + 1),
+        confidence: 93,
+        redactionCount: 1,
+        preparedBytes: Buffer.from('masked-pdf-page-' + (index + 1)),
+      }));
+    },
+  }, async (client) => {
+    const read = await client.callTool({
+      name: 'jobkonek_read_profile_document_pages',
+      arguments: {
+        jobId: 'job-pdf',
+        documentId,
+        pageStart: 1,
+        pageCount: 3,
+      },
+    });
+    assert.equal(read.isError, undefined);
+    assert.equal(renderCalls, 1);
+    assert.equal(ocrCalls, 1);
+    const textParts = read.content.filter((item) => item.type === 'text');
+    const imageParts = read.content.filter((item) => item.type === 'image');
+    assert.equal(textParts.length, 3);
+    assert.equal(imageParts.length, 3);
+    assert.equal(JSON.parse(textParts[0].text).pageCount, 3);
+    assert.deepEqual(imageParts.map((item) => Buffer.from(item.data, 'base64').toString()), [
+      'masked-pdf-page-1',
+      'masked-pdf-page-2',
+      'masked-pdf-page-3',
+    ]);
+    assert.equal(job.pagesReadCount, 3);
+    assert.equal(job.pageManifest[documentId].pageCount, 3);
+    assert.equal(Object.keys(job.pageEvidence).length, 3);
+
+    const saved = await client.callTool({
+      name: 'jobkonek_save_profile_extraction_draft',
+      arguments: {
+        jobId: 'job-pdf',
+        profile: {
+          skills: ['Microsoft Excel'],
+          education: [],
+          occupationCategories: [],
+        },
+        fieldEvidence: [{
+          field: 'skills',
+          documentId,
+          pageNumber: 1,
+          quote: 'Skills: Microsoft Excel page 1',
+        }],
+        conflicts: [],
+      },
+    });
+    assert.match(saved.content.find((item) => item.type === 'text').text, /draft_ready/);
+    assert.equal(job.extractionDraft.fieldEvidence[0].verified, true);
+  });
+});
+test('ChatGPT can retrieve only the current job context and save a scoped profile draft', async () => {
+  const nsrpArtifactId = '64b000000000000000000001';
+  const job = {
+    _id: 'job-object-id',
+    jobId: 'job-a',
+    uid: 'firebase-user-a',
+    documentIds: [nsrpArtifactId],
+    supplementalText: 'NSRP education: Senior High School. Skills: Microsoft Excel.',
+    status: 'processing',
+    persist: false,
+    pageEvidence: {
+      [nsrpArtifactId + '_1']: 'Education: Senior High School\nTraining: TESDA Cookery NC II\nSkills: Microsoft Excel',
+    },
+    pageManifest: {
+      [nsrpArtifactId]: { pageCount: 1 },
+    },
+    pagesReadCount: 1,
+  };
+  const token = createProfileJobCapability({
+    jobId: 'job-a', uid: 'firebase-user-a', documentIds: [nsrpArtifactId],
+  }, SECRET);
+  let saved;
+  const nsrpFile = {
+    _id: nsrpArtifactId,
+    filename: 'NSRP.pdf',
+    length: 4096,
+    contentType: 'application/pdf',
+    metadata: {
+      ownerUid: 'firebase-user-a',
+      category: 'nsrp_form',
+      mimeType: 'application/pdf',
+      originalFileName: 'NSRP.pdf',
+    },
+  };
+  await withMcpServer({
+    job,
+    files: [nsrpFile],
+    onDraftReady: async (value) => {
+      saved = value;
+      return { saved: false, conflicts: ['Review a differing previous professional title.'] };
+    },
+  }, async (client) => {
+    const tools = await client.listTools();
+    const names = tools.tools.map((tool) => tool.name);
+    assert.ok(names.includes('jobkonek_get_profile_job_context'));
+    assert.ok(names.includes('jobkonek_list_profile_documents'));
+    assert.ok(names.includes('jobkonek_read_profile_document_pages'));
+    assert.ok(names.includes('jobkonek_get_mini_ai_schema'));
+    assert.ok(names.includes('jobkonek_save_profile_extraction_draft'));
+    assert.ok(names.includes('jobkonek_report_profile_processing_error'));
+
+    const listed = await client.callTool({
+      name: 'jobkonek_list_profile_documents',
+      arguments: { jobId: 'job-a', },
+    });
+    const listedText = listed.content.find((item) => item.type === 'text').text;
+    assert.ok(listedText.includes('NSRP.pdf'));
+    assert.match(listedText, /nsrp_form/);
+
+    const context = await client.callTool({
+      name: 'jobkonek_get_profile_job_context',
+      arguments: { jobId: 'job-a', },
+    });
+    const contextText = context.content.find((item) => item.type === 'text').text;
+    assert.match(contextText, /Senior High School/);
+    assert.match(contextText, /resume_nsrp_profile_extraction/);
+
+    const schema = await client.callTool({
+      name: 'jobkonek_get_mini_ai_schema',
+      arguments: { jobId: 'job-a' },
+    });
+    const schemaText = schema.content.find((item) => item.type === 'text').text;
+    assert.match(schemaText, /peso-mini-ai-applicant-v1/);
+    assert.match(schemaText, /occupationCategories/);
+
+    const draft = await client.callTool({
+      name: 'jobkonek_save_profile_extraction_draft',
+      arguments: {
+        jobId: 'job-a',
+        profile: {
+          skills: ['Microsoft Excel'],
+          education: ['Senior High School'],
+          occupationCategories: [],
+          governmentId: 'should-not-be-stored',
+        },
+        fieldEvidence: [{
+          field: 'skills',
+          documentId: 'supplemental-form',
+          pageNumber: 1,
+          quote: 'Skills: Microsoft Excel',
+        }, {
+          field: 'education',
+          documentId: nsrpArtifactId,
+          pageNumber: 1,
+          quote: 'Education: Senior High School',
+        }, {
+          field: 'education',
+          documentId: nsrpArtifactId,
+          pageNumber: 1,
+          quote: 'Education: Doctor of Medicine',
+        }, {
+          field: 'SSS number',
+          documentId: 'supplemental-form',
+          pageNumber: 1,
+          quote: 'SSS number: 1234567890',
+        }, {
+          field: 'email',
+          documentId: 'supplemental-form',
+          pageNumber: 1,
+          quote: 'email: applicant@example.com',
+        }],
+        conflicts: [],
+      },
+    });
+    const resultText = draft.content.find((item) => item.type === 'text').text;
+    assert.match(resultText, /draft_ready/);
+  });
+  assert.deepEqual(saved.draft.profile.skills, ['Microsoft Excel']);
+  assert.equal(saved.draft.profile.governmentId, undefined);
+  assert.equal(job.status, 'draft_ready');
+  assert.equal(job.extractionDraft.profile.skills[0], 'Microsoft Excel');
+  assert.equal(job.extractionDraft.fieldEvidence.length, 2);
+  assert.deepEqual(job.extractionDraft.fieldEvidence.map((item) => item.field), ['skills', 'education']);
+  assert.ok(job.extractionDraft.fieldEvidence.every((item) => item.verified === true));
+  assert.ok(job.extractionDraft.conflicts.includes('Review a differing previous professional title.'));
+  assert.ok(job.extractionDraft.conflicts.some((item) => item.includes('citations did not match')));
+  assert.equal(job.mcpActivity.lastCaller, 'chatgpt_account_plugin');
+  assert.ok(job.mcpActivity.tools.includes('jobkonek_get_mini_ai_schema'));
+  assert.ok(job.mcpActivity.tools.includes('jobkonek_save_profile_extraction_draft'));
+  assert.ok(job.mcpActivity.toolCallCount >= 4);
+});
+
+test('ChatGPT connector tools use only the opaque active job ID, never a model-visible capability token', async () => {
+  const job = {
+    _id: 'job-object-id-direct',
+    jobId: 'job-direct',
+    uid: 'firebase-user-direct',
+    documentIds: [],
+    supplementalText: 'Skills: Excel and customer service.',
+    status: 'processing',
+    persist: false,
+  };
+  await withMcpServer({ job }, async (client) => {
+    const listed = await client.listTools();
+    for (const tool of listed.tools) {
+      assert.equal(Object.hasOwn(tool.inputSchema?.properties || {}, 'capabilityToken'), false, tool.name);
+    }
+    const context = await client.callTool({
+      name: 'jobkonek_get_profile_job_context',
+      arguments: { jobId: 'job-direct' },
+    });
+    assert.equal(context.isError, undefined);
+    assert.match(context.content.find((item) => item.type === 'text').text, /Excel/);
+
+    const otherJob = await client.callTool({
+      name: 'jobkonek_get_profile_job_context',
+      arguments: { jobId: 'job-not-attached' },
+    });
+    assert.equal(otherJob.isError, true);
+  });
+});
+
+test('ChatGPT connector OAuth bearer opens tools only after the active admin token is verified', async () => {
+  const job = {
+    _id: 'job-object-id',
+    jobId: 'job-oauth-a',
+    uid: 'firebase-user-a',
+    documentIds: [],
+    supplementalText: 'Skills: MS Excel. Education: Senior High School.',
+    status: 'processing',
+  };
+  let verifiedBearer = '';
+  await withMcpServer({
+    job,
+    clientAuth: 'scoped-oauth-token',
+    oauthAccessTokenVerifier: async (token) => {
+      verifiedBearer = token;
+      return token === 'scoped-oauth-token'
+        ? { uid: 'peso-admin', role: 'admin', scopes: ['profile:process'] }
+        : null;
+    },
+  }, async (client) => {
+    const tools = await client.listTools();
+    assert.ok(tools.tools.some((tool) => tool.name === 'jobkonek_get_profile_job_context'));
+    const result = await client.callTool({
+      name: 'jobkonek_get_profile_job_context',
+      arguments: { jobId: 'job-oauth-a' },
+    });
+    assert.match(result.content[0].text, /Education: Senior High School/);
+  });
+  assert.equal(verifiedBearer, 'scoped-oauth-token');
+});
+
+test('unauthenticated ChatGPT tool calls receive the OAuth resource challenge', async () => {
+  const job = {
+    _id: 'job-object-id',
+    jobId: 'job-oauth-b',
+    uid: 'firebase-user-a',
+    documentIds: [],
+    supplementalText: '',
+    status: 'processing',
+  };
+  const handler = createJobkonekProfileMcpHandler({
+    db: fakeDb(job), bucket: fakeBucket(), sharedToken: '', capabilitySecret: SECRET,
+    oauthAccessTokenVerifier: async () => null,
+    oauthChallenge: () => 'Bearer resource_metadata="https://peso.example/.well-known/oauth-protected-resource/api/mcp/jobkonek-profile", scope="profile:process"',
+    onDraftReady: async () => ({ saved: false }),
+  });
+  const app = express();
+  app.use(express.json());
+  app.post('/api/mcp', handler);
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  try {
+    const response = await fetch('http://127.0.0.1:' + server.address().port + '/api/mcp', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer expired' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: {
+        name: 'jobkonek_get_profile_job_context', arguments: { jobId: 'job-oauth-b' },
+      } }),
+    });
+    assert.equal(response.status, 200);
+    const payload = await response.json();
+    assert.equal(payload.result.isError, true);
+    assert.match(payload.result._meta['mcp/www_authenticate'][0], /resource_metadata=/);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('native MCP error reporting marks only the scoped active job failed without storing free-form applicant data', async () => {
+  const job = {
+    _id: 'job-object-id-error',
+    jobId: 'job-error',
+    uid: 'firebase-user-error',
+    documentIds: [],
+    supplementalText: 'Synthetic facts only.',
+    status: 'processing',
+    persist: false,
+    expiresAt: new Date(Date.now() + 60_000),
+  };
+  await withMcpServer({ job }, async (client) => {
+    const result = await client.callTool({
+      name: 'jobkonek_report_profile_processing_error',
+      arguments: {
+        jobId: 'job-error',
+        errorCode: 'low_ocr_confidence',
+        stage: 'document_reading',
+      },
+    });
+    const text = result.content.find((item) => item.type === 'text').text;
+    assert.match(text, /profile_low_ocr_confidence/);
+    assert.equal(job.status, 'failed');
+    assert.equal(job.safeErrorCode, 'profile_low_ocr_confidence');
+    assert.equal(job.failureStage, 'document_reading');
+    assert.equal(job.failureDetails, undefined);
+    assert.equal(job.mcpActivity.lastCaller, 'chatgpt_account_plugin');
+    assert.ok(job.mcpActivity.tools.includes('jobkonek_report_profile_processing_error'));
+  });
+});
+
+test('ChatGPT connector cannot access expired or non-processing jobs', async () => {
+  const job = {
+    _id: 'job-object-id-expired',
+    jobId: 'job-expired',
+    uid: 'firebase-user-expired',
+    documentIds: [],
+    supplementalText: 'Skills: Excel.',
+    status: 'processing',
+    persist: false,
+    expiresAt: new Date(Date.now() - 1000),
+  };
+  await withMcpServer({ job }, async (client) => {
+    const expired = await client.callTool({
+      name: 'jobkonek_get_profile_job_context',
+      arguments: { jobId: 'job-expired' },
+    });
+    assert.equal(expired.isError, true);
+
+    job.expiresAt = new Date(Date.now() + 60_000);
+    job.status = 'failed';
+    const failed = await client.callTool({
+      name: 'jobkonek_get_profile_job_context',
+      arguments: { jobId: 'job-expired' },
+    });
+    assert.equal(failed.isError, true);
+  });
+});
+
+test('worker-side HMAC capability remains private in an HTTP header and is checked against job scope', async () => {
+  const documentId = '64b000000000000000000009';
+  const job = {
+    _id: 'job-object-id-worker-header',
+    jobId: 'job-worker-header',
+    uid: 'firebase-user-header',
+    documentIds: [documentId],
+    supplementalText: '',
+    status: 'processing',
+    persist: false,
+  };
+  const token = createProfileJobCapability({
+    jobId: 'job-worker-header',
+    uid: 'firebase-user-header',
+    documentIds: [documentId],
+  }, SECRET);
+  await withMcpServer({ job, capabilityHeader: token }, async (client) => {
+    const context = await client.callTool({
+      name: 'jobkonek_get_profile_job_context',
+      arguments: { jobId: 'job-worker-header' },
+    });
+    assert.equal(context.isError, undefined);
+  });
+  await withMcpServer({ job, capabilityHeader: token + 'tampered' }, async (client) => {
+    const context = await client.callTool({
+      name: 'jobkonek_get_profile_job_context',
+      arguments: { jobId: 'job-worker-header' },
+    });
+    assert.equal(context.isError, true);
+  });
+});

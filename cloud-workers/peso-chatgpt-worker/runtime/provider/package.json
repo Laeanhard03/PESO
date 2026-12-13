@@ -1,0 +1,16 @@
+{
+  "name": "peso-jobkonek-chatgpt-hosted-provider",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Hosted ChatGPT worker using standalone persistent Chrome attached over loopback CDP.",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "node main.cjs"
+  },
+  "dependencies": {
+    "puppeteer-core": "26.0.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

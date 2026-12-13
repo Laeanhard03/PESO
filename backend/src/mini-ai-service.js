@@ -11,6 +11,38 @@ import {
   classifyJobOccupation,
 } from './occupation-categories.js';
 
+// Keep the MCP-visible contract aligned with normalizeApplicantProfile and
+// mini_ai/features.go. The extractor supplies supported profile facts only;
+// server code owns IDs, completion flags, encodings, and model scores.
+export const GO_MINI_AI_INPUT_SCHEMA = Object.freeze({
+  schemaVersion: 'peso-mini-ai-applicant-v1',
+  modelVersion: 'reported-by-go-runtime',
+  goApplicantInput: Object.freeze([
+    { name: 'id', type: 'string', owner: 'backend', aiMaySet: false },
+    { name: 'skills', type: 'string[]', owner: 'verified_profile_facts', aiMaySet: true },
+    { name: 'educationLevel', type: 'string', owner: 'verified_profile_facts', aiMaySet: true },
+    { name: 'yearsExperience', type: 'integer', owner: 'confirmed_profile_or_backend', aiMaySet: false },
+    { name: 'certifications', type: 'string[]', owner: 'verified_profile_facts', aiMaySet: true },
+    { name: 'licenses', type: 'string[]', owner: 'verified_profile_facts', aiMaySet: true },
+    { name: 'professionalTitle', type: 'string', owner: 'verified_profile_facts', aiMaySet: true },
+    { name: 'employmentStatus', type: 'string', owner: 'go_schema_optional_not_currently_encoded', aiMaySet: false },
+    { name: 'resumeText', type: 'string', owner: 'backend_verified_evidence', aiMaySet: false },
+    { name: 'incomplete', type: 'boolean', owner: 'backend', aiMaySet: false },
+    { name: 'isSynthetic', type: 'boolean', owner: 'backend', aiMaySet: false },
+    { name: 'occupationCategories', type: 'array<{field:string,iscoMajorGroup:string}>', owner: 'verified_profile_facts', aiMaySet: true },
+  ]),
+  extractionProfile: Object.freeze([
+    'professionalTitle', 'skills', 'education', 'employmentHistory',
+    'certifications', 'occupationCategories',
+  ]),
+  rules: Object.freeze([
+    'Return source-supported profile facts and evidence, not Go input encodings or scores.',
+    'Do not set id, yearsExperience, employmentStatus, resumeText, incomplete, or isSynthetic. The backend supplies or leaves these fields unset according to its current profile adapter.',
+    'The backend verifies evidence, normalizes categories, excludes protected/contact information from matching, and performs the final deterministic conversion.',
+    'The Go Mini-AI generates job-fit results; never invent or return prediction scores.',
+  ]),
+});
+
 export function executeGoInference(executable, args, { input, timeout = 8500, maxBuffer = 2 * 1024 * 1024 } = {}) {
   return new Promise((resolve, reject) => {
     let child;
@@ -205,8 +237,12 @@ export function normalizeApplicantProfile(profile = {}) {
     .filter(Boolean).slice(0, 5);
   const evidenceEducation = fields.filter(x => /education|course|college|graduate|vocation/i.test(x.label))
     .map(x => x.value).slice(0, 8);
-  const evidenceExperience = fields.filter(x => /work experience|employment history|occupation/i.test(x.label))
-    .map(x => x.value).slice(0, 10);
+  const verifiedEmploymentHistory = stringList(trusted.employmentHistory, 10, 500);
+  const evidenceExperience = [
+    ...verifiedEmploymentHistory,
+    ...fields.filter(x => /work experience|employment history|occupation/i.test(x.label))
+      .map(x => x.value).slice(0, 10),
+  ];
   const trustedSkills = stringList(trusted.skills);
   const geminiSkills = new Set(stringList(ai.skills).map(canonicalMatchingFact).filter(Boolean));
   const supportedSkills = new Set([...trustedSkills, ...evidenceSkills, ...essentialSkills]
@@ -277,8 +313,7 @@ export function normalizeApplicantProfile(profile = {}) {
     yearsExperience: experienceYears,
     certifications: [...new Set(certs)].slice(0, 25),
     licenses, professionalTitle: String(profile.professionalTitle || '').slice(0, 150),
-    resumeText: fields.filter(x => /skill|experience|training/i.test(x.label))
-      .map(x => x.value).join('; ').slice(0, 1800),
+    resumeText: [...verifiedEmploymentHistory, ...fields.filter(x => /skill|experience|training/i.test(x.label)).map(x => x.value)].join('; ').slice(0, 1800),
     incomplete: skills.length === 0 || (!explicitEducation && education.length === 0) ||
       (Boolean(profile.aiProfile) && verification?.status !== 'verified' && !independentlyComplete),
     isSynthetic: false,
@@ -298,7 +333,7 @@ export function verifyGeminiFacts(extracted, sourceText) {
   }
   const normalized = canonicalMatchingFact(sourceText);
   let rejectedCount = 0;
-  const supported = (values, limit) => stringList(values, limit).filter(value => {
+  const supported = (values, limit, itemChars = 150) => stringList(values, limit, itemChars).filter(value => {
     const term = canonicalMatchingFact(value);
     if (term.length >= 3 && (' ' + normalized + ' ').includes(' ' + term + ' ')) {
       // A bare denial is not evidence of a qualification.
@@ -312,6 +347,7 @@ export function verifyGeminiFacts(extracted, sourceText) {
   const skills = supported(extracted.skills, 15);
   const education = supported(extracted.education, 6);
   const certifications = supported(extracted.certifications, 8);
+  const employmentHistory = supported(extracted.employmentHistory, 10, 500);
   // Gemini may categorize skills at intake only; its category requires an
   // exact supporting source quote and a matching occupational field hint.
   // Independently verified extracted skills provide safe fallback categories.
@@ -330,7 +366,7 @@ export function verifyGeminiFacts(extracted, sourceText) {
   // without contextual date arithmetic; do not promote it to an established fact.
   return {
     status: rejectedCount || (Number(extracted.yearsExperience) > 0) ? 'needs_review' : 'verified',
-    skills, education, certifications, yearsExperience: 0, rejectedCount,
+    skills, education, certifications, employmentHistory, yearsExperience: 0, rejectedCount,
     occupationCategories,
   };
 }

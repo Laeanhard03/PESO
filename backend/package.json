@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Server-side API for PESO JobKonek profiles, Gemini extraction, and MongoDB GridFS documents.",
+  "description": "Server-side API for PESO JobKonek profiles, ChatGPT MCP extraction, Go Mini-AI matching, and MongoDB GridFS documents.",
   "engines": {
     "node": ">=22"
   },
@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@google/genai": "^1.30.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@napi-rs/canvas": "1.0.11",
     "dotenv": "^16.6.1",
     "express": "^5.1.0",

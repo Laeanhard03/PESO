@@ -61,6 +61,8 @@ import {
 } from './src/peso-application-submission.js';
 import { createAdminNotifier, installAdminNotificationRoutes } from './src/admin-notifications.js';
 import { installConcernRoutes, publicConcern } from './src/concerns.js';
+import { createProfileDocumentRouteHandlers } from './src/profile-document-routes.js';
+import { createJobkonekMcpOAuthService } from './src/jobkonek-mcp-oauth.js';
 
 
 import {
@@ -273,25 +275,28 @@ function localDevOrigin(origin) {
   }
 }
 
-function originAllowed(origin) {
+function originAllowed(origin, requestPath = '') {
   if (!origin) return true;
   if (localDevOrigin(origin)) return true;
   const configured = (process.env.CLIENT_ALLOWED_ORIGINS || '')
     .split(',')
     .map((value) => value.trim())
     .filter(Boolean);
-  return configured.includes(origin);
+  const isMcpRoute = requestPath.startsWith('/api/mcp/') || requestPath.startsWith('/.well-known/oauth-');
+  const chatGptOrigins = ['https://chatgpt.com', 'https://chat.openai.com'];
+  return configured.includes(origin) || (isMcpRoute && chatGptOrigins.includes(origin));
 }
 
 app.use((req, res, next) => {
   const origin = req.headers.origin;
-  if (origin && originAllowed(origin)) {
+  if (origin && originAllowed(origin, req.path)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Credentials', 'true');
-    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-PESO-Session-Token');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-PESO-Session-Token, Accept, MCP-Protocol-Version, Mcp-Session-Id, Last-Event-ID');
+    res.setHeader('Access-Control-Expose-Headers', 'Mcp-Session-Id, WWW-Authenticate, Link');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-  } else if (origin && !originAllowed(origin)) {
+  } else if (origin && !originAllowed(origin, req.path)) {
     return res.status(403).json({ ok: false, error: 'origin_not_allowed' });
   }
   if (req.method === 'OPTIONS') return res.status(204).end();
@@ -3852,6 +3857,271 @@ async function generateProfileFast(parts) {
   });
 }
 
+export async function persistHostedChatGptProfileDraft({ job, draft }) {
+  const uid = String(job?.uid || '').trim();
+  if (!uid) throw new Error('profile_job_uid_missing');
+
+  const users = usersCollection();
+  const existing = await users.findOne({ uid });
+  if (!existing || existing.deleted === true || existing.disabled === true) {
+    throw new Error('profile_owner_unavailable');
+  }
+
+  const profile = { ...draft.profile };
+  const previousProfile = existing.aiProfile && typeof existing.aiProfile === 'object' &&
+    !Array.isArray(existing.aiProfile) ? existing.aiProfile : {};
+  const conflicts = Array.isArray(draft.conflicts) ? [...draft.conflicts] : [];
+  const canonical = (value) => String(value || '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const singleValue = (field, label) => {
+    const previous = String(previousProfile[field] || '').trim();
+    const incoming = String(profile[field] || '').trim();
+    if (previous && incoming && canonical(previous) !== canonical(incoming)) {
+      conflicts.push('Existing ' + label + ' was retained because the newly uploaded documents contain a different value. Review before changing it.');
+      return previous;
+    }
+    return previous || incoming;
+  };
+  const mergeList = (field, max = 30) => {
+    const values = [
+      ...(Array.isArray(previousProfile[field]) ? previousProfile[field] : []),
+      ...(Array.isArray(profile[field]) ? profile[field] : []),
+    ];
+    const merged = new Map();
+    for (const value of values) {
+      if (typeof value !== 'string' || !value.trim()) continue;
+      const key = canonical(value);
+      if (!merged.has(key)) merged.set(key, value.trim().slice(0, 700));
+    }
+    return [...merged.values()].slice(0, max);
+  };
+
+  const accountName = [existing.firstName, existing.lastName]
+    .map((part) => String(part || '').trim())
+    .filter(Boolean)
+    .join(' ')
+    .trim() || String(existing.displayName || '').trim();
+
+  profile.fullName = singleValue('fullName', 'name') || accountName.slice(0, 250);
+  profile.professionalTitle = singleValue('professionalTitle', 'professional title');
+  profile.phoneNumber = singleValue('phoneNumber', 'phone number');
+  profile.bilingualBio = singleValue('bilingualBio', 'profile summary');
+  profile.email = String(existing.email || '').trim().slice(0, 250);
+  profile.skills = mergeList('skills');
+  profile.education = mergeList('education', 12);
+  profile.employmentHistory = mergeList('employmentHistory', 15);
+  profile.certifications = mergeList('certifications', 20);
+  const previousYears = Number(previousProfile.yearsExperience);
+  const incomingYears = Number(profile.yearsExperience);
+  if (Number.isInteger(previousYears) && previousYears > 0 &&
+      Number.isInteger(incomingYears) && incomingYears > 0 &&
+      previousYears !== incomingYears) {
+    conflicts.push('Existing years of experience was retained because the new document extraction differs. Review the dates before changing it.');
+  }
+  profile.yearsExperience = Number.isInteger(previousYears) && previousYears > 0
+    ? previousYears
+    : (Number.isInteger(incomingYears) && incomingYears >= 0 && incomingYears <= 70 ? incomingYears : 0);
+
+  const previousCategories = Array.isArray(previousProfile.occupationCategories)
+    ? previousProfile.occupationCategories : [];
+  const incomingCategories = Array.isArray(profile.occupationCategories)
+    ? profile.occupationCategories : [];
+  const categoriesByField = new Map();
+  for (const item of [...previousCategories, ...incomingCategories]) {
+    if (!item || typeof item.field !== 'string') continue;
+    const current = categoriesByField.get(item.field);
+    if (current && current.iscoMajorGroup !== item.iscoMajorGroup) {
+      conflicts.push('Existing occupation category ' + item.field + ' was retained because the new document suggests a different classification.');
+      continue;
+    }
+    if (!current) categoriesByField.set(item.field, item);
+  }
+  profile.occupationCategories = [...categoriesByField.values()].slice(0, 5);
+
+  const evidenceText = [
+    String(job.supplementalText || '').trim(),
+    ...(Array.isArray(draft.fieldEvidence) ? draft.fieldEvidence.map((item) => String(item.quote || '').trim()) : []),
+  ].filter(Boolean).join('\n\n');
+  const latestVerification = verifyGeminiFacts(draft.profile, evidenceText);
+  const previousVerification = existing.aiMatchingExtraction &&
+    ['verified', 'needs_review'].includes(existing.aiMatchingExtraction.status)
+    ? existing.aiMatchingExtraction : {};
+  const mergeVerifiedList = (field, max = 30) => {
+    const values = [
+      ...(Array.isArray(previousVerification[field]) ? previousVerification[field] : []),
+      ...(Array.isArray(latestVerification[field]) ? latestVerification[field] : []),
+    ];
+    const merged = new Map();
+    for (const value of values) {
+      if (typeof value !== 'string' || !value.trim()) continue;
+      const key = canonical(value);
+      if (!merged.has(key)) merged.set(key, value.trim().slice(0, 250));
+    }
+    return [...merged.values()].slice(0, max);
+  };
+  const verifiedCategories = new Map();
+  for (const item of [
+    ...(Array.isArray(previousVerification.occupationCategories) ? previousVerification.occupationCategories : []),
+    ...(Array.isArray(latestVerification.occupationCategories) ? latestVerification.occupationCategories : []),
+  ]) {
+    if (item && typeof item.field === 'string' && !verifiedCategories.has(item.field)) {
+      verifiedCategories.set(item.field, item);
+    }
+  }
+  const aiMatchingExtraction = {
+    ...latestVerification,
+    skills: mergeVerifiedList('skills', 15),
+    education: mergeVerifiedList('education', 8),
+    certifications: mergeVerifiedList('certifications', 8),
+    employmentHistory: mergeVerifiedList('employmentHistory', 10),
+    occupationCategories: [...verifiedCategories.values()].slice(0, 5),
+    rejectedCount: Number(previousVerification.rejectedCount || 0) + Number(latestVerification.rejectedCount || 0),
+    status: previousVerification.status === 'needs_review' || latestVerification.status === 'needs_review'
+      ? 'needs_review' : latestVerification.status,
+    sourceEvidenceTypes: [...new Set([
+      ...(Array.isArray(previousVerification.sourceEvidenceTypes) ? previousVerification.sourceEvidenceTypes : []),
+      ...(String(job.supplementalText || '').trim() ? ['applicant_form_text'] : []),
+      ...(draft.fieldEvidence?.length ? ['jobkonek_mcp_document_evidence'] : []),
+    ])].slice(0, 10),
+    documentEvidenceCount: Array.isArray(draft.fieldEvidence) ? draft.fieldEvidence.length : 0,
+  };
+  if (!evidenceText.trim()) aiMatchingExtraction.status = 'needs_review';
+
+  const sourceReading = {
+    provider: 'chatgpt_mcp',
+    status: 'complete',
+    documentCount: Array.isArray(job.documentIds) ? job.documentIds.length : 0,
+    evidenceCount: Array.isArray(draft.fieldEvidence) ? draft.fieldEvidence.length : 0,
+  };
+
+  if (job.persist !== true) {
+    return { saved: false, sourceReading, aiMatchingExtraction, conflicts };
+  }
+
+  // Match before the final write so the profile and Go result can be committed
+  // together. The compare-and-set below rejects the whole result if the user
+  // edited their source profile while this extraction was running.
+  let jobMatching = { status: 'unavailable' };
+  let latestAiJobMatch = {
+    status: 'unavailable',
+    modelVersion: null,
+    results: [],
+    updatedAt: new Date(),
+  };
+  try {
+    const documents = await state.db.collection('jobPostings').find({ status: 'active' })
+      .sort({ createdAt: -1 }).limit(PUBLIC_JOB_FEED_LIMIT).toArray();
+    const matching = await evaluateProfileAgainstJobs({
+      profile: { ...existing, aiProfile: profile, aiMatchingExtraction },
+      jobs: documents,
+    });
+    jobMatching = {
+      status: matching.status,
+      modelVersion: matching.modelVersion || null,
+      matchCount: matching.results?.length || 0,
+    };
+    latestAiJobMatch = {
+      modelVersion: matching.modelVersion || null,
+      updatedAt: new Date(),
+      jobId: null,
+      results: matching.status === 'ready' ? matching.results.slice(0, 30) : [],
+      status: matching.status,
+    };
+  } catch {
+    jobMatching = { status: 'unavailable' };
+  }
+
+  const now = new Date();
+  const writeFilter = {
+    uid,
+    deleted: { $ne: true },
+    disabled: { $ne: true },
+    deletionPending: { $ne: true },
+    ...(Object.prototype.hasOwnProperty.call(existing, 'updatedAt')
+      ? { updatedAt: existing.updatedAt }
+      : { updatedAt: { $exists: false } }),
+  };
+  const updated = await users.updateOne(
+    writeFilter,
+    {
+      $set: {
+        aiProfile: profile,
+        aiMatchingExtraction,
+        aiExtractionStatus: 'completed',
+        aiExtractionErrorCode: null,
+        latestAiJobMatch,
+        profileCompleted: true,
+        aiProfileUpdatedAt: now,
+        updatedAt: now,
+      },
+    },
+  );
+  if (!updated.matchedCount) {
+    return {
+      saved: false,
+      jobMatching: { status: 'not_saved_profile_changed' },
+      sourceReading,
+      aiMatchingExtraction,
+      conflicts: [...new Set([
+        ...conflicts,
+        'Your saved profile changed while this document scan was running. Your newer profile was kept unchanged; review this extraction before saving it.',
+      ].map((item) => String(item || '').trim().slice(0, 500)).filter(Boolean))].slice(0, 30),
+    };
+  }
+
+  return { saved: true, jobMatching, sourceReading, aiMatchingExtraction, conflicts };
+}
+const mcpOAuthService = createJobkonekMcpOAuthService({
+  env: process.env,
+  getDb: () => state.db,
+  firebaseWebConfig: {
+    apiKey: process.env.FIREBASE_WEB_API_KEY || 'AIzaSyC5ueua2eWxi8VlCBJcAzTLlVgikXr5iDs',
+    appId: process.env.FIREBASE_WEB_APP_ID || '1:626631929262:web:a36cb4a9bdda7eef676c3f',
+    messagingSenderId: process.env.FIREBASE_MESSAGING_SENDER_ID || '626631929262',
+    projectId: PROJECT_ID,
+    authDomain: process.env.FIREBASE_AUTH_DOMAIN || 'capstone-4th-year-peso-ai.firebaseapp.com',
+    storageBucket: process.env.FIREBASE_STORAGE_BUCKET || 'capstone-4th-year-peso-ai.firebasestorage.app',
+    measurementId: process.env.FIREBASE_WEB_MEASUREMENT_ID || 'G-R2TKHJKDGT',
+  },
+  isActiveAdmin: async (uid) => {
+    if (!state.mongoConnected || !state.db || !uid) return false;
+    const profile = await usersCollection().findOne({ uid });
+    return profile?.role === 'admin' && profile.disabled !== true && profile.deleted !== true &&
+      profile.deletionPending !== true;
+  },
+});
+
+const profileDocumentHandlers = createProfileDocumentRouteHandlers({
+  getDb: () => state.db,
+  getBucket: () => state.bucket,
+  env: process.env,
+  mcpOAuthService,
+  onDraftReady: persistHostedChatGptProfileDraft,
+});
+
+const handleMcpOAuth = (handler) => async (req, res, next) => {
+  try {
+    return await handler(req, res);
+  } catch (error) {
+    return next(error);
+  }
+};
+
+app.get('/.well-known/oauth-authorization-server', handleMcpOAuth(mcpOAuthService.authorizationServerMetadata));
+app.get('/.well-known/oauth-protected-resource/api/mcp/jobkonek-profile', handleMcpOAuth(mcpOAuthService.protectedResourceMetadata));
+app.get('/api/mcp/oauth/resource-metadata', handleMcpOAuth(mcpOAuthService.protectedResourceMetadata));
+app.get('/api/mcp/oauth/authorize', requireMongo, handleMcpOAuth(mcpOAuthService.authorize));
+app.post('/api/mcp/oauth/authorize/approve', requireAuth, requireAdmin, requireMongo,
+  handleMcpOAuth(mcpOAuthService.authorizeApprove));
+app.post('/api/mcp/oauth/authorize/deny', requireMongo, handleMcpOAuth(mcpOAuthService.authorizeDeny));
+app.post('/api/mcp/oauth/token', express.urlencoded({ extended: false, limit: '8kb', parameterLimit: 20 }),
+  requireMongo, handleMcpOAuth(mcpOAuthService.token));
+app.post('/api/mcp/oauth/revoke', express.urlencoded({ extended: false, limit: '8kb', parameterLimit: 20 }),
+  requireMongo, handleMcpOAuth(mcpOAuthService.revoke));
+
+app.post('/api/ai/profile/jobs', requireAuth, requireMongo, profileDocumentHandlers.create);
+app.get('/api/ai/profile/jobs/:jobId', requireAuth, requireMongo, profileDocumentHandlers.status);
+app.all('/api/mcp/jobkonek-profile', requireMongo, profileDocumentHandlers.mcp);
 app.post('/api/ai/profile', requireAuth, requireMongo, async (req, res, next) => {
   try {
     const rawText = typeof req.body?.rawText === 'string'

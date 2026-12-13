@@ -49,8 +49,8 @@ class AIProcessingServices {
   factory AIProcessingServices.live() => AIProcessingServices(
     saveSources: AuthService.saveOnboardingData,
     saveDocuments: ProfileArtifactService.saveArtifacts,
-    // The server uses its local PDF/OCR reader for this profile extraction.
-    // Do not duplicate its optional persistence via the legacy PATCH endpoint.
+    // The hosted ChatGPT profile job writes verified extraction metadata.
+    // Do not duplicate that write via the legacy PATCH endpoint.
     extractProfile: PesoAIEngine.generateProfile,
   );
 }
@@ -102,7 +102,7 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
   int _readingStepIndex = 0;
 
   /// Display-only: which step of _processData is running (0 forms,
-  /// 1 documents, 2 local resume reading, 3 opening the dashboard).
+  /// 1 documents, 2 hosted profile scan, 3 opening the dashboard).
   int _stage = 0;
 
   final List<String> _readingSteps = const [
@@ -188,7 +188,7 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
       if (mounted) setState(() => _stage = 1);
 
       // PDFs/images are stored privately in MongoDB GridFS through the PESO API.
-      // Private document bytes must be stored before local extraction.
+      // Private document bytes must be stored before the hosted profile scan.
       final extractionArtifacts = List<ProfileArtifactInput>.of(
         widget.artifacts,
       );
@@ -213,7 +213,7 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
           }
         } else if (extractionArtifacts.isNotEmpty) {
           persistenceWarnings.add(
-            'One or more documents did not receive a usable server artifact ID. Local resume reading was paused until the upload can be retried.',
+            'One or more documents did not receive a usable server artifact ID. The profile scan is paused until the upload can be retried.',
           );
         }
       } catch (error) {
@@ -244,7 +244,7 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
 
       if (mounted) setState(() => _stage = 2);
 
-      // Always keep completed source forms. A failed local extraction must never
+      // Always keep completed source forms. A failed hosted extraction must never
       // strand a registered account or create an empty/fabricated AI profile.
       // Only explicitly job-relevant, non-identifier fields are sent as text.
       final safeEvidence = buildOnboardingAiEvidence(
@@ -257,14 +257,14 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
       try {
         if (!sourceSaved || !documentsSaved) {
           throw StateError(
-            'Source input or documents must be saved before local extraction.',
+            'Source input or documents must be saved before hosted extraction.',
           );
         }
         final extracted = await services.extractProfile(
           artifacts: extractionArtifacts,
           rawText: safeEvidence,
           persist: true,
-          localOnly: true,
+          localOnly: false,
         );
         if (extracted.isEmpty) {
           throw const FormatException('No verified extraction available');

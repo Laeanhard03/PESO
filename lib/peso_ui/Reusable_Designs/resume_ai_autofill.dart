@@ -19,7 +19,7 @@ typedef LocalResumeProfileReader = Future<Map<String, dynamic>> Function({
   required bool localOnly,
 });
 
-/// What happened when the applicant was offered local resume processing.
+/// What happened when the applicant was offered hosted resume processing.
 class ResumeAutofillResult {
   const ResumeAutofillResult({
     required this.consented,
@@ -27,7 +27,7 @@ class ResumeAutofillResult {
     this.autofill,
   });
 
-  /// The applicant allowed local resume processing (RA 10173 consent).
+  /// The applicant allowed resume processing (RA 10173 consent).
   final bool consented;
 
   /// Raw reader output (empty when declined, unreadable or unavailable).
@@ -38,8 +38,8 @@ class ResumeAutofillResult {
 }
 
 /// Asks for consent under the Data Privacy Act of 2012 (RA 10173) before the
-/// resume is processed by the PESO JobKonek server. Returns true only when
-/// the applicant agrees.
+/// resume is processed by JobKonek's hosted ChatGPT worker. Returns true only
+/// when the applicant agrees.
 Future<bool> askResumeLocalProcessingConsent(
   BuildContext context, {
   bool profileWillBeSaved = false,
@@ -54,8 +54,8 @@ Future<bool> askResumeLocalProcessingConsent(
   return agreed == true;
 }
 
-/// Local-processing consent → PESO JobKonek server reader (nothing saved yet)
-/// → NSRP suggestions. The request is local-only; it does not use Gemini.
+/// Processing consent → hosted JobKonek MCP reader (nothing saved yet)
+/// → NSRP suggestions. OCR and source verification run on the PESO server.
 /// Never throws: when the resume cannot be read
 /// the applicant gets a clear message and fills in the form themselves.
 ///
@@ -118,13 +118,13 @@ Future<ResumeAutofillResult> readResumeForNsrpAutofill(
               artifacts: prepared,
               rawText: rawText,
               persist: false,
-              localOnly: true,
+              localOnly: false,
             )
           : await localProfileReader(
               artifacts: prepared,
               rawText: rawText,
               persist: false,
-              localOnly: true,
+              localOnly: false,
             );
       if (!resumeHasReadableFacts(extracted)) {
         problem =
@@ -154,7 +154,7 @@ Future<ResumeAutofillResult> readResumeForNsrpAutofill(
   if (context.mounted) {
     AppToast.success(
       context,
-      'The PESO JobKonek server read your resume using built-in text extraction and OCR. Suggested fields are marked in blue — check each one before saving.',
+      'JobKonek read your resume with its hosted ChatGPT worker and checked the details against the source. Suggested fields are marked in blue — review them before saving.',
     );
   }
   return ResumeAutofillResult(
@@ -254,7 +254,7 @@ class _ResumeLocalProcessingConsentDialog extends StatelessWidget {
     );
     return AlertDialog(
       key: const Key('resume-local-processing-consent-dialog'),
-      title: const Text('Let JobKonek read your resume locally?'),
+      title: const Text('Let JobKonek process your resume with ChatGPT?'),
       content: SingleChildScrollView(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 440),
@@ -269,11 +269,12 @@ class _ResumeLocalProcessingConsentDialog extends StatelessWidget {
               const SizedBox(height: 12),
               point(
                 Icons.description_outlined,
-                'The PESO JobKonek server processes your resume using built-in '
-                'document text extraction and OCR to suggest details for NSRP '
-                'Form 1 (name, contact, address, education, skills and work '
-                'experience). Your file and extracted text are not sent to '
-                'Google Gemini or another third-party AI service.',
+                'Your selected resume is sent to JobKonek’s hosted processing '
+                'worker. ChatGPT reads authorized pages through JobKonek’s '
+                'private document tools; the worker does not upload your file '
+                'into a public chat. The PESO server also uses OCR and checks '
+                'suggested details against the original pages. Review all '
+                'suggestions before saving.',
               ),
               point(
                 Icons.lock_outline_rounded,
@@ -323,7 +324,7 @@ class _ResumeLocalProcessingConsentDialog extends StatelessWidget {
 }
 
 /// "Reading your resume" with a progress bar, the step being done and the
-/// seconds so far. The local reader does not report its own progress, so the bar is an
+/// seconds so far. The hosted reader does not report its own progress, so the bar is an
 /// estimate from measured reading times (usually 2–10 seconds): it moves
 /// quickly at first, slows near the end and fills up when reading is done.
 class ReadingResumeProgressDialog extends StatefulWidget {

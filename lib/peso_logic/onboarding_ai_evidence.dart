@@ -1,9 +1,9 @@
 /// Converts user-entered structured onboarding fields into a conservative,
 /// job-relevant extraction prompt. Saved source forms are never rewritten.
 /// Contact, protected and government-ID fields stay on the owner's form and
-/// are not unnecessarily sent to Gemini.
+/// are not unnecessarily sent to the hosted profile extractor.
 final RegExp _jobRelevant = RegExp(
-  r'\b(skill|training|education|educational|course|school|college|'
+  r'\b(skills?|training|education|educational|course|school|college|'
   r'university|vocational|tesda|experience|employment|occupation|'
   r'work history|employment history|certification|certificate|'
   r'qualification|professional|position held|job title|'
@@ -71,7 +71,7 @@ String buildOnboardingAiEvidence({
   addFields(pesoFormData['entries'], nsrp: true);
 
   // Backward compatibility for older saved textual exports that lack fields.
-  // Unknown free-form lines are not used as Gemini qualification evidence.
+  // Unknown free-form lines are not used as qualification evidence.
   void addKnownLabeledLines(String raw) {
     for (final sourceLine in raw.split(RegExp(r'[\r\n]+'))) {
       final line = sourceLine.trim();

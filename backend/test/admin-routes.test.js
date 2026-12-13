@@ -33,6 +33,17 @@ function resetFixtures() {
     displayName: 'PESO Administrator',
     customClaims: { admin: true },
   }));
+  // requireAdmin authorizes the durable MongoDB role, not Firebase custom claims.
+  // Model the administrator's previously assigned profile in the test database.
+  profiles.set('admin-uid', {
+    uid: 'admin-uid',
+    role: 'admin',
+    email: 'ferrerajoshlander@gmail.com',
+    displayName: 'PESO Administrator',
+    disabled: false,
+    deleted: false,
+  });
+
   authUsers.set('user-one', userRecord('user-one', {
     email: 'one@example.test',
     displayName: 'Original User',

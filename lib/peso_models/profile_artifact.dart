@@ -19,10 +19,10 @@ class ProfileArtifactInput {
   final Uint8List bytes;
 
   /// Owner-scoped GridFS ID returned by the authenticated upload API.
-  /// When present, extraction requests send this ID rather than re-encoding bytes.
+  /// Hosted ChatGPT jobs reference this ID rather than re-uploading bytes.
   final String? storedArtifactId;
 
-  /// False when the applicant declined consent for local document reading.
+  /// False when the applicant declined resume/form processing consent.
   final bool localProcessingAllowed;
 
   ProfileArtifactInput withStoredArtifactId(String id) => ProfileArtifactInput(
@@ -34,7 +34,7 @@ class ProfileArtifactInput {
     localProcessingAllowed: localProcessingAllowed,
   );
 
-  /// Keep the original document for storage while withholding it from extraction.
+  /// Keep the source document while withholding it from profile extraction.
   ProfileArtifactInput withoutLocalProcessing() => ProfileArtifactInput(
     fileName: fileName,
     category: category,
@@ -44,7 +44,7 @@ class ProfileArtifactInput {
     localProcessingAllowed: false,
   );
 
-  /// Re-enable extraction after the applicant gives local-processing consent.
+  /// Re-enable extraction after the applicant gives processing consent.
   ProfileArtifactInput withLocalProcessingConsent() => ProfileArtifactInput(
     fileName: fileName,
     category: category,
@@ -73,10 +73,16 @@ class ProfileArtifactInput {
       'image/gif',
     };
     final hasStoredId = storedArtifactId?.trim().isNotEmpty == true;
-    return includeInProfileExtraction &&
+    return includeInAi &&
         (bytes.isNotEmpty || hasStoredId) &&
         supportedMimeTypes.contains(mimeType.toLowerCase());
   }
+
+  /// Only consented resume uploads and applicant NSRP forms are read through MCP.
+  /// Resume-builder templates contain example content, so send only their
+  /// changed field text. NSRP PDFs may contain government identifiers.
+  bool get includeInAi => localProcessingAllowed &&
+      (category == 'resume_upload' || category == 'nsrp_form');
 
   static ProfileArtifactInput? fromBridgePayload(Object? rawPayload) {
     if (rawPayload is! Map) return null;

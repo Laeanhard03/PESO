@@ -70,7 +70,7 @@ void main() {
                   required localOnly,
                 }) async {
                   actions.add('extract');
-                  expect(localOnly, isTrue);
+                  expect(localOnly, isFalse);
                   throw StateError('offline');
                 },
           ),
@@ -139,7 +139,7 @@ void main() {
                   actions.add('extract');
                   expect(artifacts.single.storedArtifactId, artifactId);
                   expect(persist, isTrue);
-                  expect(localOnly, isTrue);
+                  expect(localOnly, isFalse);
                   return {
                     'fullName': 'Verified Test Person',
                     'skills': ['Cash handling'],
@@ -194,7 +194,7 @@ void main() {
                 actions.add('extract');
                 expect(rawText, contains('Cash handling'));
                 expect(rawText, isNot(contains('1234567890')));
-                expect(localOnly, isTrue);
+                expect(localOnly, isFalse);
                 if (fails) throw StateError('offline');
                 return {
                   'fullName': 'Verified Test Person',

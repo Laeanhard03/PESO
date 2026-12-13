@@ -378,6 +378,30 @@ class PesoApiClient {
     timeout: const Duration(seconds: 45),
   );
 
+  static Future<Map<String, dynamic>> createProfileJob({
+    required String rawText,
+    required List<String> artifactIds,
+    bool persist = true,
+  }) => _request(
+    'POST',
+    '/api/ai/profile/jobs',
+    body: <String, dynamic>{
+      'rawText': rawText,
+      'artifactIds': artifactIds,
+      'persist': persist,
+    },
+    timeout: const Duration(seconds: 60),
+  );
+
+  static Future<Map<String, dynamic>> getProfileJob(String jobId) {
+    final encodedJobId = Uri.encodeComponent(jobId);
+    return _request(
+      'GET',
+      '/api/ai/profile/jobs/$encodedJobId',
+      timeout: const Duration(seconds: 30),
+    );
+  }
+
   static Future<Map<String, dynamic>> extractProfile({
     required String rawText,
     required List<Map<String, dynamic>> artifacts,

@@ -282,6 +282,31 @@ test('supported Gemini facts and independent PESO/NSRP/resume skill evidence sur
   assert.ok(fromSource.skills.includes('Welding'), 'independent resume evidence must be kept');
 });
 
+test('ChatGPT employment history reaches Go only when each role is supported by page evidence', () => {
+  const sourceText = 'Experience: Retail cashier at ABC Market, handled customer service and inventory.';
+  const reviewed = verifyGeminiFacts({
+    employmentHistory: ['Retail cashier at ABC Market'],
+  }, sourceText);
+  assert.deepEqual(reviewed.employmentHistory, ['Retail cashier at ABC Market']);
+
+  const applicant = normalizeApplicantProfile({
+    aiProfile: { employmentHistory: ['Retail cashier at ABC Market'] },
+    aiMatchingExtraction: reviewed,
+  });
+  assert.match(applicant.resumeText, /Retail cashier at ABC Market/);
+  assert.ok(applicant.occupationCategories.some((item) => item.field === 'sales_retail'));
+
+  const unsupported = verifyGeminiFacts({
+    employmentHistory: ['Senior Accountant at Global Bank'],
+  }, sourceText);
+  assert.deepEqual(unsupported.employmentHistory, []);
+  assert.equal(unsupported.rejectedCount, 1);
+  const safeApplicant = normalizeApplicantProfile({
+    aiProfile: { employmentHistory: ['Senior Accountant at Global Bank'] },
+    aiMatchingExtraction: unsupported,
+  });
+  assert.doesNotMatch(safeApplicant.resumeText, /Senior Accountant|Global Bank/);
+});
 test('long public employer requirements reach Go intact while applicant skills remain bounded', async () => {
   const line = 'Branch Manager: Female or Male Applicant; Graduate of a four-year college course; ' +
     'With supervisory and sales experience; With relevant retail operations experience; ' +

@@ -115,6 +115,15 @@ let baseUrl;
 before(async () => {
   jobs.clear();
   userProfiles.clear();
+  // Admin API authorization resolves the durable MongoDB role.
+  userProfiles.set('test-admin', {
+    uid: 'test-admin',
+    role: 'admin',
+    email: 'ferrerajoshlander@gmail.com',
+    displayName: 'PESO Administrator',
+    disabled: false,
+    deleted: false,
+  });
   state.tokenVerifierOverride = async (token) => {
     if (token === 'admin-token') return {
       uid: 'test-admin', email: 'ferrerajoshlander@gmail.com', name: 'PESO Administrator',

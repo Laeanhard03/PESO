@@ -1,0 +1,15 @@
+{
+    "dependencies":  {
+                         "@vercel/sandbox":  "4.0.0"
+                     },
+    "name":  "peso-jobkonek-chatgpt-sandbox-worker",
+    "private":  true,
+    "type":  "module",
+    "engines":  {
+                    "node":  "\u003e=22"
+                },
+    "scripts":  {
+                    "check":  "node --check src/auth.mjs \u0026\u0026 node --check src/worker-gateway.mjs \u0026\u0026 node --check src/hosted-prompt.mjs \u0026\u0026 node --check src/runtime-config.mjs \u0026\u0026 node --check src/routes.mjs \u0026\u0026 node --check src/sandbox-manager.mjs \u0026\u0026 node --check src/sandbox-bootstrap.mjs \u0026\u0026 node --check src/operator-wake.mjs \u0026\u0026 node --check src/operator-remote-desktop.mjs \u0026\u0026 node --check api/operator-wake.mjs \u0026\u0026 node --check api/operator-remote-login.mjs \u0026\u0026 node --check api/operator-remote-login-close.mjs \u0026\u0026 node --check src/worker-runtime.mjs \u0026\u0026 node --check api/health.mjs \u0026\u0026 node --check api/wake.mjs \u0026\u0026 node --check api/jobs.mjs \u0026\u0026 node --check api/jobs-status.mjs \u0026\u0026 node --check api/remote-login.mjs \u0026\u0026 node --check api/remote-login-close.mjs \u0026\u0026 node --check runtime/provider/main.cjs \u0026\u0026 node --check runtime/provider/hosted-controller.cjs \u0026\u0026 node --check runtime/provider/chrome-window.cjs \u0026\u0026 node --check runtime/provider/runtime-config.mjs \u0026\u0026 node --check src/jobkonek-mcp-client.mjs \u0026\u0026 node --check runtime/provider/jobkonek-mcp-client.mjs \u0026\u0026 node --check runtime/provider/worker-gateway.mjs",
+                    "test":  "node --test"
+                }
+}
