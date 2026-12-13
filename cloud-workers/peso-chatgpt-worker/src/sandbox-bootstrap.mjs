@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 
-const PROVIDER_ROOT = path.resolve(process.cwd(), 'runtime', 'provider');
 const SANDBOX_PROVIDER_ROOT = '/vercel/sandbox/provider';
 const PROVIDER_FILES = Object.freeze([
   'package.json',
@@ -152,12 +152,40 @@ async function runChecked(sandbox, cmd, args, options = {}) {
 }
 
 async function loadRuntimeFiles() {
-  const files = [];
-  for (const name of PROVIDER_FILES) {
-    const content = await readFile(path.join(PROVIDER_ROOT, name));
-    files.push({ path: path.posix.join(SANDBOX_PROVIDER_ROOT, name), content });
+  const roots = new Set();
+  const bases = [process.cwd(), path.dirname(fileURLToPath(import.meta.url))];
+  for (const base of bases) {
+    let directory = path.resolve(base);
+    for (let depth = 0; depth < 6; depth += 1) {
+      roots.add(path.resolve(directory, 'runtime', 'provider'));
+      const parent = path.dirname(directory);
+      if (parent === directory) break;
+      directory = parent;
+    }
   }
-  return files;
+
+  let lastMissingFile = '';
+  for (const root of roots) {
+    const files = [];
+    let complete = true;
+    for (const name of PROVIDER_FILES) {
+      try {
+        const content = await readFile(path.join(root, name));
+        files.push({ path: path.posix.join(SANDBOX_PROVIDER_ROOT, name), content });
+      } catch (error) {
+        if (error?.code !== 'ENOENT') throw error;
+        lastMissingFile = name;
+        complete = false;
+        break;
+      }
+    }
+    if (complete) return files;
+  }
+
+  const error = new Error('chatgpt_worker_runtime_files_missing');
+  error.code = 'chatgpt_worker_runtime_files_missing';
+  if (/^[A-Za-z0-9._-]{1,100}$/.test(lastMissingFile)) error.file = lastMissingFile;
+  throw error;
 }
 
 function validateRuntimeFiles(runtimeFiles) {
@@ -262,7 +290,8 @@ export async function bootstrapResumedSandbox(sandbox, options = {}) {
     const safeCode = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/.test(rawCode) ? rawCode : 'unclassified';
     const rawName = String(error?.name || 'Error');
     const errorName = /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(rawName) ? rawName : 'Error';
-    console.error(JSON.stringify({ event: 'sandbox_resume_bootstrap_failed', phase, errorName, safeCode }));
+    const file = /^[A-Za-z0-9._-]{1,100}$/.test(String(error?.file || '')) ? String(error.file) : undefined;
+    console.error(JSON.stringify({ event: 'sandbox_resume_bootstrap_failed', phase, errorName, safeCode, file }));
     throw error;
   }
 }
