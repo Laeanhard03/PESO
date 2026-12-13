@@ -4,17 +4,14 @@ import test from 'node:test';
 
 const source = await readFile(new URL('./App.jsx', import.meta.url), 'utf8');
 
-test('NSRP native dropdowns commit on the first input event and retain change fallback', () => {
+test('official NSRP personal dropdowns commit on input and retain change fallback', () => {
   assert.match(source, /const commitSelectValue = \(event, updateState\) =>/);
   assert.ok(source.includes('onInput={event => commitSelectValue(event, setSex)}'));
   assert.ok(source.includes('onChange={event => commitSelectValue(event, setSex)}'));
   assert.ok(source.includes('onInput={event => commitSelectValue(event, setReligion)}'));
   assert.ok(source.includes('onChange={event => commitSelectValue(event, setReligion)}'));
 
-  for (const field of ['education', 'experience', 'skillsStage']) {
-    assert.ok(source.includes(`onInput={event => commitCareerChoice('${field}',`));
-    assert.ok(source.includes(`onChange={event => commitCareerChoice('${field}',`));
-  }
+  assert.doesNotMatch(source, /commitCareerChoice/);
 });
 
 test('NSRP DOB fallback stays editable but is excluded from drafts, saved entries, and PDF', () => {

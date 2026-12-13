@@ -93,6 +93,33 @@ test('section headings and clear top-line names yield bounded career facts, not 
   assert.equal(profile.yearsExperience, 2);
 });
 
+test('unlabeled resume headers expose contact, title, and uppercase name lines', () => {
+  const profile = extractResumeProfileText([
+    'FICTIONAL DEMO RESUME',
+    'JOSH LANDER FERRERA',
+    'Business Operations Analyst | Data Analytics | Process Improvement',
+    'Mandaluyong City, Metro Manila, Philippines',
+    'josh.ferrera@example.com | +63 900 000 0000',
+  ].join('\n'));
+
+  assert.equal(profile.fullName, 'JOSH LANDER FERRERA');
+  assert.equal(profile.email, 'josh.ferrera@example.com');
+  assert.equal(profile.phoneNumber, '+639000000000');
+  assert.equal(profile.professionalTitle, 'Business Operations Analyst');
+});
+
+test('career fact limits apply across every line in long resume sections', () => {
+  const profile = extractResumeProfileText([
+    'Experience',
+    ...Array.from({ length: 16 }, (_, index) => `Office role ${index + 1} at Fictional Company`),
+    'Skills',
+    ...Array.from({ length: 30 }, (_, index) => `Skill category ${index + 1}`),
+  ].join('\n'));
+
+  assert.equal(profile.employmentHistory.length, 8);
+  assert.equal(profile.skills.length, 20);
+});
+
 test('the common Experience heading maps its entries to employment history', () => {
   const profile = extractResumeProfileText([
     'Liza Mercado',

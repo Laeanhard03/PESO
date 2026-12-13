@@ -647,7 +647,7 @@ class PesoApiClient {
               'Authorization': 'Bearer $token',
               if (sessionToken != null && sessionToken.isNotEmpty)
                 'X-PESO-Session-Token': sessionToken,
-              'Accept': 'application/pdf, image/png, image/jpeg',
+              'Accept': 'application/pdf, image/png, image/jpeg, image/webp, image/bmp, image/gif',
             },
           )
           .timeout(const Duration(seconds: 45));
@@ -1217,7 +1217,7 @@ class PesoApiClient {
               'Authorization': 'Bearer $token',
               if (sessionToken != null && sessionToken.isNotEmpty)
                 'X-PESO-Session-Token': sessionToken,
-              'Accept': 'application/pdf, image/png, image/jpeg',
+              'Accept': 'application/pdf, image/png, image/jpeg, image/webp, image/bmp, image/gif',
             },
           )
           .timeout(const Duration(seconds: 45));

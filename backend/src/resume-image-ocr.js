@@ -1,6 +1,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { mkdir } from 'node:fs/promises';
+import { extractResumeProfileText } from './resume-profile-extractor.js';
 
 export const RESUME_IMAGE_OCR_LIMITS = Object.freeze({
   maxImages: 8,
@@ -23,18 +24,64 @@ function confidenceValue(value) {
   return Number.isFinite(confidence) ? Math.max(0, Math.min(100, confidence)) : null;
 }
 
-async function defaultImageEncoder(image, width, height, canvasApi) {
+async function defaultImageEncoder(image, width, height, canvasApi, crop = null) {
   const canvas = canvasApi.createCanvas(width, height);
   try {
     const context = canvas.getContext('2d');
     context.fillStyle = '#ffffff';
     context.fillRect(0, 0, width, height);
-    context.drawImage(image, 0, 0, width, height);
+    if (crop) {
+      context.drawImage(
+        image,
+        crop.left, crop.top, crop.width, crop.height,
+        0, 0, width, height,
+      );
+    } else {
+      context.drawImage(image, 0, 0, width, height);
+    }
     return canvas.toBuffer('image/jpeg', 90);
   } finally {
     canvas.width = 0;
     canvas.height = 0;
   }
+}
+
+function verticalOcrTiles(sourceWidth, sourceHeight) {
+  const maxTileHeight = Math.max(1, Math.floor(Math.min(
+    RESUME_IMAGE_OCR_LIMITS.maxEdge,
+    RESUME_IMAGE_OCR_LIMITS.maxPixels / sourceWidth,
+  )));
+  if (sourceHeight <= maxTileHeight || sourceHeight / sourceWidth < 1.65) return [];
+  const overlap = Math.min(96, Math.floor(maxTileHeight * 0.04));
+  const stride = Math.max(1, maxTileHeight - overlap);
+  const tiles = [];
+  for (let top = 0; top < sourceHeight; top += stride) {
+    const height = Math.min(maxTileHeight, sourceHeight - top);
+    tiles.push({ left: 0, top, width: sourceWidth, height });
+    if (top + height >= sourceHeight) break;
+  }
+  return tiles;
+}
+
+function mergeTileTexts(texts) {
+  const merged = [];
+  const normalizeLine = line => line.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  for (const text of texts) {
+    const lines = String(text || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    if (!lines.length) continue;
+    let overlap = 0;
+    const maxOverlap = Math.min(10, merged.length, lines.length);
+    for (let size = maxOverlap; size > 0; size--) {
+      const previous = merged.slice(-size).map(normalizeLine);
+      const next = lines.slice(0, size).map(normalizeLine);
+      if (previous.every((line, index) => line && line === next[index])) {
+        overlap = size;
+        break;
+      }
+    }
+    merged.push(...lines.slice(overlap));
+  }
+  return merged.join('\n\n');
 }
 
 async function createOcrWorker(workerFactory, language, cachePath) {
@@ -93,6 +140,8 @@ export async function extractResumeImageTexts(images, {
   const decode = imageDecoder || canvasApi.loadImage;
   const encode = imageEncoder || ((image, width, height) =>
     defaultImageEncoder(image, width, height, canvasApi));
+  const encodeCrop = imageEncoder || ((image, width, height, crop) =>
+    defaultImageEncoder(image, width, height, canvasApi, crop));
 
   await mkdir(cachePath, { recursive: true });
   const worker = await createOcrWorker(makeWorker, language, cachePath);
@@ -121,10 +170,59 @@ export async function extractResumeImageTexts(images, {
         const width = Math.max(1, Math.round(sourceWidth * scale));
         const height = Math.max(1, Math.round(sourceHeight * scale));
         preparedBytes = await encode(decoded, width, height);
-        const recognized = await worker.recognize(preparedBytes);
-        const text = String(recognized?.data?.text || '').trim()
+        const tiles = verticalOcrTiles(sourceWidth, sourceHeight);
+        const tileResults = [];
+        const tileInputs = [];
+        for (const tile of tiles.length ? tiles : [null]) {
+          let inputBytes = preparedBytes;
+          if (tile) {
+            const tileScale = Math.min(
+              1,
+              RESUME_IMAGE_OCR_LIMITS.maxEdge / Math.max(tile.width, tile.height),
+              Math.sqrt(RESUME_IMAGE_OCR_LIMITS.maxPixels / (tile.width * tile.height)),
+            );
+            const tileWidth = Math.max(1, Math.round(tile.width * tileScale));
+            const tileHeight = Math.max(1, Math.round(tile.height * tileScale));
+            inputBytes = await encodeCrop(decoded, tileWidth, tileHeight, tile);
+          }
+          tileInputs.push(inputBytes);
+          const recognized = await worker.recognize(inputBytes);
+          tileResults.push({
+            text: String(recognized?.data?.text || '').trim(),
+            confidence: confidenceValue(recognized?.data?.confidence),
+          });
+        }
+        let text = mergeTileTexts(tileResults.map(result => result.text))
           .slice(0, RESUME_IMAGE_OCR_LIMITS.maxTextCharsPerImage);
-        const confidence = confidenceValue(recognized?.data?.confidence);
+        const firstTileText = tileResults[0]?.text || '';
+        if (!extractResumeProfileText(text).fullName &&
+            /\b(?:resume|curriculum vitae|cv)\b/i.test(firstTileText.slice(0, 800)) &&
+            typeof worker.setParameters === 'function') {
+          // Sparse-text segmentation catches large, isolated names that the
+          // normal page layout can skip when a resume header includes a photo.
+          let headerText = '';
+          try {
+            await worker.setParameters({ tessedit_pageseg_mode: '11' });
+            const header = await worker.recognize(tileInputs[0]);
+            headerText = String(header?.data?.text || '').trim();
+          } catch {
+            // Keep the primary OCR result if the optional header pass fails.
+          } finally {
+            try {
+              await worker.setParameters({ tessedit_pageseg_mode: '3' });
+            } catch {
+              // A failed reset is cleaned up with the worker below.
+            }
+          }
+          const headerName = extractResumeProfileText(headerText).fullName;
+          if (headerName) text = `Full Name: ${headerName}\n\n${text}`;
+        }
+        const confidenceWeight = tileResults.reduce((sum, result) => sum + result.text.length, 0);
+        const confidence = confidenceWeight
+          ? confidenceValue(tileResults.reduce((sum, result) =>
+            sum + (result.confidence || 0) * result.text.length, 0) / confidenceWeight)
+          : confidenceValue(tileResults.reduce((sum, result) => sum + (result.confidence || 0), 0) /
+            Math.max(1, tileResults.length));
         const readable = text.length >= RESUME_IMAGE_OCR_LIMITS.minTextChars &&
           confidence !== null && confidence >= RESUME_IMAGE_OCR_LIMITS.minConfidence;
         results.push({

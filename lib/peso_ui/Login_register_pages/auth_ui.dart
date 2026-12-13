@@ -66,7 +66,7 @@ class AuthPage extends StatefulWidget {
   State<AuthPage> createState() => _AuthPageState();
 }
 
-class _AuthPageState extends State<AuthPage> {
+class _AuthPageState extends State<AuthPage> with WidgetsBindingObserver {
   final ScrollController _scrollController = ScrollController();
   bool _isScrolled = false;
   late AuthView _currentView;
@@ -90,6 +90,7 @@ class _AuthPageState extends State<AuthPage> {
   bool _verificationForRegistration = false;
   String _verificationEmail = '';
   bool _verificationBusy = false;
+  Timer? _verificationPollTimer;
   Duration _verificationCooldownRemaining = Duration.zero;
   Timer? _verificationCooldownTimer;
   bool _verificationEmailSent = false;
@@ -98,10 +99,12 @@ class _AuthPageState extends State<AuthPage> {
   // Firebase limits how often a verification email can be sent.
   DateTime? _lastVerificationSentAt;
   static const _verificationResendWait = Duration(seconds: 60);
+  static const _verificationPollInterval = Duration(seconds: 5);
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _currentView = widget.resumePendingVerification
         ? AuthView.emailVerification
         : (widget.initialIsLogin ? AuthView.login : AuthView.register);
@@ -111,7 +114,9 @@ class _AuthPageState extends State<AuthPage> {
       // Nothing was sent yet on this screen: send a fresh link now.
       _verificationEmailSent = false;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) unawaited(_prepareVerificationEmail());
+        if (!mounted) return;
+        _startVerificationMonitoring(checkImmediately: false);
+        unawaited(_prepareVerificationEmail());
       });
     }
 
@@ -126,9 +131,39 @@ class _AuthPageState extends State<AuthPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _verificationPollTimer?.cancel();
     _verificationCooldownTimer?.cancel();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        _currentView == AuthView.emailVerification) {
+      unawaited(_checkEmailVerificationAutomatically());
+    }
+  }
+
+  void _startVerificationMonitoring({bool checkImmediately = true}) {
+    _verificationPollTimer?.cancel();
+    _verificationPollTimer = Timer.periodic(_verificationPollInterval, (_) {
+      if (!mounted ||
+          _currentView != AuthView.emailVerification ||
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+        return;
+      }
+      unawaited(_checkEmailVerificationAutomatically());
+    });
+    if (checkImmediately) {
+      unawaited(_checkEmailVerificationAutomatically());
+    }
+  }
+
+  void _stopVerificationMonitoring() {
+    _verificationPollTimer?.cancel();
+    _verificationPollTimer = null;
   }
 
   Map<String, dynamic> _asStringMap(Object? value) {
@@ -146,10 +181,57 @@ class _AuthPageState extends State<AuthPage> {
         return 'image/jpeg';
       case 'png':
         return 'image/png';
+      case 'webp':
+        return 'image/webp';
+      case 'bmp':
+        return 'image/bmp';
+      case 'gif':
+        return 'image/gif';
       case 'pdf':
       default:
         return 'application/pdf';
     }
+  }
+
+  String? _mimeTypeFromBytes(Uint8List bytes) {
+    if (bytes.length >= 8 &&
+        bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4e &&
+        bytes[3] == 0x47 &&
+        bytes[4] == 0x0d &&
+        bytes[5] == 0x0a &&
+        bytes[6] == 0x1a &&
+        bytes[7] == 0x0a) {
+      return 'image/png';
+    }
+    if (bytes.length >= 3 &&
+        bytes[0] == 0xff &&
+        bytes[1] == 0xd8 &&
+        bytes[2] == 0xff) {
+      return 'image/jpeg';
+    }
+    if (bytes.length >= 12 &&
+        String.fromCharCodes(bytes.sublist(0, 4)) == 'RIFF' &&
+        String.fromCharCodes(bytes.sublist(8, 12)) == 'WEBP') {
+      return 'image/webp';
+    }
+    if (bytes.length >= 6) {
+      final header = String.fromCharCodes(bytes.sublist(0, 6));
+      if (header == 'GIF87a' || header == 'GIF89a') return 'image/gif';
+    }
+    if (bytes.length >= 2 && bytes[0] == 0x42 && bytes[1] == 0x4d) {
+      return 'image/bmp';
+    }
+    if (bytes.length >= 5 &&
+        bytes[0] == 0x25 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x44 &&
+        bytes[3] == 0x46 &&
+        bytes[4] == 0x2d) {
+      return 'application/pdf';
+    }
+    return null;
   }
 
   /// Stores the original owner-scoped resume bytes before the non-persisting
@@ -201,27 +283,10 @@ class _AuthPageState extends State<AuthPage> {
       return 'That file is empty or could not be opened. Choose another file.';
     }
     if (bytes.length > ProfileArtifactService.maxArtifactBytes) {
-      return 'That file is too large. Choose a PDF, JPG or PNG under 20 MB.';
+      return 'That file is too large. Choose a PDF or supported image under 20 MB.';
     }
-    final isPdf =
-        bytes.length >= 5 &&
-        bytes[0] == 0x25 &&
-        bytes[1] == 0x50 &&
-        bytes[2] == 0x44 &&
-        bytes[3] == 0x46;
-    final isPng =
-        bytes.length >= 4 &&
-        bytes[0] == 0x89 &&
-        bytes[1] == 0x50 &&
-        bytes[2] == 0x4e &&
-        bytes[3] == 0x47;
-    final isJpg =
-        bytes.length >= 3 &&
-        bytes[0] == 0xff &&
-        bytes[1] == 0xd8 &&
-        bytes[2] == 0xff;
-    if (!isPdf && !isPng && !isJpg) {
-      return 'That file is not a real PDF, JPG or PNG (it may be damaged). Choose another file.';
+    if (_mimeTypeFromBytes(bytes) == null) {
+      return 'That file is not a supported PDF or image (it may be damaged). Choose a PDF, JPG, PNG, WebP, BMP, or GIF.';
     }
     return null;
   }
@@ -236,7 +301,7 @@ class _AuthPageState extends State<AuthPage> {
     if (_selectedResumeType == 'upload') {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'],
+        allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'],
         withData: true,
       );
       if (result == null || result.files.isEmpty) return;
@@ -286,20 +351,8 @@ class _AuthPageState extends State<AuthPage> {
   }
 
   String? _imageMimeTypeFromBytes(Uint8List bytes) {
-    if (bytes.length >= 8 &&
-        bytes[0] == 0x89 &&
-        bytes[1] == 0x50 &&
-        bytes[2] == 0x4e &&
-        bytes[3] == 0x47) {
-      return 'image/png';
-    }
-    if (bytes.length >= 3 &&
-        bytes[0] == 0xff &&
-        bytes[1] == 0xd8 &&
-        bytes[2] == 0xff) {
-      return 'image/jpeg';
-    }
-    return null;
+    final mimeType = _mimeTypeFromBytes(bytes);
+    return mimeType?.startsWith('image/') == true ? mimeType : null;
   }
 
   Future<void> _captureResumeAndContinue() async {
@@ -421,11 +474,18 @@ class _AuthPageState extends State<AuthPage> {
     required Map<String, String> identity,
     required PlatformFile platformFile,
   }) async {
-    final extension = (platformFile.extension ?? 'pdf').toLowerCase();
+    final nameParts = platformFile.name.split('.');
+    final extension =
+        (platformFile.extension ??
+                (nameParts.length > 1 ? nameParts.last : 'pdf'))
+            .toLowerCase();
+    final mimeType =
+        _mimeTypeFromBytes(platformFile.bytes!) ??
+        _mimeTypeForExtension(extension);
     final uploaded = ProfileArtifactInput(
       fileName: platformFile.name,
       category: 'resume_upload',
-      mimeType: _mimeTypeForExtension(extension),
+      mimeType: mimeType,
       bytes: platformFile.bytes!,
     );
 
@@ -529,6 +589,7 @@ class _AuthPageState extends State<AuthPage> {
       _verificationEmailError = request.verificationEmailError;
       _currentView = AuthView.emailVerification;
     });
+    _startVerificationMonitoring();
     unawaited(_refreshVerificationCooldown());
   }
 
@@ -541,12 +602,15 @@ class _AuthPageState extends State<AuthPage> {
       _verificationEmailError = null;
       _currentView = AuthView.emailVerification;
     });
+    _startVerificationMonitoring(checkImmediately: false);
     // Signing in with an unverified address used to show this screen without
     // sending anything. Send the link right away.
     unawaited(_prepareVerificationEmail());
   }
 
   Future<void> _prepareVerificationEmail() async {
+    await _checkEmailVerificationAutomatically();
+    if (!mounted || _currentView != AuthView.emailVerification) return;
     await _refreshVerificationCooldown();
     if (mounted &&
         !_verificationEmailSent &&
@@ -661,16 +725,32 @@ class _AuthPageState extends State<AuthPage> {
   }
 
   Future<void> _checkEmailVerification() async {
-    if (_verificationBusy) return;
+    await _verifyAndContinue(showNotVerifiedMessage: true);
+  }
+
+  Future<void> _checkEmailVerificationAutomatically() async {
+    await _verifyAndContinue(showNotVerifiedMessage: false);
+  }
+
+  Future<void> _verifyAndContinue({
+    required bool showNotVerifiedMessage,
+  }) async {
+    if (!mounted ||
+        _verificationBusy ||
+        _currentView != AuthView.emailVerification) {
+      return;
+    }
     setState(() => _verificationBusy = true);
     try {
       final isVerified = await AuthService.reloadCurrentUserVerification();
       if (!mounted) return;
       if (!isVerified) {
-        AppToast.warning(
-          context,
-          'Your email is not verified yet. Open the link in your inbox, then check again.',
-        );
+        if (showNotVerifiedMessage) {
+          AppToast.warning(
+            context,
+            'Your email is not verified yet. Open the link in your inbox, then check again.',
+          );
+        }
         return;
       }
 
@@ -722,16 +802,24 @@ class _AuthPageState extends State<AuthPage> {
         );
         await _saveRegistrationAvatar(_verificationRequest);
         if (!mounted) return;
+        _stopVerificationMonitoring();
         setState(() {
           _verificationRequest = null;
           _currentView = AuthView.onboarding;
         });
       } else {
         await _openVerifiedUserArea();
+        _stopVerificationMonitoring();
       }
     } catch (error) {
       if (mounted) {
-        AppToast.error(context, 'Could not verify your email: $error');
+        if (showNotVerifiedMessage) {
+          AppToast.error(context, 'Could not verify your email: $error');
+        } else {
+          debugPrint(
+            '[AUTH] Automatic email verification check failed: $error',
+          );
+        }
       }
     } finally {
       if (mounted) setState(() => _verificationBusy = false);
@@ -1410,6 +1498,7 @@ class _AuthPageState extends State<AuthPage> {
           onPressed: _verificationBusy
               ? null
               : () async {
+                  _stopVerificationMonitoring();
                   await AuthService.signOut();
                   if (!mounted) return;
                   setState(() {

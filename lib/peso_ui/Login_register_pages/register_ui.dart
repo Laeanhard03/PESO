@@ -358,6 +358,15 @@ class _RegisterFormState extends State<RegisterForm> {
     });
   }
 
+  void _scrollFormToTop() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final position = Scrollable.maybeOf(context)?.position;
+      if (position == null || !position.hasContentDimensions) return;
+      position.jumpTo(position.minScrollExtent);
+    });
+  }
+
   String _friendlyError(Object error) {
     final rawMessage = error.toString();
     if (rawMessage.contains('missing initial state') ||
@@ -525,7 +534,9 @@ class _RegisterFormState extends State<RegisterForm> {
     if (_tourKey.currentState?.isShowing ?? false) {
       _tourKey.currentState?.finish();
     }
+    FocusScope.of(context).unfocus();
     setState(() => _registrationStep = 1);
+    _scrollFormToTop();
   }
 
   Future<void> _registerUser() async {

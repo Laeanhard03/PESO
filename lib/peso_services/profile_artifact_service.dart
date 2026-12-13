@@ -152,6 +152,9 @@ class ProfileArtifactService {
     'application/pdf',
     'image/jpeg',
     'image/png',
+    'image/webp',
+    'image/bmp',
+    'image/gif',
   }.contains(mimeType.toLowerCase());
 
   static String _safeFileName(String value) {

@@ -114,10 +114,12 @@ test('NSRP form connects each green required field/section to submit validation 
   assert.match(source, /data-nsrp-required.*data-nsrp-group/s);
   assert.match(source, /Please complete the green-highlighted required fields/);
 });
-test('only green-highlighted NSRP fields block form completion; supplemental career data is optional', async () => {
+test('only green-highlighted NSRP fields block completion and career details come from the official form', async () => {
   const source = await readFile(new URL('./App.jsx', import.meta.url), 'utf8');
   assert.match(source, /Only green-highlighted NSRP fields\/sections block completion/);
-  assert.match(source, /OPTIONAL FOR BETTER JOB SUGGESTIONS/);
+  assert.doesNotMatch(source, /OPTIONAL FOR BETTER JOB SUGGESTIONS/);
+  assert.doesNotMatch(source, /Additional career details/);
+  assert.match(source, /readNsrpApplicantEssentials\(document\)/);
   assert.doesNotMatch(source, /if \(missing\.length\) \{/);
   assert.match(source, /if \(officialMissing\.length\) \{/);
   assert.doesNotMatch(source, /Please complete your name, an email or mobile number, city and one preferred occupation/);

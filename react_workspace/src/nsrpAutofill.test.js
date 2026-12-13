@@ -20,6 +20,41 @@ test('education lines go to the matching NSRP education row', () => {
   assert.equal(educationRowFor('Basic Life Support seminar'), -1);
 });
 
+test('college and graduate suggestions target the official NSRP course cells', () => {
+  globalThis.HTMLTextAreaElement ??= class {};
+  globalThis.HTMLInputElement ??= class {};
+  const cell = label => {
+    const attributes = new Map([['aria-label', label]]);
+    return {
+      value: '',
+      getAttribute: key => attributes.get(key) ?? null,
+      setAttribute: (key, value) => attributes.set(key, value),
+      removeAttribute: key => attributes.delete(key),
+      hasAttribute: key => attributes.has(key),
+      dispatchEvent() {},
+    };
+  };
+  const secondary = cell('Secondary (K-12) course');
+  const tertiary = cell('Tertiary course');
+  const graduate = cell('Graduate Studies/Post-graduate course');
+  const courses = [secondary, tertiary, graduate];
+  const root = {
+    querySelector: () => null,
+    querySelectorAll: selector => selector.includes('educationBackground')
+      ? courses : [],
+  };
+
+  const count = applyNsrpAutofill({ education: [
+    'Bachelor of Science in Information Systems',
+    'Master of Public Administration',
+  ] }, root);
+
+  assert.equal(count, 2);
+  assert.equal(secondary.value, '');
+  assert.equal(tertiary.value, 'Bachelor of Science in Information Systems');
+  assert.equal(graduate.value, 'Master of Public Administration');
+});
+
 test('only the form\'s own career choices are accepted from resume suggestions', () => {
   assert.deepEqual(autofillEssentials({ essentials: {
     education: 'College Graduate', experience: 'Has work experience',
@@ -48,6 +83,8 @@ test('NSRP resume suggestions fill empty fields, mark them, and require review b
     'saving must stop at the review gate before reading and submitting form data');
   assert.match(app, /I reviewed the blue fields filled from my resume and corrected any mistakes\./);
   assert.match(app, /filled in from your resume/);
+  assert.match(app, /readNsrpApplicantEssentials\(document\)/);
+  assert.doesNotMatch(app, /id="applicant-essentials"|Additional career details|applicantCareerEntries/);
   assert.doesNotMatch(app, /filled in by AI from your resume|AI-filled fields|“AI” tag/);
 });
 

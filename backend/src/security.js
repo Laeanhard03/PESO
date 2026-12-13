@@ -4,6 +4,9 @@ export const ALLOWED_MIME_TYPES = new Set([
   'application/pdf',
   'image/jpeg',
   'image/png',
+  'image/webp',
+  'image/bmp',
+  'image/gif',
 ]);
 
 export const MAX_ARTIFACT_BYTES = 20 * 1024 * 1024;

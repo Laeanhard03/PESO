@@ -97,5 +97,8 @@ class PesoAIEngine {
     'application/pdf',
     'image/jpeg',
     'image/png',
+    'image/webp',
+    'image/bmp',
+    'image/gif',
   }.contains(value.toLowerCase());
 }

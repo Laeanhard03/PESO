@@ -285,6 +285,7 @@ function addListValues(profile, key, values) {
   const current = profile[key];
   const seen = new Set(current.map((item) => item.toLowerCase()));
   for (const candidate of values) {
+    if (current.length >= count) break;
     const value = cleanValue(candidate, maxChars);
     if (!value || seen.has(value.toLowerCase())) continue;
     current.push(value);
@@ -397,18 +398,74 @@ function processSections(profile, lines) {
 function parseTopName(profile, lines) {
   if (profile.fullName) return;
   let examined = 0;
+  let previousNonempty = '';
   for (const rawLine of lines) {
     const line = stripPageMarker(rawLine).replace(/^[•·▪◦*-]\s*/, '').trim();
     if (!line) continue;
     examined += 1;
     if (examined > 6) return;
-    if (collectLabelSegments(line).length || isDocumentHeading(line) || getSectionHeading(line)) continue;
-    const parsed = nameParts(line, { explicit: false });
+    if (collectLabelSegments(line).length || isDocumentHeading(line) || getSectionHeading(line)) {
+      previousNonempty = line;
+      continue;
+    }
+    const looksLikeNonName = /\b(?:analyst|manager|engineer|assistant|specialist|coordinator|director|developer|designer|accountant|teacher|nurse|technician|officer|consultant|associate|clerk|supervisor|executive|representative|operator|driver|chef|architect|scientist|intern|administrator|encoder|bachelor|master|doctor|science|arts|education|school|university|college|data|profile|summary|objective|skills|experience|full|given|first|middle|last|name)\b/i.test(line);
+    const followsResumeBanner = /\b(?:resume|curriculum vitae|cv)\b/i.test(previousNonempty);
+    const uppercaseName = line === line.toUpperCase() && followsResumeBanner &&
+      !looksLikeNonName && !/[|\d@]/.test(line);
+    previousNonempty = line;
+    const parsed = nameParts(line, { explicit: uppercaseName });
     if (parsed?.lastName) {
       profile.fullName = parsed.value;
       profile.firstName = parsed.firstName;
       profile.middleName = parsed.middleName;
       profile.lastName = parsed.lastName;
+      return;
+    }
+  }
+}
+
+function parseUnlabeledContact(profile, lines) {
+  for (const line of lines) {
+    if (PRIVATE_IDENTIFIER.test(line)) continue;
+    if (!profile.email) {
+      const email = line.match(/[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?(?:\.[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?)+/i)?.[0];
+      if (email) profile.email = normalizeEmail(email);
+    }
+    if (!profile.phoneNumber) {
+      const candidates = line.match(/\+?\d[\d\s().-]{6,}\d/g) || [];
+      for (const candidate of candidates) {
+        const digits = candidate.replace(/\D/g, '');
+        // An unlabeled number needs an international prefix or the local
+        // Philippine mobile pattern; arbitrary 10+ digit IDs are not phones.
+        const hasPhoneLabel = /\b(?:phone|mobile|telephone|cellphone|contact)\b/i.test(line);
+        const localMobile = /^09\d{9}$/.test(digits) || /^639\d{9}$/.test(digits);
+        if (!candidate.trim().startsWith('+') && !hasPhoneLabel && !localMobile) continue;
+        const phone = normalizePhone(candidate);
+        if (phone) {
+          profile.phoneNumber = phone;
+          break;
+        }
+      }
+    }
+    if (profile.email && profile.phoneNumber) return;
+  }
+}
+
+function parseTopResumeTitle(profile, lines) {
+  if (profile.professionalTitle) return;
+  let examined = 0;
+  for (const rawLine of lines) {
+    const line = stripPageMarker(rawLine).replace(/^[•·▪◦*-]\s*/, '').trim();
+    if (!line) continue;
+    examined += 1;
+    if (examined > 10) return;
+    if (!line.includes('|') || collectLabelSegments(line).length) continue;
+    const candidate = line.split('|')[0].replace(/\s+\d+\s*$/, '').trim();
+    if (!candidate || candidate.length > PROFILE_LIMITS.professionalTitle ||
+        !/\b(?:analyst|manager|engineer|assistant|specialist|coordinator|director|developer|designer|accountant|teacher|nurse|technician|officer|consultant|associate|clerk|supervisor|executive|representative|operator|driver|chef|architect|scientist|intern|administrator)\b/i.test(candidate)) continue;
+    const title = cleanValue(candidate, PROFILE_LIMITS.professionalTitle);
+    if (title) {
+      profile.professionalTitle = title;
       return;
     }
   }
@@ -434,6 +491,8 @@ export function extractResumeProfileText(input) {
 
   processSections(profile, lines);
   parseTopName(profile, lines);
+  parseUnlabeledContact(profile, lines);
+  parseTopResumeTitle(profile, lines);
   reconcileName(profile);
   return profile;
 }

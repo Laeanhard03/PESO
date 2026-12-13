@@ -131,6 +131,13 @@ class _AdminDevelopmentNotesSectionState
     });
   }
 
+  Future<void> showSystemInventory() async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => const _SystemInventoryDialog(),
+    );
+  }
+
   Future<void> editNote(Map<String, dynamic> note) async {
     final data = await showDialog<Map<String, dynamic>>(
       context: context,
@@ -509,13 +516,20 @@ class _AdminDevelopmentNotesSectionState
             const SizedBox(height: 6),
             Align(
               alignment: Alignment.centerRight,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
+              child: Wrap(
+                spacing: 4,
+                runSpacing: 4,
+                alignment: WrapAlignment.end,
                 children: [
                   IconButton(
                     tooltip: 'Refresh',
                     onPressed: busy ? null : load,
                     icon: const Icon(Icons.refresh),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: showSystemInventory,
+                    icon: const Icon(Icons.menu_book_outlined, size: 18),
+                    label: const Text('System guide'),
                   ),
                   FilledButton.icon(
                     onPressed: busy ? null : createNote,
@@ -1373,4 +1387,419 @@ class _DevelopmentNoteEditorState extends State<_DevelopmentNoteEditor> {
       ],
     );
   }
+}
+
+class _SystemInventoryDialog extends StatelessWidget {
+  const _SystemInventoryDialog();
+
+  static const sections = <_SystemInventorySection>[
+    _SystemInventorySection(
+      title: 'Public jobs and PESO services',
+      sources: 'lib/peso_ui/Landingpage/landingpage_ui.dart · lib/peso_ui/User/user_job_feed_tab.dart · backend/src/job-feed-service.js',
+      features: [
+        'The public landing page presents PESO services and current job listings, with About, Gallery, History, partner, event, tutorial, and contact information. The signed-in workspace also browses vacancies returned by the configured PESO API.',
+        'Applicants can search and filter vacancies, inspect employer details, and open an original source PDF when a listing provides one.',
+        'Job descriptions can be translated in the applicant workspace; the original English employer text remains available for comparison.',
+        'Public content and PESO Desk information are managed through Admin tools.',
+      ],
+    ),
+    _SystemInventorySection(
+      title: 'Applicant account and applications',
+      sources: 'lib/peso_ui/Login_register_pages/auth_ui.dart · lib/peso_ui/User/user_ui.dart · lib/peso_ui/User/user_account_tab.dart · lib/peso_ui/User/user_settings_tab.dart · backend/server.js',
+      features: [
+        'Applicants can register or sign in with email/password or Google, verify email, reset a password, and manage account security.',
+        'Applicants have Job Feed, Profile Details, Vacancies, Outcomes, and Settings areas, plus account and notification controls.',
+        'Applicants can maintain career and account details, residency information, and preferences. Settings include light/dark appearance, English/Tagalog/Taglish language, job-fair and email notification choices, privacy links, and help.',
+        'Applications are saved to the API and their status can be tracked. The server requires verified residency before accepting a job application.',
+        'The app includes in-app notifications and a Help & Concerns workflow for PESO follow-up.',
+      ],
+    ),
+    _SystemInventorySection(
+      title: 'Profile documents, NSRP, and resume tools',
+      sources: 'lib/peso_ui/Reusable_Designs/resumebuilder_ui.dart · react_workspace/src/App.jsx · react_workspace/src/ResumeApp.jsx · lib/peso_services/profile_artifact_service.dart',
+      features: [
+        'Applicants can complete the NSRP Form 1 workflow and build a resume using four editable templates. The resume workspace can create a PDF and return structured resume details to the Flutter account.',
+        'Resume uploads accept PDF, JPG, and PNG; NSRP Form 1 uploads accept PDF. Saved drafts and applicant documents use authenticated API storage and private MongoDB/GridFS artifacts.',
+        'The default local-only resume reader extracts PDF text, OCRs scanned PDF pages and resume images, then maps readable facts into structured profile fields without Gemini. Applicants review and correct suggestions before applying them. A separate provider-assisted extraction path exists when explicitly requested.',
+        'Authorized Admin users can inspect applicant documents and resume records through the Admin workspace.',
+      ],
+    ),
+    _SystemInventorySection(
+      title: 'Career recommendations and job review',
+      sources: 'lib/peso_ui/User/user_job_feed_tab.dart · lib/peso_ui/User/user_outcomes_tab.dart · backend/src/job-evaluation-feedback.js · backend/src/mini-ai-service.js',
+      features: [
+        'The Go/ISCO-08 Mini-AI and server-side career discovery rank use saved applicant career evidence and available job requirements to suggest relevant work and training opportunities.',
+        'Results show supporting matches or evidence gaps when the listing and profile contain enough detail; uncertain comparisons can be marked for review.',
+        'Outcomes can include next-step guidance and saved action plans for the applicant.',
+        'The job-readiness questionnaire and match results are advisory only; employers and PESO retain hiring and eligibility decisions.',
+      ],
+    ),
+    _SystemInventorySection(
+      title: 'Admin workspace',
+      sources: 'lib/peso_ui/Admin/admin_ui.dart · lib/peso_ui/Admin/admin_development_notes_section.dart · backend/server.js · backend/src/',
+      features: [
+        'Administrators can review applicant records, residency evidence and documents, applications and recruitment statuses; manage accounts; view registration/platform reports; and export DOLE SPRS and Excel reports.',
+        'An authorized Admin can switch into the User workspace and back to the Admin workspace for account support and workflow review.',
+        'Job tools support posting management, online PDF-source ingestion, and Facebook post imports/intake-queue review before deliberate publication.',
+        'Administrators can maintain public site content, PESO Desk details and admin notifications; reply to concerns; configure matching preferences; and manage server-side Gemini keys.',
+        'Development Notepad items support bugs, improvements, and tasks with status, priority, assignee, tags, checklists, team comments, screenshots, activity history, and archive/restore.',
+      ],
+    ),
+  ];
+
+  static const limitations = <String>[
+    'Current account roles are Jobseeker and IT Admin. Employer self-service accounts and direct employer browsing of shared profiles are not available.',
+    'The app privacy notice and site consent identify this as a prototype. The responsible LGU still needs to confirm its official data controller, privacy contact, and retention schedule.',
+    'The job-readiness questionnaire uses deterministic keyword rules and is explicitly a prototype. It does not determine eligibility or an employer hiring decision.',
+    'Job-fit feedback is advisory. When role-specific requirements or profile evidence are limited, the app can request review; it does not guarantee an interview or job offer.',
+    'A standalone exam screen exists only as an unlinked source file with local mock questions; it is not a backend-graded assessment in the current app flow.',
+    'The listed jobs and AI-backed features depend on the configured API, database, and provider availability. This inventory does not imply a current job count or live deployment status.',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final screen = MediaQuery.sizeOf(context);
+    final width = (screen.width - 32).clamp(1.0, 760.0).toDouble();
+    final height = (screen.height - 48).clamp(1.0, 720.0).toDouble();
+    return Dialog(
+      insetPadding: const EdgeInsets.all(16),
+      constraints: BoxConstraints(
+        maxWidth: (screen.width - 32).clamp(1.0, 760.0).toDouble(),
+        maxHeight: (screen.height - 32).clamp(1.0, 720.0).toDouble(),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
+        width: width,
+        height: height,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 18, 12, 14),
+              child: Row(
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE5F2EB),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(
+                      Icons.menu_book_outlined,
+                      color: Color(0xFF236349),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'System Functionalities & Features',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w900,
+                            color: Color(0xFF193D31),
+                          ),
+                        ),
+                        SizedBox(height: 3),
+                        Text(
+                          'Current source inventory · reviewed 13 Dec 2026',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Color(0xFF64748B),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close system guide',
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: Scrollbar(
+                thumbVisibility: true,
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 22),
+                  child: SelectionArea(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _versionBadge(),
+                        const SizedBox(height: 12),
+                        const Text(
+                          'Implemented functionality',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w900,
+                            color: Color(0xFF193D31),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        for (final section in sections) ...[
+                          _sectionCard(section),
+                          const SizedBox(height: 10),
+                        ],
+                        _limitationsCard(),
+                        const SizedBox(height: 14),
+                        _versionLogCard(),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _versionBadge() => Container(
+    width: double.infinity,
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: const Color(0xFFF0F7F3),
+      border: Border.all(color: const Color(0xFFD8E8DE)),
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: const Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Current versions: Flutter 1.1.0+2 · API 1.0.0',
+          style: TextStyle(
+            color: Color(0xFF193D31),
+            fontSize: 13,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+        SizedBox(height: 3),
+        Text(
+          'Flutter version is declared in pubspec.yaml; API package version is in backend/package.json. This source inventory does not verify deployment.',
+          style: TextStyle(color: Color(0xFF52685E), fontSize: 11, height: 1.4),
+        ),
+      ],
+    ),
+  );
+
+  Widget _sectionCard(_SystemInventorySection section) => Container(
+    width: double.infinity,
+    padding: const EdgeInsets.all(13),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      border: Border.all(color: const Color(0xFFE2E8F0)),
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          section.title,
+          style: const TextStyle(
+            color: Color(0xFF193D31),
+            fontSize: 13,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+        const SizedBox(height: 7),
+        for (final feature in section.features)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.only(top: 1),
+                  child: Icon(
+                    Icons.check_circle_outline,
+                    size: 15,
+                    color: Color(0xFF236349),
+                  ),
+                ),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    feature,
+                    style: const TextStyle(
+                      color: Color(0xFF334155),
+                      fontSize: 12,
+                      height: 1.45,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        const SizedBox(height: 3),
+        Text(
+          'Source: ${section.sources}',
+          style: const TextStyle(
+            color: Color(0xFF64748B),
+            fontSize: 10,
+            height: 1.4,
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _limitationsCard() => Container(
+    width: double.infinity,
+    padding: const EdgeInsets.all(13),
+    decoration: BoxDecoration(
+      color: const Color(0xFFFFF8E8),
+      border: Border.all(color: const Color(0xFFEAD9A8)),
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Prototype status and current limits',
+          style: TextStyle(
+            color: Color(0xFF634E1D),
+            fontSize: 13,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+        const SizedBox(height: 7),
+        for (final limitation in limitations)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '•  ',
+                  style: TextStyle(
+                    color: Color(0xFF8A6A1D),
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    limitation,
+                    style: const TextStyle(
+                      color: Color(0xFF624C1B),
+                      fontSize: 11,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        const SizedBox(height: 3),
+        const Text(
+          'Sources: lib/peso_ui/User/job_readiness_model.dart · lib/peso_ui/User/user_settings_tab.dart · lib/peso_ui/Landingpage/site_entry_consent.dart · lib/peso_ui/Login_register_pages/privacy_notice.dart · lib/peso_ui/exampage_ui.dart',
+          style: TextStyle(color: Color(0xFF8A6A1D), fontSize: 10, height: 1.4),
+        ),
+      ],
+    ),
+  );
+
+  Widget _versionLogCard() => Container(
+    width: double.infinity,
+    padding: const EdgeInsets.all(13),
+    decoration: BoxDecoration(
+      color: const Color(0xFFF8FAFC),
+      border: Border.all(color: const Color(0xFFE2E8F0)),
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: const Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Version log',
+          style: TextStyle(
+            color: Color(0xFF193D31),
+            fontSize: 14,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+        SizedBox(height: 9),
+        _VersionLogEntry(
+          label: 'Unreleased · 13 Dec 2026',
+          detail: 'Working-tree updates: reset the registration form to the modal top after moving to profile-photo selection; automatically detect completed email verification and continue; add this Admin system inventory and version log. These changes are local only, unpushed, and not deployed.',
+        ),
+        SizedBox(height: 8),
+        _VersionLogEntry(
+          label: '1.1.0+2 · Current source baseline · 13 Dec 2026',
+          detail: 'Package version from pubspec.yaml. The repository does not declare a newer package version for this snapshot.',
+        ),
+        SizedBox(height: 8),
+        _VersionLogEntry(
+          label: '12 Dec 2026 · Recent repository history',
+          detail: 'Source commits record a local resume-to-NSRP reader and onboarding fixes, Admin workspace switching, and privacy-consent policy alignment. These source-history entries do not confirm production deployment.',
+        ),
+        SizedBox(height: 9),
+        Text(
+          'Sources: pubspec.yaml · backend/package.json · repository history through 19d927a (12 Dec 2026).',
+          style: TextStyle(color: Color(0xFF64748B), fontSize: 10, height: 1.4),
+        ),
+      ],
+    ),
+  );
+}
+
+class _SystemInventorySection {
+  const _SystemInventorySection({
+    required this.title,
+    required this.sources,
+    required this.features,
+  });
+
+  final String title;
+  final String sources;
+  final List<String> features;
+}
+
+class _VersionLogEntry extends StatelessWidget {
+  const _VersionLogEntry({required this.label, required this.detail});
+
+  final String label;
+  final String detail;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Padding(
+        padding: EdgeInsets.only(top: 2),
+        child: Icon(Icons.history, size: 15, color: Color(0xFF236349)),
+      ),
+      const SizedBox(width: 7),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: const TextStyle(
+                color: Color(0xFF193D31),
+                fontSize: 11,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              detail,
+              style: const TextStyle(
+                color: Color(0xFF475569),
+                fontSize: 11,
+                height: 1.4,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ],
+  );
 }

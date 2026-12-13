@@ -23,6 +23,55 @@ export const skillsChoices = Object.freeze([
 ]);
 const nonempty = value => String(value ?? '').trim();
 
+const hasMeaningfulNsrpValue = value => {
+  const text = nonempty(value);
+  return text && !/^(?:n\s*\/\s*a|none|not applicable|not provided|[-–—]+)$/i.test(text);
+};
+
+/**
+ * Career metadata for matching, derived only from values in the official NSRP
+ * controls. This keeps the saved matching profile useful without asking the
+ * applicant to repeat education, work, or skills in a second form.
+ */
+export function applicantEssentialsFromNsrp({
+  education = [],
+  workRows = [],
+  selectedSkills = [],
+  trainingSkills = [],
+  otherSkillsText = '',
+  newEntrant = false,
+  preferredOccupation = '',
+  city = '',
+} = {}) {
+  const educationFacts = [...new Set(education.map(nonempty).filter(hasMeaningfulNsrpValue))];
+  const skills = [...new Set([
+    ...selectedSkills.map(nonempty).filter(value =>
+      hasMeaningfulNsrpValue(value) &&
+      !/^n\s*\/\s*a\b/i.test(value) &&
+      !/^others?:?$/i.test(value)),
+    ...trainingSkills.map(nonempty).filter(hasMeaningfulNsrpValue),
+    nonempty(otherSkillsText),
+  ].filter(hasMeaningfulNsrpValue))].slice(0, 40);
+  const hasWork = workRows.some(row => {
+    const values = (Array.isArray(row) ? row : [row]).map(nonempty);
+    const company = values[0] || '';
+    if (/^n\s*\/\s*a$/i.test(company)) return false;
+    return values.some(hasMeaningfulNsrpValue);
+  });
+  const explicitNoWork = Boolean(newEntrant) || workRows.some(row =>
+    /^n\s*\/\s*a$/i.test(nonempty(Array.isArray(row) ? row[0] : row)),
+  );
+
+  return {
+    education: educationFacts.join('; ').slice(0, 5000),
+    experience: hasWork ? 'Has work experience' : explicitNoWork ? 'No previous work experience' : '',
+    skillsStage: skills.length ? 'Has skills or training to list' : '',
+    skills: skills.join(', ').slice(0, 5000),
+    preferredOccupation: nonempty(preferredOccupation).slice(0, 120),
+    city: nonempty(city).slice(0, 100),
+  };
+}
+
 export function applicantCareerEntries(details = {}) {
   return [
     { label: 'Highest education attained', fieldKey: 'applicant.highestEducation', value: nonempty(details.education) },

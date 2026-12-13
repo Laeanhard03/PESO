@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isEmbeddedInApp, isSelectInputEvent, PREFILL_WAIT_MS, sendToFlutter } from './flutterBridge.js';
-import { applicantCareerEntries, educationChoices, experienceChoices, hasKnownEssentials, knownEssentialsFrom, skillsChoices } from './applicantEssentials.js';
+import { applicantEssentialsFromNsrp } from './applicantEssentials.js';
 import {
   collectMissingNsrpFields,
   isCompletePhilippineMobileNumber,
   isEligibleNsrpAge,
 } from './nsrpRequiredFields.js';
 import { loadHtmlToImage, loadJsPdf, warmUpPdfTools } from "./pdfTools.js";
-import { ACCOUNT_PREFILL_ATTRIBUTE, AI_FILLED_ATTRIBUTE, applyNsrpAutofill, autofillEssentials, autofillPersonal } from './nsrpAutofill.js';
+import { ACCOUNT_PREFILL_ATTRIBUTE, AI_FILLED_ATTRIBUTE, applyNsrpAutofill, autofillPersonal } from './nsrpAutofill.js';
 import pesoformicon from './assets/pesoformicon.png';
 
 const GreenLabel = ({ children, className = '', required = false }) => (
@@ -16,22 +16,39 @@ const GreenLabel = ({ children, className = '', required = false }) => (
     {required && <span aria-hidden="true" className="ml-0.5 font-black text-red-600">*</span>}
   </span>
 );
-// Tag career answers that were suggested from the applicant's resume.
-const ResumeTag = ({ show }) => show ? (
-  <span className="ml-2 inline-block rounded-full bg-sky-100 text-sky-800 border border-sky-300 px-2 py-0.5 text-[11px] font-bold align-middle">Resume</span>
-) : null;
+const readNsrpApplicantEssentials = scope => {
+  const root = scope.querySelector('#zoom-wrapper') || scope;
+  const values = selector => Array.from(root.querySelectorAll(selector))
+    .map(control => String(control.value || '').trim()).filter(Boolean);
+  const workRows = [...new Set(Array.from(root.querySelectorAll('[data-nsrp-group="workExperience"]'))
+    .map(control => control.closest('tr')).filter(Boolean))]
+    .map(row => Array.from(row.querySelectorAll('input, textarea, select'))
+      .map(control => String(control.value || '').trim()));
+  const selectedSkills = Array.from(root.querySelectorAll('[data-nsrp-group="otherSkills"]:checked'))
+    .map(control => String(control.closest('label')?.textContent || '').replace(/\s+/g, ' ').trim())
+    .filter(label => !/^n\s*\/\s*a\b/i.test(label) && !/^others?:?\s*$/i.test(label));
+  const statusLabels = Array.from(root.querySelectorAll('[data-nsrp-group="employmentStatus"]:checked'))
+    .map(control => String(control.closest('label')?.textContent || '').replace(/\s+/g, ' ').trim());
+  return applicantEssentialsFromNsrp({
+    education: [
+      ...values('[data-nsrp-group="educationBackground"][aria-label$=" course"]'),
+      ...values('[data-nsrp-group="educationBackground"][aria-label^="Training course"]'),
+    ],
+    workRows,
+    selectedSkills,
+    trainingSkills: values('[data-nsrp-group="educationBackground"][aria-label^="Skills acquired in training"]'),
+    otherSkillsText: values('[aria-label="Other skills acquired without certificate"]')[0] || '',
+    newEntrant: statusLabels.some(label => /new entrant|fresh graduate/i.test(label)),
+    preferredOccupation: root.querySelector('[data-applicant-field="preferredOccupation"]')?.value || '',
+    city: root.querySelector('[data-applicant-field="city"]')?.value || '',
+  });
+};
 
 export default function App() {
   const [zoomLevel, setZoomLevel] = useState(1);
   const [fitScale, setFitScale] = useState(1);
   const [contentHeight, setContentHeight] = useState(2400);
   const [isProcessing, setIsProcessing] = useState(false);
-  const [careerEducation, setCareerEducation] = useState('');
-  const [experienceStatus, setExperienceStatus] = useState('');
-  const [skillsStage, setSkillsStage] = useState('');
-  const [careerSkills, setCareerSkills] = useState('');
-  // True when the career answers were carried over from the resume builder.
-  const [essentialsFromResume, setEssentialsFromResume] = useState(false);
   const [missingEssentials, setMissingEssentials] = useState([]);
   const [validationOpen, setValidationOpen] = useState(false);
   const signatureCanvasRef = useRef(null);
@@ -62,16 +79,13 @@ export default function App() {
   const [waitingForSaved, setWaitingForSaved] = useState(isEmbeddedInApp);
   // Fields suggested from the resume must be reviewed before saving.
   const [aiFilledCount, setAiFilledCount] = useState(0);
-  const [aiEssentialKeys, setAiEssentialKeys] = useState([]);
   const [aiReviewed, setAiReviewed] = useState(false);
   const [aiReviewError, setAiReviewError] = useState(false);
   // The message listener is registered once; it calls the latest version.
   const applyAiRef = useRef(null);
   useEffect(() => {
-    draftFieldsRef.current = { dateOfBirth, sex, religion,
-      careerEducation, experienceStatus, skillsStage, careerSkills, hasSignature };
-  }, [dateOfBirth, sex, religion, careerEducation,
-    experienceStatus, skillsStage, careerSkills, hasSignature]);
+    draftFieldsRef.current = { dateOfBirth, sex, religion, hasSignature };
+  }, [dateOfBirth, sex, religion, hasSignature]);
 
   const dobAsText = iso => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || '')) return '';
@@ -123,11 +137,7 @@ export default function App() {
           ...(checked === undefined ? {} : { checked }),
         };
       }),
-      applicantEssentials: {
-        education: fields.careerEducation, experience: fields.experienceStatus,
-        skillsStage: fields.skillsStage,
-        skills: fields.skillsStage === skillsChoices[0] ? fields.careerSkills : '',
-      },
+      applicantEssentials: readNsrpApplicantEssentials(document),
       dateOfBirth: fields.dateOfBirth, sex: fields.sex, religion: fields.religion,
       aiFilled: controls.map((node, index) => node.hasAttribute(AI_FILLED_ATTRIBUTE) ? index + 1 : 0)
         .filter(Boolean),
@@ -278,10 +288,6 @@ export default function App() {
       const groupKey = target?.getAttribute?.('data-nsrp-group');
       if (!key && !requiredKey && !groupKey) return;
       if (key === 'dateOfBirth' || requiredKey === 'dateOfBirth') return; // Controlled date parser owns validity.
-      // React-owned career selects update through their own onChange handlers.
-      // This document listener runs later in the bubble phase for other fields.
-      if (['education', 'experience', 'skillsStage', 'skills'].includes(key)) return;
-
       const groupHasValue = group => Array.from(document.querySelectorAll(
         '[data-nsrp-group="' + group + '"]',
       )).some(control => {
@@ -461,19 +467,8 @@ export default function App() {
       if (typeof data.ownerUid === 'string' && data.ownerUid.length > 0) {
         ownerUidRef.current = data.ownerUid;
       }
-      // Answers already given in the resume builder are reused, not asked again.
-      const known = knownEssentialsFrom(data.knownEssentials);
       const entries = data.formData?.entries;
-      if (!Array.isArray(entries)) {
-        if (hasKnownEssentials(known)) {
-          setCareerEducation(known.education);
-          setExperienceStatus(known.experience);
-          setSkillsStage(known.skillsStage);
-          setCareerSkills(known.skills);
-          setEssentialsFromResume(true);
-        }
-        return;
-      }
+      if (!Array.isArray(entries)) return;
       restoringRef.current = true;
       // Match the exact control set and ordering used when serializing NSRP.
       // Applicant-career selects live outside the printable zoom wrapper and
@@ -511,32 +506,12 @@ export default function App() {
         if (control) control.setAttribute(AI_FILLED_ATTRIBUTE, '');
       });
       if (aiIndexes.length) setAiFilledCount(aiIndexes.length);
-      // Career choices are controlled by React state and serialized separately
-      // from the numbered printable controls. Restore them by named keys.
       const restoredDob = data.formData?.dateOfBirth || '';
       setDateOfBirth(restoredDob);
       if (manualDobRef.current) manualDobRef.current.value = dobAsText(restoredDob);
       setSex(['Male', 'Female', 'Other'].includes(data.formData?.sex)
         ? data.formData.sex : (data.verifiedResumeSex || ''));
       setReligion(data.formData?.religion || '');
-      const career = data.formData?.applicantEssentials || {};
-      const legacyValue = label => entries.find(entry =>
-        entry?.type === 'applicant_essential' && entry.label === label)?.value || '';
-      const choose = (choices, value, legacy) => choices.includes(value)
-        ? value : choices.includes(legacy) ? legacy : '';
-      const education = choose(educationChoices, career.education, legacyValue('Highest education attained'));
-      const experience = choose(experienceChoices, career.experience, legacyValue('Work experience status'));
-      const stage = choose(skillsChoices, career.skillsStage, legacyValue('Career readiness stage'));
-      const savedSkills = typeof career.skills === 'string'
-        ? career.skills : legacyValue('Other skills acquired');
-      const reuse = !education && !experience && !stage && hasKnownEssentials(known);
-      setCareerEducation(reuse ? known.education : education);
-      setExperienceStatus(reuse ? known.experience : experience);
-      setSkillsStage(reuse ? known.skillsStage : stage);
-      setCareerSkills(reuse ? known.skills
-        : stage === skillsChoices[0] ? savedSkills.slice(0, 5000) : '');
-      setEssentialsFromResume(reuse);
-
       // Preserve an applicant's drawn signature when they reopen the form.
       window.setTimeout(() => { restoringRef.current = false; }, 150);
       const signature = data.formData?.signatureDataUrl;
@@ -568,20 +543,6 @@ export default function App() {
 
   // Commit native selects exclusively through their React handlers, after
   // Chrome has finished changing the selected option.
-  const commitCareerChoice = (key, value, updateState) => {
-    updateState(value);
-    // Changing a resume-suggested answer counts as checking it.
-    setAiEssentialKeys(previous => previous.filter(item => item !== key));
-    if (!value.trim()) return;
-    setMissingEssentials(previous => {
-      if (!previous.some(item => item.key === key ||
-        (key === 'skillsStage' && value !== skillsChoices[0] && item.key === 'skills')))
-        return previous;
-      return previous.filter(item => item.key !== key &&
-        !(key === 'skillsStage' && value !== skillsChoices[0] && item.key === 'skills'));
-    });
-  };
-
   // Puts resume suggestions into empty fields only and marks each one.
   const applyAiSuggestions = autofill => {
     restoringRef.current = true;
@@ -591,20 +552,7 @@ export default function App() {
     } finally {
       restoringRef.current = false;
     }
-    const suggested = autofillEssentials(autofill);
     const current = draftFieldsRef.current;
-    const keys = [];
-    if (suggested.education && !current.careerEducation) {
-      setCareerEducation(suggested.education); keys.push('education');
-    }
-    if (suggested.experience && !current.experienceStatus) {
-      setExperienceStatus(suggested.experience); keys.push('experience');
-    }
-    if (suggested.skillsStage && !current.skillsStage) {
-      setSkillsStage(suggested.skillsStage);
-      setCareerSkills(suggested.skills);
-      keys.push('skillsStage');
-    }
     // Birthday, sex and religion are React-controlled: set them only when
     // still empty, and mark their controls like the other resume-filled fields.
     const personal = autofillPersonal(autofill);
@@ -626,8 +574,7 @@ export default function App() {
       setReligion(personal.religion);
       markControl('[data-nsrp-required="religion"]');
     }
-    setAiEssentialKeys(keys);
-    setAiFilledCount(count + keys.length + personalCount);
+    setAiFilledCount(count + personalCount);
     // One draft save for everything that was filled.
     document.dispatchEvent(new Event('input', { bubbles: true }));
   };
@@ -659,7 +606,7 @@ export default function App() {
     if (aiFilledCount > 0 && !aiReviewed) {
       setAiReviewError(true);
       const firstAi = document.querySelector('[' + AI_FILLED_ATTRIBUTE + ']');
-      (firstAi || document.getElementById('applicant-essentials'))
+      (firstAi || document.getElementById('zoom-wrapper'))
         ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
@@ -669,12 +616,7 @@ export default function App() {
       lastName: readField('lastName'),
       email: readField('email'),
       phone: readField('phone'),
-      city: readField('city'),
-      preferredOccupation: readField('preferredOccupation'),
-      education: careerEducation,
-      experience: experienceStatus,
-      skillsStage,
-      skills: careerSkills.trim(),
+      ...readNsrpApplicantEssentials(document),
     };
     // Only green-highlighted NSRP fields/sections block completion; career-summary controls are optional.
     const readNsrpValue = key => document.querySelector(
@@ -1050,18 +992,14 @@ export default function App() {
       }).filter((entry) => entry.value !== '' || entry.checked === true);
 
       // Save the full form privately for the user, but omit identity numbers
-      // and nearby labels that may identify them before sending text to Gemini.
+      // and nearby labels that may identify them before profile extraction.
       const sensitiveLabel = /\b(tin|sss|gsis|philhealth|pag-?ibig|passport|household\s*id|tax\s*id|government\s*id|national\s*id|voter'?s?\s*id|driver'?s?\s*license|umid)\b/i;
-      const careerEntries = applicantCareerEntries(applicantEssentials).map(
-        (entry, index) => ({ ...entry, index: controls.length + index + 1, type: 'applicant_essential' }),
-      );
-      const allEntries = [...entries, ...careerEntries];
-      const aiEntries = allEntries.filter((entry) => !sensitiveLabel.test(`${entry.label} ${entry.fieldKey} ${entry.context || ''}`));
+      const aiEntries = entries.filter((entry) => !sensitiveLabel.test(`${entry.label} ${entry.fieldKey} ${entry.context || ''}`));
       const aiText = [
         'NSRP FORM 1 - COMPLETED VALUES',
         ...aiEntries.map((entry) => `${entry.label}: ${entry.value}`),
       ].join('\n');
-      const storedEntries = allEntries.map((entry) => {
+      const storedEntries = entries.map((entry) => {
         const storedEntry = { ...entry };
         delete storedEntry.fieldKey;
         delete storedEntry.context;
@@ -1072,16 +1010,17 @@ export default function App() {
         .filter(box => box.checked)
         .map(box => normalize(box.closest('label')?.innerText || ''))
         .filter(label => label && !/^(OTHERS:?|N\/A\b.*)$/i.test(label));
+      const otherSkillsText = document.querySelector('#zoom-wrapper [aria-label="Other skills acquired without certificate"]')?.value?.trim() || '';
       const formData = {
         documentType: 'NSRP Form 1',
         controlSchemaVersion: 2,
         entries: storedEntries,
-        otherSkills,
+        otherSkills: otherSkillsText ? [...otherSkills, otherSkillsText] : otherSkills,
         applicantEssentials: {
-          education: careerEducation,
-          experience: experienceStatus,
-          skillsStage,
-          skills: skillsStage === skillsChoices[0] ? careerSkills.trim() : '',
+          education: applicantEssentials.education,
+          experience: applicantEssentials.experience,
+          skillsStage: applicantEssentials.skillsStage,
+          skills: applicantEssentials.skills,
           preferredOccupation: applicantEssentials.preferredOccupation,
           city: applicantEssentials.city,
         },
@@ -1153,6 +1092,13 @@ export default function App() {
           </div>
         </div>
       )}
+      {aiFilledCount > 0 && (
+        <div data-testid="ai-autofill-banner" role="status"
+          className="mt-20 mb-3 w-[min(94vw,850px)] rounded-xl border border-sky-300 bg-sky-50 px-4 py-3 text-sm text-sky-950 shadow-sm">
+          <strong>{aiFilledCount} {aiFilledCount === 1 ? 'field was' : 'fields were'} filled in from your resume.</strong>{' '}
+          Review the blue fields in the official NSRP Form 1 and correct anything that is wrong.
+        </div>
+      )}
       {validationOpen && missingEssentials.length > 0 && (
         // Phones: a sheet above the bottom button, so the field that the list
         // scrolls to (page center) stays visible and tappable.
@@ -1186,88 +1132,6 @@ export default function App() {
           </ul>
         </aside>
       )}
-
-      {/* Applicant-only matching essentials. These controls do not alter the
-          official printable form's assessor or government-ID fields. */}
-      <section id="applicant-essentials" className="mt-24 w-[min(94vw,850px)] bg-white rounded-2xl shadow p-5 sm:p-7 border border-emerald-200">
-        <div className="text-xs font-bold tracking-wider text-emerald-700">OPTIONAL FOR BETTER JOB SUGGESTIONS</div>
-        <h2 className="font-bold text-xl text-slate-900 mt-1">Additional career details</h2>
-        {aiFilledCount > 0 && (
-          <div data-testid="ai-autofill-banner" className="text-sm text-sky-950 bg-sky-50 border border-sky-300 rounded-lg px-3 py-2 mt-2">
-            <strong>{aiFilledCount} {aiFilledCount === 1 ? 'field was' : 'fields were'} filled in from your resume.</strong>{' '}
-            They have a <span className="font-bold text-sky-800">blue background</span> (and a “Resume” tag here).
-            These suggestions can be wrong or incomplete. Review each one, correct it if needed, and fill in what is still empty.
-          </div>
-        )}
-        {essentialsFromResume && (
-          <p data-testid="essentials-from-resume" className="text-sm font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 mt-2">
-            Filled in from your resume. You do not need to answer these again; change them only if something is wrong.
-          </p>
-        )}
-        <p className="text-sm text-slate-600 mt-2">
-          These optional details can improve job suggestions, but they do not block Form 1 completion.
-          Complete the green-highlighted fields in the official NSRP form below. You may report no work experience or still learning; do not invent qualifications.
-          Government IDs, certificates you do not hold, and PESO assessor fields are not required here.
-        </p>
-
-        <div className="grid sm:grid-cols-2 gap-4 mt-4">
-          <label className="text-sm font-semibold text-slate-800">
-            Highest education / currently studying<ResumeTag show={aiEssentialKeys.includes('education')} />
-            <select aria-label="Highest education" data-testid="career-education-select" data-applicant-field="education"
-              value={careerEducation}
-              onInput={event => commitCareerChoice('education', event.currentTarget.value, setCareerEducation)}
-              onChange={event => commitCareerChoice('education', event.currentTarget.value, setCareerEducation)}
-              className="mt-1 w-full border border-slate-300 rounded-lg p-3 bg-white text-slate-900">
-              <option value="">Select your actual education</option>
-              {educationChoices.map(choice => <option key={choice} value={choice}>{choice}</option>)}
-            </select>
-            <output data-testid="career-education-selected" aria-live="polite" className="mt-1 block text-xs font-medium text-emerald-800">
-              {careerEducation ? `Selected: ${careerEducation}` : 'No education selected yet'}
-            </output>
-          </label>
-          <label className="text-sm font-semibold text-slate-800">
-            Work experience<ResumeTag show={aiEssentialKeys.includes('experience')} />
-            <select aria-label="Work experience status" data-testid="career-experience-select" data-applicant-field="experience"
-              value={experienceStatus}
-              onInput={event => commitCareerChoice('experience', event.currentTarget.value, setExperienceStatus)}
-              onChange={event => commitCareerChoice('experience', event.currentTarget.value, setExperienceStatus)}
-              className="mt-1 w-full border border-slate-300 rounded-lg p-3 bg-white text-slate-900">
-              <option value="">Select your situation</option>
-              {experienceChoices.map(choice => <option key={choice} value={choice}>{choice}</option>)}
-            </select>
-            <output data-testid="career-experience-selected" aria-live="polite" className="mt-1 block text-xs font-medium text-emerald-800">
-              {experienceStatus ? `Selected: ${experienceStatus}` : 'No experience status selected yet'}
-            </output>
-          </label>
-          <label className="text-sm font-semibold text-slate-800 sm:col-span-2">
-            Skills or training<ResumeTag show={aiEssentialKeys.includes('skillsStage')} />
-            <select aria-label="Skills stage" data-testid="career-skills-select" data-applicant-field="skillsStage"
-              value={skillsStage}
-              onInput={event => commitCareerChoice('skillsStage', event.currentTarget.value, setSkillsStage)}
-              onChange={event => commitCareerChoice('skillsStage', event.currentTarget.value, setSkillsStage)}
-              className="mt-1 w-full border border-slate-300 rounded-lg p-3 bg-white text-slate-900">
-              <option value="">Select your situation</option>
-              {skillsChoices.map(choice => <option key={choice} value={choice}>{choice}</option>)}
-            </select>
-            <output data-testid="career-skills-selected" aria-live="polite" className="mt-1 block text-xs font-medium text-emerald-800">
-              {skillsStage ? `Selected: ${skillsStage}` : 'No skills stage selected yet'}
-            </output>
-          </label>
-          {skillsStage === skillsChoices[0] && (
-            <label className="text-sm font-semibold text-slate-800 sm:col-span-2">
-              What skills or training have you actually completed?
-              <textarea aria-label="Applicant skills" data-applicant-field="skills" rows={2}
-                value={careerSkills} onChange={event => commitCareerChoice('skills', event.currentTarget.value, setCareerSkills)}
-                placeholder="e.g. Carpentry, MS Excel, customer service"
-                className="mt-1 w-full border border-slate-300 rounded-lg p-3"/>
-            </label>
-          )}
-        </div>
-        <p className="text-xs text-slate-500 mt-3">Optional or PESO-only fields can be completed later. Only your own verified statements are saved as applicant qualifications.</p>
-        <p className="text-xs text-slate-500 mt-2" aria-live="polite">
-          {hasSignature ? 'Signature added. Use “Clear signature” above to start again.' : 'You can draw your signature with a mouse, touchpad, or touchscreen in the signature box on page 2.'}
-        </p>
-      </section>
 
       <div
         id="nsrp-preview-viewport"

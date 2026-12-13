@@ -120,14 +120,34 @@ export function applyNsrpAutofill(autofill, root = document) {
     }
   }
 
-  // Education table: 5 boxes per row, first box of each row is the school.
+  // Education table: target the actual course cell for each level. The NSRP
+  // has six schooling rows before its separate training and licensing tables;
+  // treating every five controls as a schooling row put college degrees under
+  // Secondary (K-12).
   const educationBoxes = Array.from(root.querySelectorAll('[data-nsrp-group="educationBackground"]'));
-  const educationRows = [0, 1, 2, 3].map(row => educationBoxes[row * 5]);
+  const educationCourses = Array.from(root.querySelectorAll(
+    '[data-nsrp-group="educationBackground"][aria-label$=" course"]',
+  ));
+  const courseCellFor = line => {
+    const category = educationRowFor(line);
+    if (category < 0) return null;
+    const text = clean(line).toLowerCase();
+    const level = category === 3 ? 'graduate studies'
+      : category === 2 ? 'tertiary'
+        : category === 1 && /senior high|grade 12|\bshs\b/.test(text) ? 'senior high strand'
+          : category === 1 ? 'secondary (k-12)' : 'elementary';
+    return educationCourses.find(input =>
+      clean(input.getAttribute('aria-label')).toLowerCase().startsWith(level),
+    ) || null;
+  };
   for (const line of cleanList(autofill.education, 4)) {
-    let row = educationRowFor(line);
-    // A line that does not say its level goes to Tertiary if that row is free.
-    if (row < 0) row = 2;
-    fillText(educationRows[row], line);
+    const target = courseCellFor(line);
+    if (target) fillText(target, line);
+    else {
+      // Retain compatibility with older embedded NSRP form builds.
+      const row = educationRowFor(line);
+      fillText(educationBoxes[(row < 0 ? 2 : row) * 5], line);
+    }
   }
 
   // Work experience table: 5 boxes per row, first box is the company.

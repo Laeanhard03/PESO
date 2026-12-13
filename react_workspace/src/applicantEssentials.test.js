@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { applicantCareerEntries, validateApplicantEssentials,
-  educationChoices, experienceChoices, skillsChoices } from './applicantEssentials.js';
+  educationChoices, experienceChoices, skillsChoices,
+  applicantEssentialsFromNsrp } from './applicantEssentials.js';
 
 const complete = {
   firstName: 'Ana', lastName: 'Santos',
@@ -71,4 +72,37 @@ test('answers from the other editor are reused, never guessed', async () => {
   const unknown = knownEssentialsFrom({ education: 'PhD in everything', skills: 'x', skillsStage: 'New entrant / still learning' });
   assert.deepEqual(unknown, { education: '', experience: '', skillsStage: 'New entrant / still learning', skills: '' });
   assert.equal(hasKnownEssentials(knownEssentialsFrom(null)), false);
+});
+
+test('matching career details are derived from official NSRP values only', () => {
+  assert.deepEqual(applicantEssentialsFromNsrp({
+    education: ['Bachelor of Science in Information Systems', 'N/A'],
+    workRows: [
+      ['Northstar Loop Technologies', 'Makati', 'Analyst', '24', 'Permanent'],
+      ['', '', '', '', ''],
+    ],
+    selectedSkills: ['COMPUTER LITERATE', 'N/A - no other skills to list'],
+    trainingSkills: ['Power BI'],
+    otherSkillsText: 'Project coordination',
+    preferredOccupation: 'Business Operations Analyst',
+    city: 'Mandaluyong City',
+  }), {
+    education: 'Bachelor of Science in Information Systems',
+    experience: 'Has work experience',
+    skillsStage: 'Has skills or training to list',
+    skills: 'COMPUTER LITERATE, Power BI, Project coordination',
+    preferredOccupation: 'Business Operations Analyst',
+    city: 'Mandaluyong City',
+  });
+
+  assert.deepEqual(applicantEssentialsFromNsrp({
+    workRows: [['N/A', '', '', '', '']],
+  }), {
+    education: '',
+    experience: 'No previous work experience',
+    skillsStage: '',
+    skills: '',
+    preferredOccupation: '',
+    city: '',
+  });
 });

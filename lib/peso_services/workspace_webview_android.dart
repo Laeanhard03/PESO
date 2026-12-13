@@ -15,7 +15,9 @@ Future<void> enableWorkspaceFileChooser(WebViewController controller) async {
       );
       final picked = await FilePicker.platform.pickFiles(
         type: wantsImages ? FileType.custom : FileType.any,
-        allowedExtensions: wantsImages ? const ['jpg', 'jpeg', 'png'] : null,
+        allowedExtensions: wantsImages
+            ? const ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif']
+            : null,
         allowMultiple: params.mode == FileSelectorMode.openMultiple,
       );
       if (picked == null) return const <String>[];

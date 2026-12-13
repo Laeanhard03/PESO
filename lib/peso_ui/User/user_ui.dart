@@ -1920,7 +1920,7 @@ class _UserProfileState extends State<UserProfile> {
         type: FileType.custom,
         allowedExtensions: category == 'nsrp_form'
             ? const ['pdf']
-            : const ['pdf', 'jpg', 'jpeg', 'png'],
+            : const ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'],
         withData: true,
       );
       if (picked == null || picked.files.isEmpty) return false;
@@ -1948,13 +1948,36 @@ class _UserProfileState extends State<UserProfile> {
           bytes[0] == 0xff &&
           bytes[1] == 0xd8 &&
           bytes[2] == 0xff;
+      final validWebp =
+          bytes != null &&
+          bytes.length >= 12 &&
+          String.fromCharCodes(bytes.sublist(0, 4)) == 'RIFF' &&
+          String.fromCharCodes(bytes.sublist(8, 12)) == 'WEBP';
+      final validGif =
+          bytes != null &&
+          bytes.length >= 6 &&
+          [
+            'GIF87a',
+            'GIF89a',
+          ].contains(String.fromCharCodes(bytes.sublist(0, 6)));
+      final validBmp =
+          bytes != null &&
+          bytes.length >= 2 &&
+          bytes[0] == 0x42 &&
+          bytes[1] == 0x4d;
       if (bytes == null ||
           bytes.length > ProfileArtifactService.maxArtifactBytes ||
-          !(validPdf || (category != 'nsrp_form' && (validPng || validJpg)))) {
+          !(validPdf ||
+              (category != 'nsrp_form' &&
+                  (validPng ||
+                      validJpg ||
+                      validWebp ||
+                      validBmp ||
+                      validGif)))) {
         if (mounted) {
           AppToast.error(
             context,
-            'Choose a PDF/JPG/PNG resume under 20 MB or a PDF for NSRP.',
+            'Choose a PDF, JPG, PNG, WebP, BMP, or GIF resume under 20 MB, or a PDF for NSRP.',
           );
         }
         return false;
@@ -1971,7 +1994,13 @@ class _UserProfileState extends State<UserProfile> {
             ? 'application/pdf'
             : validPng
             ? 'image/png'
-            : 'image/jpeg',
+            : validJpg
+            ? 'image/jpeg'
+            : validWebp
+            ? 'image/webp'
+            : validBmp
+            ? 'image/bmp'
+            : 'image/gif',
         bytes: bytes,
       );
       final artifactId = uploaded['id']?.toString().trim() ?? '';
@@ -1986,7 +2015,13 @@ class _UserProfileState extends State<UserProfile> {
               ? 'application/pdf'
               : validPng
               ? 'image/png'
-              : 'image/jpeg',
+              : validJpg
+              ? 'image/jpeg'
+              : validWebp
+              ? 'image/webp'
+              : validBmp
+              ? 'image/bmp'
+              : 'image/gif',
           bytes: bytes,
           storedArtifactId: artifactId,
         );

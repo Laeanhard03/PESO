@@ -269,21 +269,32 @@ test('query endpoint rejects anonymous requests and invalid/oversized prompts wi
   assert.equal(calls.length, 0);
 });
 
-test('profile extraction routes through the rotator and persists returned profile data', async () => {
+test('profile extraction always uses the local parser and persists source-backed profile data', async () => {
   calls.length = 0;
   const result = await request('/api/ai/profile', {
     method: 'POST',
-    body: { rawText: 'A test applicant with typing experience.', localOnly: false },
+    body: {
+      rawText: [
+        'FICTIONAL DEMO RESUME',
+        'Jordan Rivera',
+        'Email: jordan.rivera@example.test',
+        'Phone: 09171234567',
+        'SKILLS',
+        'Typing',
+      ].join('\n'),
+      localOnly: false,
+    },
   });
   assert.equal(result.status, 200);
   assert.equal(result.body.ok, true);
   assert.equal(result.body.saved, true);
-  assert.equal(result.body.profile.fullName, 'Example Applicant');
-  assert.deepEqual(result.body.profile.skills, ['typing']);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].operation, 'profile_extraction');
+  assert.equal(result.body.profile.fullName, 'Jordan Rivera');
+  assert.equal(result.body.profile.email, 'user@example.test', 'account email remains authoritative');
+  assert.deepEqual(result.body.profile.skills, ['Typing']);
+  assert.equal(calls.length, 0, 'legacy localOnly:false must not invoke Gemini');
   const stored = await state.db.collection('users').findOne({ uid: 'gemini-integration-user' });
-  assert.equal(stored.aiProfile.fullName, 'Example Applicant');
+  assert.equal(stored.aiProfile.fullName, 'Jordan Rivera');
+  assert.deepEqual(stored.aiProfile.skills, ['Typing']);
   assert.ok(['ready', 'no_live_jobs', 'unavailable'].includes(result.body.jobMatching?.status));
   assert.equal(stored.latestAiJobMatch?.status, result.body.jobMatching.status);
 });
@@ -431,7 +442,7 @@ test('chunked resume upload rejects anonymous, oversized and incomplete sessions
   }), null);
 });
 
-test('large resume uploads use bounded chunks and owner-scoped GridFS IDs for Gemini extraction', async () => {
+test('large resume uploads use bounded chunks and owner-scoped IDs for local extraction', async () => {
   calls.length = 0;
   const bytes = Buffer.alloc(4 * 1024 * 1024 + 17, 0x41);
   bytes.set(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), 0);
@@ -494,43 +505,52 @@ test('large resume uploads use bounded chunks and owner-scoped GridFS IDs for Ge
   assert.equal(denied.status, 404);
   assert.equal(calls.length, 0);
 
-  const extracted = await request('/api/ai/profile', {
-    method: 'POST',
-    body: { artifactIds: [artifactId], persist: false, localOnly: false },
-  });
+  const originalOcr = state.resumeImageOcrOverride;
+  state.resumeImageOcrOverride = async () => [{
+    status: 'readable',
+    text: 'FICTIONAL DEMO RESUME\nJordan Rivera\nEmail: jordan.rivera@example.test\n' +
+      'Phone: 09171234567\nSKILLS\nTyping',
+    confidence: 92,
+  }];
+  let extracted;
+  try {
+    extracted = await request('/api/ai/profile', {
+      method: 'POST',
+      body: { artifactIds: [artifactId], persist: false, localOnly: false },
+    });
+  } finally {
+    state.resumeImageOcrOverride = originalOcr;
+  }
   assert.equal(extracted.status, 200);
   assert.equal(extracted.body.saved, false);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].operation, 'profile_extraction');
-  assert.equal(calls[0].payload.parts[1].inlineData.mimeType, 'image/png');
-  assert.equal(calls[0].payload.parts[1].inlineData.data, bytes.toString('base64'));
+  assert.equal(extracted.body.profile.fullName, 'Jordan Rivera');
+  assert.deepEqual(extracted.body.profile.skills, ['Typing']);
+  assert.equal(calls.length, 0, 'resume artifact bytes must never be sent to Gemini');
 });
 
-test('photographed resumes use independent OCR text to verify Gemini qualifications for Go matching', async () => {
+test('photographed resumes use local OCR text to verify profile facts for Go matching', async () => {
   calls.length = 0;
-  const originalProvider = state.geminiProviderOverride;
   const originalOcr = state.resumeImageOcrOverride;
   state.resumeImageOcrOverride = async (images) => {
     assert.equal(images.length, 1);
     assert.equal(images[0].mimeType, 'image/png');
     return [{
       status: 'readable',
-      text: 'DATA ENCODER. Skills: Data Entry, MS Excel. Education: Bachelor of Science in Information Technology. TESDA NC II.',
+      text: [
+        'FICTIONAL DEMO RESUME',
+        'Jordan Rivera',
+        'Email: jordan.rivera@example.test',
+        'Phone: 09171234567',
+        'Professional Title: Data Encoder',
+        'EDUCATION',
+        'Bachelor of Science in Information Technology',
+        'SKILLS',
+        'Data Entry, MS Excel',
+        'CERTIFICATIONS',
+        'TESDA NC II',
+      ].join('\n'),
       confidence: 96,
-      preparedBytes: Buffer.from('optimized-resume-image'),
     }];
-  };
-  state.geminiProviderOverride = async ({ operation, payload }) => {
-    calls.push({ operation, payload });
-    if (operation !== 'profile_extraction') throw new Error('Unexpected fake Gemini operation.');
-    return { profile: {
-      professionalTitle: 'Data Encoder',
-      skills: ['Data Entry', 'MS Excel'],
-      education: ['Bachelor of Science in Information Technology'],
-      certifications: ['TESDA NC II'],
-      yearsExperience: 0,
-      occupationCategories: [{ field: 'data_services', iscoMajorGroup: '4', evidenceQuote: 'Data Entry' }],
-    } };
   };
   try {
     const imageBytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]);
@@ -550,37 +570,28 @@ test('photographed resumes use independent OCR text to verify Gemini qualificati
     assert.equal(result.status, 200);
     assert.equal(result.body.sourceReading.imageOcr.status, 'complete');
     assert.equal(result.body.sourceReading.imageOcr.readableImages, 1);
-    assert.equal(result.body.sourceReading.imageOcr.visualImagesSent, 1);
+    assert.equal(result.body.sourceReading.imageOcr.visualImagesSent, 0);
+    assert.equal(result.body.profile.fullName, 'Jordan Rivera');
+    assert.equal(result.body.profile.professionalTitle, 'Data Encoder');
     assert.deepEqual(result.body.aiMatchingExtraction.sourceEvidenceTypes, ['resume_image_ocr']);
     assert.equal(result.body.aiMatchingExtraction.status, 'verified');
     assert.deepEqual(result.body.aiMatchingExtraction.skills, ['Data Entry', 'MS Excel']);
     assert.deepEqual(result.body.aiMatchingExtraction.education, ['Bachelor of Science in Information Technology']);
     assert.deepEqual(result.body.aiMatchingExtraction.certifications, ['TESDA NC II']);
-    assert.equal(result.body.aiMatchingExtraction.occupationCategories[0].field, 'data_services');
-    assert.equal(calls[0].payload.parts[1].inlineData.mimeType, 'image/jpeg');
-    assert.equal(calls[0].payload.parts[1].inlineData.data, Buffer.from('optimized-resume-image').toString('base64'));
-    assert.match(calls[0].payload.parts[0].text, /Independent OCR text from the uploaded resume image/);
-    assert.match(calls[0].payload.parts[0].text, /Bachelor of Science in Information Technology/);
+    assert.equal(calls.length, 0, 'image bytes and OCR transcription must stay local');
   } finally {
-    state.geminiProviderOverride = originalProvider;
     state.resumeImageOcrOverride = originalOcr;
   }
 });
 
-test('low-confidence resume OCR cannot verify Gemini-only claims for matching', async () => {
+test('low-confidence resume OCR is withheld and never invokes Gemini', async () => {
   calls.length = 0;
-  const originalProvider = state.geminiProviderOverride;
   const originalOcr = state.resumeImageOcrOverride;
   state.resumeImageOcrOverride = async () => [{
     status: 'low_confidence',
     text: 'Data Entry MS Excel',
     confidence: 22,
   }];
-  state.geminiProviderOverride = async ({ operation, payload }) => {
-    calls.push({ operation, payload });
-    if (operation !== 'profile_extraction') throw new Error('Unexpected fake Gemini operation.');
-    return { profile: { skills: ['Data Entry', 'MS Excel'], yearsExperience: 0 } };
-  };
   try {
     const result = await request('/api/ai/profile', {
       method: 'POST',
@@ -599,35 +610,32 @@ test('low-confidence resume OCR cannot verify Gemini-only claims for matching', 
     assert.equal(result.body.aiMatchingExtraction.status, 'needs_review');
     assert.deepEqual(result.body.aiMatchingExtraction.skills, []);
     assert.deepEqual(result.body.aiMatchingExtraction.sourceEvidenceTypes, []);
-    assert.equal(calls[0].payload.parts[0].text.includes('Independent OCR text from the uploaded resume image'), false);
+    assert.equal(result.body.sourceReading.imageOcr.visualImagesSent, 0);
+    assert.equal(calls.length, 0);
   } finally {
-    state.geminiProviderOverride = originalProvider;
     state.resumeImageOcrOverride = originalOcr;
   }
 });
 test('photographed resume OCR evidence is persisted for Go matching', async () => {
   calls.length = 0;
-  const originalProvider = state.geminiProviderOverride;
   const originalOcr = state.resumeImageOcrOverride;
   const users = state.db.collection('users');
   const originalUser = await users.findOne({ uid: 'gemini-integration-user' });
   state.resumeImageOcrOverride = async () => [{
     status: 'readable',
-    text: 'Data Entry, MS Excel, Office Administration, TESDA NC II.',
+    text: [
+      'FICTIONAL DEMO RESUME',
+      'Jordan Rivera',
+      'Email: jordan.rivera@example.test',
+      'Phone: 09171234567',
+      'Professional Title: Data Encoder',
+      'SKILLS',
+      'Data Entry, MS Excel, Office Administration',
+      'CERTIFICATIONS',
+      'TESDA NC II',
+    ].join('\n'),
     confidence: 92,
   }];
-  state.geminiProviderOverride = async ({ operation, payload }) => {
-    calls.push({ operation, payload });
-    if (operation !== 'profile_extraction') throw new Error('Unexpected fake Gemini operation.');
-    return { profile: {
-      professionalTitle: 'Data Encoder',
-      skills: ['Data Entry', 'MS Excel'],
-      education: [],
-      certifications: ['TESDA NC II'],
-      yearsExperience: 0,
-      occupationCategories: [{ field: 'data_services', iscoMajorGroup: '4', evidenceQuote: 'Data Entry' }],
-    } };
-  };
   try {
     const result = await request('/api/ai/profile', {
       method: 'POST',
@@ -640,6 +648,7 @@ test('photographed resume OCR evidence is persisted for Go matching', async () =
       },
     });
     assert.equal(result.status, 200);
+    assert.equal(calls.length, 0);
     assert.equal(result.body.saved, true);
     assert.equal(result.body.sourceReading.imageOcr.status, 'complete');
     assert.equal(result.body.aiMatchingExtraction.status, 'verified');
@@ -647,48 +656,35 @@ test('photographed resume OCR evidence is persisted for Go matching', async () =
     const saved = await users.findOne({ uid: 'gemini-integration-user' });
     assert.equal(saved.aiExtractionStatus, 'completed');
     assert.equal(saved.aiMatchingExtraction.status, 'verified');
-    assert.deepEqual(saved.aiMatchingExtraction.skills, ['Data Entry', 'MS Excel']);
+    assert.deepEqual(saved.aiMatchingExtraction.skills, ['Data Entry', 'MS Excel', 'Office Administration']);
     assert.equal(saved.aiMatchingExtraction.imageOcr.averageConfidence, 92);
     assert.equal(Object.hasOwn(saved.aiMatchingExtraction, 'rawOcrText'), false);
   } finally {
-    state.geminiProviderOverride = originalProvider;
     state.resumeImageOcrOverride = originalOcr;
     await users.deleteOne({ uid: 'gemini-integration-user' });
     if (originalUser) await users.insertOne(originalUser);
   }
 });
-test('resume absorption preview returns the extracted profile without persisting it', async () => {
+test('resume absorption preview uses local parsing without persisting it', async () => {
   calls.length = 0;
-  const originalProvider = state.geminiProviderOverride;
-  state.geminiProviderOverride = async ({ operation, payload }) => {
-    calls.push({ operation, payload });
-    if (operation === 'profile_extraction') return { profile: { skills: ['reading'] } };
-    throw new Error('Unexpected fake Gemini operation.');
-  };
-  try {
-    const users = state.db.collection('users');
-    const before = await users.findOne({ uid: 'gemini-integration-user' });
-    const result = await request('/api/ai/profile', {
-      method: 'POST',
-      body: { rawText: 'Preview this resume only.', persist: false, localOnly: false },
-    });
-    assert.equal(result.status, 200);
-    assert.equal(result.body.ok, true);
-    assert.equal(result.body.saved, false);
-    // The preview still inherits the registered account identity for the form.
-    assert.equal(result.body.profile.fullName, 'Gemini Integration User');
-    assert.equal(result.body.profile.email, 'user@example.test');
-    assert.deepEqual(result.body.profile.skills, ['reading']);
-    // The stored profile must be untouched by a preview request.
-    const after = await users.findOne({ uid: 'gemini-integration-user' });
-    assert.deepEqual(after.aiProfile, before.aiProfile);
-    assert.equal(after.aiProfile.fullName, 'Example Applicant');
-    assert.equal(after.profileCompleted, before.profileCompleted);
-    // The extraction schema advertises phoneNumber so the app can inherit it.
-    assert.equal(calls[0].payload.parts[0].text.includes('phoneNumber'), true);
-  } finally {
-    state.geminiProviderOverride = originalProvider;
-  }
+  const users = state.db.collection('users');
+  const before = await users.findOne({ uid: 'gemini-integration-user' });
+  const result = await request('/api/ai/profile', {
+    method: 'POST',
+    body: { rawText: 'FICTIONAL DEMO RESUME\nSKILLS\nreading', persist: false, localOnly: false },
+  });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.ok, true);
+  assert.equal(result.body.saved, false);
+  // The preview still inherits the registered account identity for the form.
+  assert.equal(result.body.profile.fullName, 'Gemini Integration User');
+  assert.equal(result.body.profile.email, 'user@example.test');
+  assert.deepEqual(result.body.profile.skills, ['reading']);
+  // The stored profile must be untouched by a preview request.
+  const after = await users.findOne({ uid: 'gemini-integration-user' });
+  assert.deepEqual(after.aiProfile, before.aiProfile);
+  assert.equal(after.profileCompleted, before.profileCompleted);
+  assert.equal(calls.length, 0, 'preview extraction must not call Gemini');
 });
 
 test('local-only resume extraction maps local OCR text to a reviewable profile without calling Gemini or persisting', async () => {
