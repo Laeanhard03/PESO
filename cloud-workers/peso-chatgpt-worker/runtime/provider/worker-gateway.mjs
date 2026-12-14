@@ -1,5 +1,4 @@
 import { createServer } from 'node:http';
-import { createJobkonekMcpClient } from './jobkonek-mcp-client.mjs';
 import { buildJobPrompt as buildNativeMcpPrompt } from './hosted-prompt.mjs';
 
 const DEFAULT_MAX_BODY_BYTES = 64 * 1024;
@@ -111,7 +110,7 @@ export function createWorkerGateway({
   maxBodyBytes = DEFAULT_MAX_BODY_BYTES,
   maxQueueDepth = DEFAULT_MAX_QUEUE_DEPTH,
   jobkonekMcp,
-  jobkonekMcpClientFactory = createJobkonekMcpClient,
+  jobkonekMcpClientFactory = null,
   nativeAccountMcp = false,
 } = {}) {
   if (!controller || typeof controller.complete !== 'function' || typeof controller.status !== 'function') {
@@ -146,6 +145,11 @@ export function createWorkerGateway({
         if (nativeAccountMcp) {
           prompt = buildNativeMcpPrompt({ jobId: job.jobId, instructions: job.instructions });
         } else {
+          if (typeof jobkonekMcpClientFactory !== 'function') {
+            throw Object.assign(new Error('Worker-side MCP is disabled in this runtime.'), {
+              code: 'worker_side_mcp_disabled',
+            });
+          }
           mcpClient = jobkonekMcpClientFactory({
             ...(jobkonekMcp || {}),
             capabilityToken: job.capabilityToken,

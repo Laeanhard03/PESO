@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { bootstrapFreshSandbox, bootstrapResumedSandbox } from '../src/sandbox-bootstrap.mjs';
 
 const runtime = [{ path: '/vercel/sandbox/provider/main.cjs', content: Buffer.from('console.log("ready")') }];
@@ -70,6 +71,8 @@ test('fresh bootstrap bundles every module required by the hosted Chrome entry p
   const sandbox = fakeSandbox();
   await bootstrapFreshSandbox(sandbox, config);
   const paths = sandbox.calls.files.map((item) => item.path);
+  const gateway = await readFile(new URL('../runtime/provider/worker-gateway.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(gateway, /from\s+['"]\.\/jobkonek-mcp-client\.mjs['"]/);
   for (const required of [
     '/vercel/sandbox/provider/main.cjs',
     '/vercel/sandbox/provider/hosted-controller.cjs',
