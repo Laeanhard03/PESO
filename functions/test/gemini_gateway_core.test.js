@@ -14,21 +14,8 @@ test('rejects unknown operations and malformed bodies', () => {
   assert.match(core.validatePayload(null), /JSON object/i);
   assert.match(core.validatePayload({ operation: 'switch_keys', prompt: 'hello' }), /Unsupported operation/i);
 });
-test('accepts a small supported PDF attachment', () => {
-  assert.equal(core.validatePayload({ operation: 'profile_extraction', rawText: '', artifacts: [{ mimeType: 'application/pdf', base64: 'JVBERg==' }] }), null);
-});
-test('rejects unsupported file types and malformed base64', () => {
-  assert.match(core.validatePayload({ operation: 'profile_extraction', artifacts: [{ mimeType: 'application/x-msdownload', base64: 'AAAA' }] }), /Only PDF/i);
-  assert.match(core.validatePayload({ operation: 'profile_extraction', artifacts: [{ mimeType: 'application/pdf', base64: '%%%=' }] }), /base64/i);
-});
-test('requires profile text or at least one attachment', () => {
-  assert.match(core.validatePayload({ operation: 'profile_extraction', rawText: ' ', artifacts: [] }), /Provide resume text/i);
-});
-test('limits attachment counts and bytes', () => {
-  const valid = { mimeType: 'image/png', base64: 'AAAA' };
-  assert.match(core.validatePayload({ operation: 'profile_extraction', artifacts: [valid, valid, valid, valid] }), /three/i);
-  const tooBig = 'A'.repeat(Math.ceil((core.MAX_ARTIFACT_BYTES + 1) * 4 / 3 / 4) * 4);
-  assert.match(core.validatePayload({ operation: 'profile_extraction', artifacts: [{ mimeType: 'image/png', base64: tooBig }] }), /4 MB/i);
+test('rejects applicant profile extraction because it uses the hosted ChatGPT worker', () => {
+  assert.match(core.validatePayload({ operation: 'profile_extraction', artifacts: [{ mimeType: 'application/pdf', base64: 'JVBERg==' }] }), /Unsupported operation/i);
 });
 test('only transient 5xx statuses are retryable', () => {
   assert.equal(core.isTransientUpstreamStatus(503), true);

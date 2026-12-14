@@ -113,7 +113,7 @@ test('native-MCP profile jobs dispatch only the request ID and instructions and 
   assert.match(payload.instructions, /Go Mini-AI input schema/);
 });
 
-test('legacy worker-side MCP capability is sent only when explicitly selected', async () => {
+test('profile jobs never send applicant file capabilities to the worker', async () => {
   const db = fakeDb();
   let posted;
   await createOrReuseProfileJob({
@@ -131,7 +131,8 @@ test('legacy worker-side MCP capability is sent only when explicitly selected', 
     },
     now: () => 1_800_000_000_000,
   });
-  assert.equal(typeof posted.capabilityToken, 'string');
+  assert.equal(Object.hasOwn(posted, 'capabilityToken'), false);
+  assert.match(posted.instructions, /visually read the page images/i);
 });
 
 test('concurrent duplicate profile requests claim and dispatch one worker job', async () => {

@@ -1,5 +1,3 @@
-import { createProfileJobCapability } from './jobkonek-profile-mcp.js';
-
 export const SYNTHETIC_WORKER_JOB = Object.freeze({
   jobId: 'jobkonek-preview-synthetic-smoke-v1',
   uid: 'synthetic-peso-preview-user',
@@ -31,19 +29,13 @@ function send(res, status, payload) {
 }
 
 function safeStatus(job = {}) {
-  const result = job.result && typeof job.result === 'object' ? job.result : {};
-  const save = result.draftSave && typeof result.draftSave === 'object' ? result.draftSave : {};
   return {
     status: String(job.status || 'unknown'),
     errorCode: /^[a-z0-9_]{1,80}$/i.test(String(job.errorCode || '')) ? String(job.errorCode) : null,
     errorStage: ['mcp_client_init', 'mcp_evidence_collection', 'chatgpt_completion', 'result_validation', 'mcp_draft_save', 'job_result_callback'].includes(String(job.errorStage || '')) ? String(job.errorStage) : null,
     errorProviderStage: ['snapshot_ensure_window', 'snapshot_check_loading', 'snapshot_read_document_state', 'snapshot_inspect_page', 'snapshot_extract_messages', 'snapshot_complete', 'fresh_chat_wait_auth_ready', 'fresh_chat_validate_signed_in', 'fresh_chat', 'fresh_chat_initial_snapshot', 'fresh_chat_wait_composer', 'fresh_chat_new_chat_action', 'fresh_chat_wait_empty_conversation', 'fresh_chat_clear_prior_draft', 'fresh_chat_wait_empty_composer', 'wait_thinking_control', 'verify_thinking_mode', 'prepare_composer', 'insert_prompt_text', 'send_prompt', 'submit_prompt', 'poll_chatgpt_response'].includes(String(job.errorProviderStage || '')) ? String(job.errorProviderStage) : null,
     errorType: ['Error', 'TypeError', 'RangeError', 'TimeoutError', 'AbortError', 'DOMException', 'Other'].includes(String(job.errorType || '')) ? String(job.errorType) : null,
-    draftSaveStatus: save.status === 'draft_ready' ? 'draft_ready' : null,
-    persisted: save.persisted === true,
-    syntheticOnly: save.status === 'draft_ready' && save.persisted === false,
-    evidenceFieldCount: Array.isArray(result.fieldEvidence) ? result.fieldEvidence.length : 0,
-    duplicate: save.duplicate === true,
+    completionObserved: job.completionObserved === true,
   };
 }
 
@@ -70,21 +62,16 @@ export function createSyntheticWorkerSmokeHandler({
     const workerUrl = String(env.PESO_CHATGPT_WORKER_URL || '').trim().replace(/\/+$/, '');
     const workerBearer = String(env.PESO_CHATGPT_WORKER_SERVICE_SECRET || '').trim();
     const workerBypass = String(env.PESO_CHATGPT_WORKER_VERCEL_BYPASS || '').trim();
-    const capabilitySecret = String(env.PESO_JOBKONEK_MCP_JOB_SECRET || '').trim();
     let parsedUrl;
     try { parsedUrl = new URL(workerUrl); } catch {
       return send(res, 503, { ok: false, error: 'synthetic_worker_not_configured' });
     }
     if (parsedUrl.protocol !== 'https:' || workerBearer.length < 32 ||
-        workerBypass.length < 24 || capabilitySecret.length < 32) {
+        workerBypass.length < 24) {
       return send(res, 503, { ok: false, error: 'synthetic_worker_not_configured' });
     }
 
     const job = SYNTHETIC_WORKER_JOB;
-    const capabilityToken = createProfileJobCapability(job, capabilitySecret, {
-      now,
-      ttlSeconds: 10 * 60,
-    });
     const headers = {
       Authorization: 'Bearer ' + workerBearer,
       'x-vercel-protection-bypass': workerBypass,
@@ -126,7 +113,6 @@ export function createSyntheticWorkerSmokeHandler({
         headers,
         body: JSON.stringify({
           jobId: job.jobId,
-          capabilityToken,
           instructions: TASK,
         }),
         signal: AbortSignal.timeout(dispatchTimeoutMs),
@@ -166,17 +152,18 @@ export function createSyntheticWorkerSmokeHandler({
           const payload = await response.json().catch(() => ({}));
           last = safeStatus(payload);
           if (payload.status === 'completed') {
-            if (last.draftSaveStatus !== 'draft_ready' || !last.syntheticOnly) {
+            if (!last.completionObserved) {
               return send(res, 502, {
                 ok: false,
                 syntheticOnly: true,
-                error: 'synthetic_draft_not_confirmed',
+                error: 'synthetic_worker_completion_not_observed',
                 worker: last,
               });
             }
             return send(res, 200, {
               ok: true,
               syntheticOnly: true,
+              completionObserved: last.completionObserved,
               jobId: job.jobId,
               worker: last,
             });

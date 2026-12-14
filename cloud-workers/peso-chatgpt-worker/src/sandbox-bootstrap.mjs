@@ -11,7 +11,6 @@ const PROVIDER_FILES = Object.freeze([
   'auth.mjs',
   'worker-gateway.mjs',
   'hosted-prompt.mjs',
-  'jobkonek-mcp-client.mjs',
   'runtime-config.mjs',
   'thinking-mode.cjs',
   'message-extraction.cjs',
@@ -48,7 +47,6 @@ cd /vercel/sandbox/provider
 npm ci --omit=dev --no-audit --no-fund
 test -d node_modules/puppeteer-core
 test -s main.cjs
-test -s jobkonek-mcp-client.mjs
 `;
 
 const START_SERVICES_SCRIPT = String.raw`set -euo pipefail
@@ -117,23 +115,11 @@ function validateBootstrapOptions(options = {}) {
   if (host !== '0.0.0.0') throw new TypeError('Hosted worker must bind to 0.0.0.0.');
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new TypeError('Invalid hosted worker port.');
   if (!/^:\d{1,3}$/.test(display)) throw new TypeError('Invalid X server display number.');
-  const jobkonekMcpUrl = String(options.jobkonekMcpUrl || '').trim();
-  const jobkonekMcpSharedToken = String(options.jobkonekMcpSharedToken || '').trim();
-  const jobkonekMcpProtectionBypass = String(options.jobkonekMcpProtectionBypass || '').trim();
-  if (jobkonekMcpUrl || jobkonekMcpSharedToken || jobkonekMcpProtectionBypass) {
-    let parsedMcpUrl;
-    try { parsedMcpUrl = new URL(jobkonekMcpUrl); } catch {
-      throw new TypeError('JobKonek MCP URL must be an absolute HTTPS URL.');
-    }
-    if (parsedMcpUrl.protocol !== 'https:' || jobkonekMcpSharedToken.length < 32 ||
-        jobkonekMcpProtectionBypass.length < 24) {
-      throw new TypeError('JobKonek MCP Preview configuration is incomplete or invalid.');
-    }
-  }  const vncPassword = String(options.remoteDesktopPassword || '');
+  const vncPassword = String(options.remoteDesktopPassword || '');
   if (vncPassword && !/^[A-Za-z0-9]{8}$/.test(vncPassword)) {
     throw new TypeError('Remote desktop password must be exactly eight ASCII letters or digits.');
   }
-  return { controlSecret, profileDir, userDataDir, host, port, display, vncPassword, jobkonekMcpUrl, jobkonekMcpSharedToken, jobkonekMcpProtectionBypass };
+  return { controlSecret, profileDir, userDataDir, host, port, display, vncPassword };
 }
 
 async function runChecked(sandbox, cmd, args, options = {}) {
@@ -216,11 +202,7 @@ async function startSession(sandbox, options) {
     PESO_CHATGPT_WORKER_PORT: String(config.port),
     DISPLAY: config.display,
   };
-  if (config.jobkonekMcpUrl) {
-    env.JOBKONEK_MCP_URL = config.jobkonekMcpUrl;
-    env.JOBKONEK_MCP_SHARED_TOKEN = config.jobkonekMcpSharedToken;
-    env.JOBKONEK_MCP_VERCEL_BYPASS = config.jobkonekMcpProtectionBypass;
-  }  if (config.vncPassword) env.PESO_WORKER_VNC_PASSWORD = config.vncPassword;
+  if (config.vncPassword) env.PESO_WORKER_VNC_PASSWORD = config.vncPassword;
 
   const command = await sandbox.runCommand({
     cmd: 'bash',

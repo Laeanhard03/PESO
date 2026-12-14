@@ -46,12 +46,14 @@ Firebase identity and provided registration fields.
 - Client updates cannot change the account role.
 - Resume/NSRP documents are stored in GridFS with the owner's UID in metadata.
 - Download links are signed and short-lived; no permanent bearer URL is persisted.
-- `POST /api/ai/profile` defaults to local-only extraction: PDF.js reads embedded
-  PDF text, Tesseract OCR reads scanned PDFs and JPG/PNG images, and a deterministic
-  parser extracts supported profile facts. The Flutter app explicitly sends
-  `localOnly: true`; resume files and extracted text are not sent to Gemini.
-- The legacy Gemini profile mode is available only when a request explicitly
-  sets `localOnly: false`. Do not use it for the standard resume-to-NSRP flow.
+- Applicant resumes and NSRP documents use only the hosted ChatGPT profile job
+  flow: `POST /api/ai/profile/jobs` creates an owner-scoped job and
+  `GET /api/ai/profile/jobs/:jobId` returns its status and accepted draft.
+  ChatGPT reads normalized page images through the JobKonek MCP tools; the
+  profile flow does not run OCR or a local resume-field extractor.
+- The retired `POST /api/ai/profile` endpoint returns HTTP 410. Applicant
+  documents are never sent to Gemini. The Gemini gateway remains available only
+  for separately identified non-profile features such as public-job assistance.
 - Gemini credentials and MongoDB credentials stay server-side.
 
 ## Local development and teammates

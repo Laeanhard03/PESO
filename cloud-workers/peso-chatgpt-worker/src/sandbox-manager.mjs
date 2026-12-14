@@ -111,11 +111,7 @@ export function createSandboxManager({
   const controlSecret = requiredSecret(env);
   const sandboxName = String(env.WORKER_SANDBOX_NAME || 'peso-chatgpt-worker').trim();
   const region = String(env.WORKER_REGION || DEFAULT_REGION).trim();
-  const jobkonekMcpConfig = {
-    jobkonekMcpUrl: String(env.JOBKONEK_MCP_URL || '').trim(),
-    jobkonekMcpSharedToken: String(env.JOBKONEK_MCP_SHARED_TOKEN || '').trim(),
-    jobkonekMcpProtectionBypass: String(env.JOBKONEK_MCP_VERCEL_BYPASS || '').trim(),
-  };  const runtime = getHostedRuntimeConfig(env);
+  const runtime = getHostedRuntimeConfig(env);
   if (!sandboxName || !region) throw new TypeError('Worker Sandbox name and region are required.');
 
   let managerFlight = null;
@@ -274,21 +270,17 @@ async function waitForProcess(sandbox) {
           host: runtime.host,
           port: runtime.port,
           display: runtime.display,
-          workerUrl: instance.domain(runtime.port),
-          ...jobkonekMcpConfig,
         }),
         onResume: async (instance) => {
           const resumeStartedAt = Date.now();
           console.info(JSON.stringify({ event: 'sandbox_on_resume_started' }));
           await bootstrapResume(instance, {
-          controlSecret,
-          profileDir: runtime.profileDir,
-          userDataDir: runtime.userDataDir,
-          host: runtime.host,
-          port: runtime.port,
-          display: runtime.display,
-          workerUrl: instance.domain(runtime.port),
-          ...jobkonekMcpConfig,
+            controlSecret,
+            profileDir: runtime.profileDir,
+            userDataDir: runtime.userDataDir,
+            host: runtime.host,
+            port: runtime.port,
+            display: runtime.display,
           });
           console.info(JSON.stringify({ event: 'sandbox_on_resume_completed', elapsedMs: Date.now() - resumeStartedAt }));
         },
@@ -321,12 +313,11 @@ async function waitForProcess(sandbox) {
     return requireOk(response, 'Hosted ChatGPT worker control action failed');
   }
 
-  async function dispatchJob({ jobId, capabilityToken, instructions } = {}) {
+  async function dispatchJob({ jobId, instructions } = {}) {
     const normalizedJobId = String(jobId || '').trim();
-    const normalizedCapability = String(capabilityToken || '').trim();
     const normalizedInstructions = String(instructions || '').trim();
-    if (!normalizedJobId || !normalizedCapability || !normalizedInstructions) {
-      throw new TypeError('jobId, capabilityToken and instructions are required.');
+    if (!normalizedJobId || !normalizedInstructions) {
+      throw new TypeError('jobId and instructions are required.');
     }
 
     console.info(JSON.stringify({ event: 'worker_dispatch_readiness_started', jobId: normalizedJobId }));
@@ -341,7 +332,6 @@ async function waitForProcess(sandbox) {
       },
       body: JSON.stringify({
         jobId: normalizedJobId,
-        capabilityToken: normalizedCapability,
         instructions: normalizedInstructions,
       }),
       signal: AbortSignal.timeout(15_000),

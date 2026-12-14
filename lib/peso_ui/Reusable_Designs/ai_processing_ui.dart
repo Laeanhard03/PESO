@@ -29,7 +29,6 @@ typedef OnboardingExtractor = Future<Map<String, dynamic>> Function({
   required List<ProfileArtifactInput> artifacts,
   String? rawText,
   bool persist,
-  required bool localOnly,
 });
 
 /// Injectable task-specific dependencies; widget tests never access auth or
@@ -75,6 +74,7 @@ class AIProcessingScreen extends StatefulWidget {
   final String? rawTextData;
   final Map<String, dynamic> resumeData;
   final Map<String, dynamic> pesoFormData;
+  final bool profileProcessingConsented;
 
   const AIProcessingScreen({
     super.key,
@@ -82,6 +82,7 @@ class AIProcessingScreen extends StatefulWidget {
     this.rawTextData,
     this.resumeData = const <String, dynamic>{},
     this.pesoFormData = const <String, dynamic>{},
+    this.profileProcessingConsented = false,
     this.services,
     this.profilePageBuilder,
   });
@@ -109,9 +110,9 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
     'Preparing your profile data...',
     'Saving your resume and NSRP details...',
     'Saving your documents securely...',
-    'Reading document text on the PESO server...',
-    'Using built-in OCR for scanned pages when needed...',
-    'Checking extracted fields...',
+    'Sending the saved document references to the ChatGPT worker...',
+    'ChatGPT is reading each resume and NSRP page...',
+    'Preparing supported profile fields for Go Mini-AI...',
     'Preparing your profile details...',
     'Finishing your profile details...',
     'Your resume details are ready.',
@@ -247,54 +248,40 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
       // Always keep completed source forms. A failed hosted extraction must never
       // strand a registered account or create an empty/fabricated AI profile.
       // Only explicitly job-relevant, non-identifier fields are sent as text.
-      final safeEvidence = buildOnboardingAiEvidence(
-        resumeData: widget.resumeData,
-        pesoFormData: widget.pesoFormData,
-        onboardingText: widget.rawTextData,
-      );
+      final safeEvidence = widget.profileProcessingConsented
+          ? buildOnboardingAiEvidence(
+              resumeData: widget.resumeData,
+              pesoFormData: widget.pesoFormData,
+              onboardingText: widget.rawTextData,
+            )
+          : '';
       Map<String, dynamic>? finalAiData;
       var extractionUnavailable = false;
-      try {
-        if (!sourceSaved || !documentsSaved) {
-          throw StateError(
-            'Source input or documents must be saved before hosted extraction.',
-          );
-        }
-        final extracted = await services.extractProfile(
-          artifacts: extractionArtifacts,
-          rawText: safeEvidence,
-          persist: true,
-          localOnly: false,
-        );
-        if (extracted.isEmpty) {
-          throw const FormatException('No verified extraction available');
-        }
-        // The authenticated extraction route persisted this result and its
-        // source-verification metadata atomically before responding.
-        finalAiData = extracted;
-        final sourceReading = extracted['_sourceReading'];
-        if (sourceReading is Map && sourceReading['imageOcr'] is Map) {
-          final imageOcr = Map<String, dynamic>.from(
-            sourceReading['imageOcr'] as Map,
-          );
-          final imageCount =
-              int.tryParse('${imageOcr['imageCount'] ?? 0}') ?? 0;
-          final readableImages =
-              int.tryParse('${imageOcr['readableImages'] ?? 0}') ?? 0;
-          if (imageCount > 0 && readableImages < imageCount) {
-            persistenceWarnings.add(
-              readableImages == 0
-                  ? 'Resume photo text could not be independently verified. AI matching remains in review; upload a clearer image or PDF.'
-                  : 'Only $readableImages of $imageCount resume photo(s) could be independently verified. Review the remaining page(s) before relying on AI matching.',
+      if (widget.profileProcessingConsented) {
+        try {
+          if (!sourceSaved || !documentsSaved) {
+            throw StateError(
+              'Source input or documents must be saved before hosted extraction.',
             );
           }
+          final extracted = await services.extractProfile(
+            artifacts: extractionArtifacts,
+            rawText: safeEvidence,
+            persist: true,
+          );
+          if (extracted.isEmpty) {
+            throw const FormatException('No verified extraction available');
+          }
+          // The authenticated extraction route persisted this result and its
+          // source-verification metadata atomically before responding.
+          finalAiData = extracted;
+          debugPrint('[PESO AI] Profile extraction completed.');
+        } catch (error) {
+          extractionUnavailable = true;
+          debugPrint(
+            '[PESO AI] Extraction unavailable (${error.runtimeType}); continuing with source forms.',
+          );
         }
-        debugPrint('[PESO AI] Profile extraction completed.');
-      } catch (error) {
-        extractionUnavailable = true;
-        debugPrint(
-          '[PESO AI] Extraction unavailable (${error.runtimeType}); continuing with source forms.',
-        );
       }
 
       _thoughtTimer?.cancel();
@@ -351,16 +338,22 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
         ),
       );
 
-      if (extractionUnavailable || persistenceWarnings.isNotEmpty) {
+      if (extractionUnavailable ||
+          persistenceWarnings.isNotEmpty ||
+          !widget.profileProcessingConsented) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           AppToast.showInOverlay(
             noticeOverlay,
             !sourceSaved
                 ? 'Your form is available on this screen, but saving it failed. Please retry saving after your connection recovers.'
+                : !widget.profileProcessingConsented
+                ? 'Your forms and documents are saved. AI reading was skipped because you did not consent. You can request it later from your profile.'
                 : extractionUnavailable
                 ? 'Your source forms are saved. Resume details could not be read; you can continue using your profile and try again later.'
                 : 'Your profile is ready, but some documents or details need to be saved again.',
-            kind: AppToastKind.warning,
+            kind: !widget.profileProcessingConsented && sourceSaved
+                ? AppToastKind.info
+                : AppToastKind.warning,
             duration: const Duration(seconds: 10),
           );
         });
@@ -401,7 +394,9 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
     final steps = <String>[
       'Saving your forms',
       'Saving your documents',
-      'Reading your resume and NSRP details',
+      widget.profileProcessingConsented
+          ? 'Reading your resume and NSRP details'
+          : 'Skipping AI reading (not consented)',
       'Opening your dashboard',
     ];
 
@@ -537,7 +532,9 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
                         child: AnimatedSwitcher(
                           duration: const Duration(milliseconds: 250),
                           child: Text(
-                            _readingSteps[_readingStepIndex],
+                            !widget.profileProcessingConsented && _stage >= 2
+                                ? 'Your forms stay in your account; no document data is sent for AI reading.'
+                                : _readingSteps[_readingStepIndex],
                             key: ValueKey<int>(_readingStepIndex),
                             textAlign: TextAlign.center,
                             style: PesoType.caption(context)

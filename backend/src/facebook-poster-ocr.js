@@ -1,9 +1,8 @@
 import os from 'node:os';
 import path from 'node:path';
 import { mkdir } from 'node:fs/promises';
-import { extractResumeProfileText } from './resume-profile-extractor.js';
 
-export const RESUME_IMAGE_OCR_LIMITS = Object.freeze({
+export const POSTER_IMAGE_OCR_LIMITS = Object.freeze({
   maxImages: 8,
   maxImageBytes: 20 * 1024 * 1024,
   maxSourcePixels: 48_000_000,
@@ -209,8 +208,8 @@ async function defaultImageEncoder(image, width, height, canvasApi, crop = null)
 
 function verticalOcrTiles(sourceWidth, sourceHeight) {
   const maxTileHeight = Math.max(1, Math.floor(Math.min(
-    RESUME_IMAGE_OCR_LIMITS.maxEdge,
-    RESUME_IMAGE_OCR_LIMITS.maxPixels / sourceWidth,
+    POSTER_IMAGE_OCR_LIMITS.maxEdge,
+    POSTER_IMAGE_OCR_LIMITS.maxPixels / sourceWidth,
   )));
   if (sourceHeight <= maxTileHeight || sourceHeight / sourceWidth < 1.65) return [];
   const overlap = Math.min(96, Math.floor(maxTileHeight * 0.04));
@@ -264,14 +263,14 @@ async function createOcrWorker(workerFactory, language, cachePath) {
  * OCR text is returned only to the extraction pipeline; callers should persist
  * verified facts and aggregate status, never the raw transcription.
  */
-export async function extractResumeImageTexts(images, {
-  language = process.env.PESO_RESUME_OCR_LANGS || process.env.PESO_PUBLIC_PDF_OCR_LANGS || 'eng+fil',
+export async function extractPosterImageTexts(images, {
+  language = process.env.PESO_FACEBOOK_POSTER_OCR_LANGS || process.env.PESO_PUBLIC_PDF_OCR_LANGS || 'eng+fil',
   workerFactory,
   imageDecoder,
   imageEncoder,
   imageRedactor,
   cachePath = path.join(os.tmpdir(), 'peso-public-pdf-tesseract-cache'),
-  maxImages = RESUME_IMAGE_OCR_LIMITS.maxImages,
+  maxImages = POSTER_IMAGE_OCR_LIMITS.maxImages,
 } = {}) {
   const candidates = (Array.isArray(images) ? images : []).slice(0, maxImages).map((image) => ({
     bytes: imageBytes(image),
@@ -279,7 +278,7 @@ export async function extractResumeImageTexts(images, {
   }));
   if (candidates.length === 0) return [];
 
-  if (candidates.some(({ bytes }) => bytes.length === 0 || bytes.length > RESUME_IMAGE_OCR_LIMITS.maxImageBytes)) {
+  if (candidates.some(({ bytes }) => bytes.length === 0 || bytes.length > POSTER_IMAGE_OCR_LIMITS.maxImageBytes)) {
     throw new Error('resume_ocr_image_size_invalid');
   }
 
@@ -319,36 +318,34 @@ export async function extractResumeImageTexts(images, {
         const sourcePixels = sourceWidth * sourceHeight;
         if (!Number.isFinite(sourceWidth) || !Number.isFinite(sourceHeight) ||
             sourceWidth < 1 || sourceHeight < 1 ||
-            !Number.isFinite(sourcePixels) || sourcePixels > RESUME_IMAGE_OCR_LIMITS.maxSourcePixels) {
+            !Number.isFinite(sourcePixels) || sourcePixels > POSTER_IMAGE_OCR_LIMITS.maxSourcePixels) {
           results.push({ status: 'invalid_dimensions', text: '', confidence: null });
           continue;
         }
 
         const scale = Math.min(
           1,
-          RESUME_IMAGE_OCR_LIMITS.maxEdge / Math.max(sourceWidth, sourceHeight),
-          Math.sqrt(RESUME_IMAGE_OCR_LIMITS.maxPixels / sourcePixels),
+          POSTER_IMAGE_OCR_LIMITS.maxEdge / Math.max(sourceWidth, sourceHeight),
+          Math.sqrt(POSTER_IMAGE_OCR_LIMITS.maxPixels / sourcePixels),
         );
         const width = Math.max(1, Math.round(sourceWidth * scale));
         const height = Math.max(1, Math.round(sourceHeight * scale));
         preparedBytes = await encode(decoded, width, height);
         const tiles = verticalOcrTiles(sourceWidth, sourceHeight);
         const tileResults = [];
-        const tileInputs = [];
         let pageGeometry = null;
         for (const tile of tiles.length ? tiles : [null]) {
           let inputBytes = preparedBytes;
           if (tile) {
             const tileScale = Math.min(
               1,
-              RESUME_IMAGE_OCR_LIMITS.maxEdge / Math.max(tile.width, tile.height),
-              Math.sqrt(RESUME_IMAGE_OCR_LIMITS.maxPixels / (tile.width * tile.height)),
+              POSTER_IMAGE_OCR_LIMITS.maxEdge / Math.max(tile.width, tile.height),
+              Math.sqrt(POSTER_IMAGE_OCR_LIMITS.maxPixels / (tile.width * tile.height)),
             );
             const tileWidth = Math.max(1, Math.round(tile.width * tileScale));
             const tileHeight = Math.max(1, Math.round(tile.height * tileScale));
             inputBytes = await encodeCrop(decoded, tileWidth, tileHeight, tile);
           }
-          tileInputs.push(inputBytes);
           const recognized = await worker.recognize(inputBytes, {}, {
             text: true,
             blocks: true,
@@ -360,7 +357,7 @@ export async function extractResumeImageTexts(images, {
           });
         }
         let text = mergeTileTexts(tileResults.map(result => result.text))
-          .slice(0, RESUME_IMAGE_OCR_LIMITS.maxTextCharsPerImage);
+          .slice(0, POSTER_IMAGE_OCR_LIMITS.maxTextCharsPerImage);
         // When the page was split into vertical reading tiles, run one full-page
         // pass to locate private name/contact lines in the original image frame.
         // Tile OCR geometry is crop-relative and cannot safely mask the full page.
@@ -371,37 +368,14 @@ export async function extractResumeImageTexts(images, {
           });
           pageGeometry = located?.data || null;
         }
-        const firstTileText = tileResults[0]?.text || '';
-        if (!extractResumeProfileText(text).fullName &&
-            /\b(?:resume|curriculum vitae|cv)\b/i.test(firstTileText.slice(0, 800)) &&
-            typeof worker.setParameters === 'function') {
-          // Sparse-text segmentation catches large, isolated names that the
-          // normal page layout can skip when a resume header includes a photo.
-          let headerText = '';
-          try {
-            await worker.setParameters({ tessedit_pageseg_mode: '11' });
-            const header = await worker.recognize(tileInputs[0]);
-            headerText = String(header?.data?.text || '').trim();
-          } catch {
-            // Keep the primary OCR result if the optional header pass fails.
-          } finally {
-            try {
-              await worker.setParameters({ tessedit_pageseg_mode: '3' });
-            } catch {
-              // A failed reset is cleaned up with the worker below.
-            }
-          }
-          const headerName = extractResumeProfileText(headerText).fullName;
-          if (headerName) text = `Full Name: ${headerName}\n\n${text}`;
-        }
         const confidenceWeight = tileResults.reduce((sum, result) => sum + result.text.length, 0);
         const confidence = confidenceWeight
           ? confidenceValue(tileResults.reduce((sum, result) =>
             sum + (result.confidence || 0) * result.text.length, 0) / confidenceWeight)
           : confidenceValue(tileResults.reduce((sum, result) => sum + (result.confidence || 0), 0) /
             Math.max(1, tileResults.length));
-        const readable = text.length >= RESUME_IMAGE_OCR_LIMITS.minTextChars &&
-          confidence !== null && confidence >= RESUME_IMAGE_OCR_LIMITS.minConfidence;
+        const readable = text.length >= POSTER_IMAGE_OCR_LIMITS.minTextChars &&
+          confidence !== null && confidence >= POSTER_IMAGE_OCR_LIMITS.minConfidence;
         if (hasUnlocatedSensitiveOcrContent(pageGeometry || {}, width, height)) {
           throw new Error('resume_ocr_sensitive_region_unlocated');
         }

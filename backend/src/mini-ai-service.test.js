@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  normalizeApplicantProfile, evidenceForGemini, verifyGeminiFacts,
+  normalizeApplicantProfile, evidenceForProfile, verifyProfileFacts,
   isRealVisibleJob, evaluateProfileAgainstJobs, runGoModel,
 } from './mini-ai-service.js';
 
@@ -21,7 +21,7 @@ test('normalizes job-relevant PESO, NSRP and resume fields without demographic i
     'post-evaluation MRQ answers must NEVER affect applicant matching features');
   assert.ok(!JSON.stringify(applicant).includes('Do Not Score'));
   assert.ok(!JSON.stringify(applicant).includes('9000000000'));
-  assert.ok(!evidenceForGemini({ pesoFormData: { entries: [
+  assert.ok(!evidenceForProfile({ pesoFormData: { entries: [
     { label: 'Religion', value: 'Not Relevant' },
     { label: 'Skills', value: 'Cash handling' },
   ] } }).includes('Not Relevant'));
@@ -51,7 +51,7 @@ test('modern saved NSRP essentials and resume fields survive Gemini partial revi
 });
 
 test('Gemini skills not found in source evidence are withheld for review', () => {
-  const checked = verifyGeminiFacts(
+  const checked = verifyProfileFacts(
     { skills: ['Microsoft Excel', 'Welding'], certifications: ['NC II'] },
     'The resume includes Microsoft Excel and customer service.',
   );
@@ -144,7 +144,7 @@ test('a missing or duplicated batch result cannot silently hide an opening', asy
 });
 
 test('source evidence normalization, uncertain years, and partial review', () => {
-  const reviewed = verifyGeminiFacts({
+  const reviewed = verifyProfileFacts({
     skills: ['MS-Excel', 'Welding', 'Graphic Design'],
     education: ['Senior High School'],
     certifications: ['NC-II', 'CPA'],
@@ -166,7 +166,7 @@ test('source evidence normalization, uncertain years, and partial review', () =>
 });
 
 test('updated applicant-owned NSRP evidence can resolve rejected Gemini review without trusting the rejected claim', () => {
-  const reviewed = verifyGeminiFacts({ skills: ['Invented skill'] }, 'No verified skills are stated.');
+  const reviewed = verifyProfileFacts({ skills: ['Invented skill'] }, 'No verified skills are stated.');
   const source = {
     education: 'Senior High School',
     experience: 'No previous work experience',
@@ -236,7 +236,7 @@ test('subprocess missing binary and timeout are safe and do not invent match sco
 });
 
 test('unsupported Gemini-only skill cannot reenter through punctuation or case variants of the legacy top-level mirror', () => {
-  const review = verifyGeminiFacts({ skills: ['MS-Excel'] }, 'No verified skills are stated.');
+  const review = verifyProfileFacts({ skills: ['MS-Excel'] }, 'No verified skills are stated.');
   assert.equal(review.status, 'needs_review');
   assert.equal(review.rejectedCount, 1);
   assert.deepEqual(review.skills, []);
@@ -259,8 +259,8 @@ test('unsupported Gemini-only skill cannot reenter through punctuation or case v
   assert.deepEqual(reverse.skills, []);
 });
 
-test('supported Gemini facts and independent PESO/NSRP/resume skill evidence survive canonical mirror filtering', () => {
-  const verified = verifyGeminiFacts({ skills: ['MS-Excel'] }, 'Uses ms excel for budgeting.');
+test('supported extracted facts and independent PESO/NSRP/resume skill evidence survive canonical mirror filtering', () => {
+  const verified = verifyProfileFacts({ skills: ['MS-Excel'] }, 'Uses ms excel for budgeting.');
   assert.equal(verified.status, 'verified');
   assert.deepEqual(verified.skills, ['MS-Excel']);
   const confirmed = normalizeApplicantProfile({
@@ -270,7 +270,7 @@ test('supported Gemini facts and independent PESO/NSRP/resume skill evidence sur
   });
   assert.ok(confirmed.skills.includes('mS. EXCEL'), 'source-supported canonical variant must remain');
 
-  const unsupported = verifyGeminiFacts({ skills: ['MS-Excel', 'Welding'] }, 'No verified skills.');
+  const unsupported = verifyProfileFacts({ skills: ['MS-Excel', 'Welding'] }, 'No verified skills.');
   const fromSource = normalizeApplicantProfile({
     skills: ['MS Excel', 'weLDing'],
     aiProfile: { skills: ['MS-Excel', 'WELDING'] },
@@ -284,7 +284,7 @@ test('supported Gemini facts and independent PESO/NSRP/resume skill evidence sur
 
 test('ChatGPT employment history reaches Go only when each role is supported by page evidence', () => {
   const sourceText = 'Experience: Retail cashier at ABC Market, handled customer service and inventory.';
-  const reviewed = verifyGeminiFacts({
+  const reviewed = verifyProfileFacts({
     employmentHistory: ['Retail cashier at ABC Market'],
   }, sourceText);
   assert.deepEqual(reviewed.employmentHistory, ['Retail cashier at ABC Market']);
@@ -296,7 +296,7 @@ test('ChatGPT employment history reaches Go only when each role is supported by 
   assert.match(applicant.resumeText, /Retail cashier at ABC Market/);
   assert.ok(applicant.occupationCategories.some((item) => item.field === 'sales_retail'));
 
-  const unsupported = verifyGeminiFacts({
+  const unsupported = verifyProfileFacts({
     employmentHistory: ['Senior Accountant at Global Bank'],
   }, sourceText);
   assert.deepEqual(unsupported.employmentHistory, []);

@@ -43,27 +43,7 @@ class GeminiGatewayClient {
       'operation': 'query',
       'prompt': prompt,
     });
-    return <String, dynamic>{
-      'text': response['text']?.toString() ?? '',
-    };
-  }
-
-  static Future<Map<String, dynamic>> extractProfile({
-    required String rawText,
-    required List<Map<String, dynamic>> artifacts,
-  }) async {
-    final response = await _send(<String, dynamic>{
-      'operation': 'profile_extraction',
-      'rawText': rawText,
-      'artifacts': artifacts,
-    });
-    final profile = response['profile'];
-    if (profile is! Map) {
-      throw const FormatException(
-        'The secure Gemini service returned an invalid profile.',
-      );
-    }
-    return Map<String, dynamic>.from(profile);
+    return <String, dynamic>{'text': response['text']?.toString() ?? ''};
   }
 
   static Future<Map<String, dynamic>> _send(
@@ -120,7 +100,8 @@ class GeminiGatewayClient {
     }
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      final message = result['error']?.toString() ??
+      final message =
+          result['error']?.toString() ??
           'The secure Gemini service could not complete the request.';
       final seconds = int.tryParse(
         result['retryAfterSeconds']?.toString() ??

@@ -5,10 +5,9 @@ import { createGeminiProvider } from './gemini-provider.js';
 
 const unsupportedSamplingParameters = ['temperature', 'topP', 'topK', 'candidateCount'];
 
-test('Gemini 3.8 requests omit deprecated sampling parameters for query, profile extraction, and key tests', async () => {
+test('Gemini 3.8 requests omit deprecated sampling parameters for query and key tests', async () => {
   const cases = [
     { operation: 'query', payload: { prompt: 'A minimal compatibility test.' } },
-    { operation: 'profile_extraction', payload: { parts: [{ text: 'Extract only supported facts.' }] } },
     { operation: 'key_test', payload: {} },
   ];
 
@@ -19,15 +18,12 @@ test('Gemini 3.8 requests omit deprecated sampling parameters for query, profile
       fetchImpl: async (url, options) => {
         capturedUrl = url;
         capturedBody = JSON.parse(options.body);
-        const text = item.operation === 'profile_extraction'
-          ? JSON.stringify({ fullName: 'Example User' })
-          : 'OK';
         return {
           ok: true,
           status: 200,
           headers: { get: () => null },
           json: async () => ({
-            candidates: [{ content: { parts: [{ text }] } }],
+            candidates: [{ content: { parts: [{ text: 'OK' }] } }],
           }),
         };
       },
@@ -52,7 +48,7 @@ test('Gemini 3.8 requests omit deprecated sampling parameters for query, profile
         item.operation + ' must not send deprecated ' + parameter,
       );
     }
-    assert.ok(result.text || result.profile, item.operation + ' parses a successful response');
+    assert.ok(result.text, item.operation + ' parses a successful response');
   }
 });
 

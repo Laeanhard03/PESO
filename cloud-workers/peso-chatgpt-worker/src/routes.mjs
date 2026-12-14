@@ -96,16 +96,15 @@ export function createWorkerApi({ manager, env = process.env } = {}) {
 
       const body = bodyObject(req);
       const jobId = String(body?.jobId || '').trim();
-      const capabilityToken = String(body?.capabilityToken || '').trim();
       const instructions = String(body?.instructions || '').trim();
       if (!jobId || !/^[A-Za-z0-9._-]{1,128}$/.test(jobId) ||
-          capabilityToken.length < 16 || capabilityToken.length > 4096 ||
+          Object.hasOwn(body || {}, 'capabilityToken') ||
           !instructions || instructions.length > 30_000) {
         return send(res, 400, { error: 'invalid_job_payload' });
       }
 
       try {
-        const accepted = await manager.dispatchJob({ jobId, capabilityToken, instructions });
+        const accepted = await manager.dispatchJob({ jobId, instructions });
         return send(res, 202, {
           ok: true,
           jobId,

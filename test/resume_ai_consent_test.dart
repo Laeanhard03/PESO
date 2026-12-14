@@ -13,7 +13,7 @@ void main() {
         home: Builder(
           builder: (context) => TextButton(
             onPressed: () async =>
-                answer = await askResumeLocalProcessingConsent(context),
+                answer = await askResumeProcessingConsent(context),
             child: const Text('open'),
           ),
         ),
@@ -24,18 +24,18 @@ void main() {
     return answer;
   }
 
-  testWidgets('local processing consent explains no Gemini is used', (
+  testWidgets('hosted processing consent explains ChatGPT page reading', (
     tester,
   ) async {
     await openConsent(tester);
     expect(find.textContaining('RA 10173'), findsWidgets);
     expect(find.textContaining('height or civil status'), findsOneWidget);
     expect(
-      find.textContaining('PESO JobKonek server processes your resume'),
+      find.textContaining('page images are shown to ChatGPT'),
       findsOneWidget,
     );
     expect(
-      find.textContaining('built-in document text extraction and OCR'),
+      find.textContaining('full page image for processing'),
       findsOneWidget,
     );
     expect(
@@ -49,27 +49,25 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.textContaining(
-        'not sent to Google Gemini or another third-party AI service',
-      ),
+      find.textContaining('not to return government ID numbers'),
       findsOneWidget,
     );
     await tester.tap(find.text('No, I will fill it in'));
     await tester.pumpAndSettle();
     expect(
-      find.byKey(const Key('resume-local-processing-consent-dialog')),
+      find.byKey(const Key('resume-processing-consent-dialog')),
       findsNothing,
     );
   });
 
-  testWidgets('agreeing allows local resume processing', (tester) async {
+  testWidgets('agreeing allows hosted resume processing', (tester) async {
     bool? answer;
     await tester.pumpWidget(
       MaterialApp(
         home: Builder(
           builder: (context) => TextButton(
             onPressed: () async =>
-                answer = await askResumeLocalProcessingConsent(context),
+                answer = await askResumeProcessingConsent(context),
             child: const Text('open'),
           ),
         ),
@@ -77,7 +75,7 @@ void main() {
     );
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('resume-local-consent-allow')));
+    await tester.tap(find.byKey(const Key('resume-processing-consent-allow')));
     await tester.pumpAndSettle();
     expect(answer, isTrue);
   });
@@ -89,10 +87,8 @@ void main() {
       MaterialApp(
         home: Builder(
           builder: (context) => TextButton(
-            onPressed: () => askResumeLocalProcessingConsent(
-              context,
-              profileWillBeSaved: true,
-            ),
+            onPressed: () =>
+                askResumeProcessingConsent(context, profileWillBeSaved: true),
             child: const Text('open'),
           ),
         ),
@@ -124,7 +120,6 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     ResumeAutofillResult? result;
     var calls = 0;
-    var localOnlyRequest = false;
     var persistRequest = true;
 
     await tester.pumpWidget(
@@ -143,15 +138,13 @@ void main() {
                   ),
                 ],
                 source: 'resume_upload',
-                localProfileReader:
+                hostedProfileReader:
                     ({
                       required artifacts,
                       required rawText,
                       required persist,
-                      required localOnly,
                     }) async {
                       calls++;
-                      localOnlyRequest = localOnly;
                       persistRequest = persist;
                       return {
                         'skills': ['Welding'],
@@ -167,13 +160,12 @@ void main() {
 
     await tester.tap(find.text('read'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('resume-local-consent-allow')));
+    await tester.tap(find.byKey(const Key('resume-processing-consent-allow')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
 
     expect(calls, 1);
-    expect(localOnlyRequest, isFalse);
     expect(persistRequest, isFalse);
     expect(result?.consented, isTrue);
     expect(result?.autofill?['skills'], ['Welding']);
@@ -189,7 +181,6 @@ void main() {
     ResumeAutofillResult? result;
     var calls = 0;
     var requestArtifactId = '';
-    var requestLocalOnly = false;
     var requestPersist = true;
 
     await tester.pumpWidget(
@@ -207,17 +198,15 @@ void main() {
                     'mimeType': 'image/png',
                   },
                 ],
-                localProfileReader:
+                hostedProfileReader:
                     ({
                       required artifacts,
                       required rawText,
                       required persist,
-                      required localOnly,
                     }) async {
                       calls++;
                       requestArtifactId =
                           artifacts.single.storedArtifactId as String;
-                      requestLocalOnly = localOnly;
                       requestPersist = persist;
                       return {
                         'education': [
@@ -237,21 +226,20 @@ void main() {
     await tester.tap(find.text('read saved resume'));
     await tester.pumpAndSettle();
     expect(calls, 0, reason: 'reading must wait for the applicant consent');
-    await tester.tap(find.byKey(const Key('resume-local-consent-allow')));
+    await tester.tap(find.byKey(const Key('resume-processing-consent-allow')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
 
     expect(calls, 1);
     expect(requestArtifactId, 'saved-resume-9');
-    expect(requestLocalOnly, isFalse);
     expect(requestPersist, isFalse);
     expect(result?.autofill?['education'], [
       'Bachelor of Science in Information Systems',
     ]);
   });
 
-  testWidgets('declining local processing does not call the resume reader', (
+  testWidgets('declining hosted processing does not call the profile worker', (
     tester,
   ) async {
     ResumeAutofillResult? result;
@@ -273,12 +261,11 @@ void main() {
                   ),
                 ],
                 source: 'resume_upload',
-                localProfileReader:
+                hostedProfileReader:
                     ({
                       required artifacts,
                       required rawText,
                       required persist,
-                      required localOnly,
                     }) async {
                       calls++;
                       return {

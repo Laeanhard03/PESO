@@ -60,6 +60,26 @@ function createStore(keys, { managedPoolActivated = true } = {}) {
 
 const decryptKey = async (record) => 'fake-key-' + String(record._id);
 
+test('applicant profile extraction is rejected before reading keys or calling Gemini', async () => {
+  const store = createStore([makeKey('key-a')]);
+  let called = false;
+  const rotator = createGeminiKeyRotator({
+    store,
+    decryptKey,
+    providerCall: async () => { called = true; return { profile: {} }; },
+  });
+  const result = await rotator.generate({
+    operation: 'profile_extraction',
+    model: 'gemini-test',
+    payload: { parts: [{ text: 'Synthetic applicant data.' }] },
+  });
+  assert.equal(result.statusCode, 410);
+  assert.equal(result.code, 'profile_reader_replaced_by_chatgpt_worker');
+  assert.equal(result.attempts, 0);
+  assert.equal(called, false);
+  assert.deepEqual(store.used, []);
+});
+
 function providerError(status, code = 'provider_error', extra = {}) {
   const error = new Error('sanitized test provider failure');
   error.status = status;
@@ -218,7 +238,7 @@ test('quota exhaustion retries once on the configured fallback model', async () 
   });
 
   const result = await rotator.generate({
-    operation: 'profile_extraction',
+    operation: 'query',
     model: 'gemini-3.8-flash',
     payload: { parts: [] },
   });
@@ -249,7 +269,7 @@ test('a busy model (503 high demand) falls back to the configured model', async 
     sleep: async () => {},
   });
   const result = await rotator.generate({
-    operation: 'profile_extraction',
+    operation: 'query',
     model: 'gemini-3.5-flash',
     payload: { parts: [] },
   });
@@ -274,7 +294,7 @@ test('fallback model is not used for a non-quota failure', async () => {
   });
 
   const result = await rotator.generate({
-    operation: 'profile_extraction',
+    operation: 'query',
     model: 'gemini-3.8-flash',
     payload: { parts: [] },
   });
@@ -335,7 +355,7 @@ test('fallback model shares the primary request deadline instead of resetting it
   });
 
   const result = await rotator.generate({
-    operation: 'profile_extraction',
+    operation: 'query',
     model: 'gemini-primary',
     payload: { parts: [{ text: 'Synthetic fallback test.' }] },
   });
@@ -418,7 +438,7 @@ test('slow provider attempts receive only the remaining total request budget', a
   });
 
   const result = await rotator.generate({
-    operation: 'profile_extraction',
+    operation: 'query',
     model: 'gemini-3.8-flash',
     payload: { parts: [{ text: 'Synthetic resume test.' }] },
   });

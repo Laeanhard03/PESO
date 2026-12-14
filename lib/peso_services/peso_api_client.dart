@@ -402,40 +402,6 @@ class PesoApiClient {
     );
   }
 
-  static Future<Map<String, dynamic>> extractProfile({
-    required String rawText,
-    required List<Map<String, dynamic>> artifacts,
-    List<String> artifactIds = const <String>[],
-    bool persist = true,
-    required bool localOnly,
-  }) => _request(
-    'POST',
-    '/api/ai/profile',
-    body: profileExtractionRequestBody(
-      rawText: rawText,
-      artifacts: artifacts,
-      artifactIds: artifactIds,
-      persist: persist,
-      localOnly: localOnly,
-    ),
-    timeout: const Duration(seconds: 245),
-  );
-
-  @visibleForTesting
-  static Map<String, dynamic> profileExtractionRequestBody({
-    required String rawText,
-    required List<Map<String, dynamic>> artifacts,
-    required List<String> artifactIds,
-    required bool persist,
-    required bool localOnly,
-  }) => <String, dynamic>{
-    'rawText': rawText,
-    'artifacts': artifacts,
-    'artifactIds': artifactIds,
-    'persist': persist,
-    'localOnly': localOnly,
-  };
-
   /// The backend validates every selected role against one source-linked notice.
   static Future<Map<String, dynamic>> compareNoticeRoles({
     required String noticeId,

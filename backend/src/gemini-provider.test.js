@@ -38,49 +38,25 @@ test('query provider sends bearer-free API key header and returns only text', as
   assert.equal(JSON.stringify(result).includes('fake-provider-key'), false);
 });
 
-test('profile operation returns parsed JSON and retains bounded structured attachments', async () => {
-  let captured;
+test('profile extraction is rejected before any Gemini network request', async () => {
+  let called = false;
   const providerCall = createGeminiProvider({
-    fetchImpl: async (_url, options) => {
-      captured = JSON.parse(options.body);
-      return jsonResponse(200, {
-        candidates: [{ content: { parts: [{ text: JSON.stringify({ fullName: 'Example User', skills: ['typing'] }) }] } }],
-      });
+    fetchImpl: async () => {
+      called = true;
+      return jsonResponse(500, {});
     },
   });
-  const result = await providerCall({
+  await assert.rejects(providerCall({
     apiKey: 'fake-provider-key-for-profile-test',
     model: 'gemini-test',
     operation: 'profile_extraction',
-    payload: { parts: [{ text: 'Only infer facts from the supplied resume.' }, { inlineData: { mimeType: 'application/pdf', data: 'ZmFrZQ==' } }] },
-  });
-  assert.deepEqual(result.profile, { fullName: 'Example User', skills: ['typing'] });
-  assert.equal(captured.generationConfig.responseMimeType, 'application/json');
-  assert.equal(captured.contents[0].parts[1].inlineData.data, 'ZmFrZQ==');
-});
-
-test('request-scoped timeout shortens a long profile extraction provider call', async () => {
-  let aborted = false;
-  const providerCall = createGeminiProvider({
-    fetchImpl: async (_url, options) => new Promise((_resolve, reject) => {
-      options.signal.addEventListener('abort', () => {
-        aborted = true;
-        reject(options.signal.reason);
-      }, { once: true });
-    }),
-  });
-
-  await assert.rejects(providerCall({
-    apiKey: 'fake-provider-key-for-timeout-test',
-    model: 'gemini-test',
-    operation: 'profile_extraction',
-    payload: { parts: [{ text: 'Synthetic timeout test.' }] },
-    timeoutMs: 1000,
+    payload: { parts: [{ text: 'Synthetic applicant content.' }] },
   }), (error) => {
-    assert.equal(error.code, 'ETIMEDOUT');
+    assert.equal(error.status, 410);
+    assert.equal(error.code, 'profile_reader_replaced_by_chatgpt_worker');
     return true;
   });
-  assert.equal(aborted, true);
+  assert.equal(called, false);
 });
 
 test('document reading operation attaches a Files API reference and returns parsed job notices', async () => {
@@ -247,25 +223,6 @@ test('network failures are sanitized while remaining recognizable as transient',
     return true;
   });
 });
-
-test('provider returns a safe error for malformed JSON and absent candidate text', async () => {
-  const malformed = createGeminiProvider({
-    fetchImpl: async () => jsonResponse(200, {
-      candidates: [{ content: { parts: [{ text: '{invalid' }] } }],
-    }),
-  });
-  await assert.rejects(malformed({
-    apiKey: 'fake-key-for-json-test',
-    model: 'gemini-test',
-    operation: 'profile_extraction',
-    payload: { parts: [{ text: 'test' }] },
-  }), (error) => {
-    assert.equal(error.status, 422);
-    assert.equal(error.code, 'invalid_response');
-    return true;
-  });
-});
-
 
 test('public job translation uses a JSON budget without accessing applicant files', async () => {
   let captured;

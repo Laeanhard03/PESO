@@ -583,6 +583,15 @@ export function createGeminiKeyRotator({
   }
 
   async function generate(request) {
+    if (request?.operation === 'profile_extraction') {
+      return {
+        ok: false,
+        statusCode: 410,
+        code: 'profile_reader_replaced_by_chatgpt_worker',
+        attempts: 0,
+        message: 'Applicant documents must use the hosted ChatGPT profile worker.',
+      };
+    }
     const startedAt = Number(now());
     const primary = await runPool(request, safeBudget);
     if (primary?.ok) return primary;

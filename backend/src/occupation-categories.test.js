@@ -4,7 +4,7 @@ import {
   CAREER_FIELDS, ISCO_MAJOR_GROUPS, classifyJobOccupation,
   verifyOccupationCategories, deriveCategoriesFromVerifiedFacts,
 } from './occupation-categories.js';
-import { verifyGeminiFacts, evaluateProfileAgainstJobs, runGoModel } from './mini-ai-service.js';
+import { verifyProfileFacts, evaluateProfileAgainstJobs, runGoModel } from './mini-ai-service.js';
 
 test('occupation foundation covers 10 ISCO major groups with multi-domain coverage', () => {
   assert.equal(Object.keys(ISCO_MAJOR_GROUPS).length, 10);
@@ -49,7 +49,7 @@ test('Gemini occupational proposals require source quote and actual matching dom
   ], source);
   assert.deepEqual(result.map(x => x.field), ['construction_trades','office_administration']);
   assert.equal(result[0].provenance, 'source_corroborated_gemini_category');
-  const verified = verifyGeminiFacts({
+  const verified = verifyProfileFacts({
     skills: ['welder', 'MS Excel'], occupationCategories: [
       { field: 'construction_trades', iscoMajorGroup: '7', evidenceQuote: 'welder' },
     ],

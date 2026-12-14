@@ -5,13 +5,14 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {
   createSyntheticJobkonekProfileMcpHandler,
+  SYNTHETIC_PAGE_TRANSCRIPTS,
   SYNTHETIC_PROFILE_JOB_ID,
 } from './jobkonek-profile-mcp-synthetic.js';
 
 const SHARED = 'synthetic-jobkonek-shared-bearer-token-0123456789';
 const JOB_SECRET = 'synthetic-jobkonek-capability-secret-0123456789';
 
-async function withSyntheticClient(run, authorization = SHARED) {
+async function withSyntheticClient(run, authorization = SHARED, oauthAccessTokenVerifier) {
   const handler = createSyntheticJobkonekProfileMcpHandler({
     env: {
       VERCEL_ENV: 'preview',
@@ -19,6 +20,7 @@ async function withSyntheticClient(run, authorization = SHARED) {
       JOBKONEK_MCP_SHARED_TOKEN: SHARED,
       PESO_JOBKONEK_MCP_JOB_SECRET: JOB_SECRET,
     },
+    oauthAccessTokenVerifier,
   });
   assert.equal(typeof handler, 'function');
   const server = createServer((req, res) => void handler(req, res));
@@ -53,6 +55,7 @@ test('synthetic Preview MCP lists tools, reads all pages and accepts a draft wit
         'jobkonek_get_profile_job_context',
         'jobkonek_list_profile_documents',
         'jobkonek_read_profile_document_pages',
+        'jobkonek_record_profile_document_page_transcript',
         'jobkonek_report_profile_processing_error',
         'jobkonek_save_profile_extraction_draft',
       ].sort(),
@@ -91,9 +94,23 @@ test('synthetic Preview MCP lists tools, reads all pages and accepts a draft wit
     });
     assert.equal(pages.isError, undefined);
     const pageText = pages.content.filter((item) => item.type === 'text').map((item) => item.text).join('\n');
-    assert.match(pageText, /Microsoft Excel/);
-    assert.match(pageText, /Synthetic Cashier/);
+    assert.match(pageText, /page_image_for_chatgpt_reading/);
+    assert.equal(pages.content.filter((item) => item.type === 'text').length, 2);
     assert.equal(pages.content.filter((item) => item.type === 'image').length, 2);
+
+    for (const pageNumber of [1, 2]) {
+      const transcript = await client.callTool({
+        name: 'jobkonek_record_profile_document_page_transcript',
+        arguments: {
+          jobId: SYNTHETIC_PROFILE_JOB_ID,
+          documentId,
+          pageNumber,
+          transcript: SYNTHETIC_PAGE_TRANSCRIPTS[pageNumber],
+        },
+      });
+      assert.equal(transcript.isError, undefined);
+      assert.match(transcript.content.find((item) => item.type === 'text').text, /transcript_recorded/);
+    }
 
     const save = await client.callTool({
       name: 'jobkonek_save_profile_extraction_draft',
@@ -135,4 +152,16 @@ test('synthetic Preview MCP rejects a wrong bearer token', async () => {
       assert.fail('Unauthenticated MCP client must not initialize.');
     }, 'wrong-bearer-token'),
   );
+});
+
+test('synthetic Preview MCP accepts the native ChatGPT OAuth bearer', async () => {
+  let verified = false;
+  await withSyntheticClient(async (client) => {
+    const tools = await client.listTools();
+    assert.ok(tools.tools.some((tool) => tool.name === 'jobkonek_get_profile_job_context'));
+    assert.equal(verified, true);
+  }, 'chatgpt-oauth-access-token', async (token) => {
+    verified = token === 'chatgpt-oauth-access-token';
+    return verified ? { role: 'admin', scopes: ['profile:process'] } : null;
+  });
 });

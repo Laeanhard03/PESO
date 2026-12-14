@@ -46,10 +46,6 @@ await request('/api/profile/onboarding','PATCH',{
  pesoFormData:{documentType:'nsrp_form',entries:[{index:1,label:'First Name',value:'QA'},{index:2,label:'Surname',value:'Persisted Applicant'},{index:3,label:'Municipality/City',value:'Rodriguez'}]},
  onboardingText:'I completed Senior High School and know MS Excel, Data Entry. This is a fictional QA sample.'
 });
-const extracted=await request('/api/ai/profile','POST',{
- rawText:'Fictional QA: Senior High School education and MS Excel / Data Entry skills. No real qualifications or personal data.'
-});
-assert.equal(extracted.saved,true);
 await request('/api/profile/preferences','PATCH',{preferences:{language:'English',emailNotifications:true,appNotifications:true}});
 const profile=await request('/api/profile');
 assert.equal(profile.profile?.resumeData?.fullName,'QA Persisted Applicant');
@@ -66,5 +62,5 @@ if (!files.artifacts?.some((item)=>item.category==='resume_upload')) {
 }
 console.log(JSON.stringify({ok:true,case:'fictional applicant fixture',api:ROOT,
  createdIn:'local MongoDB + Firebase Auth emulator',email,
- persistedResume:true,extractionSaved:extracted.saved,jobMatch:extracted.jobMatching?.status,
+ persistedResume:true,extractionSaved:false,jobMatch:'not_requested',
  preferences:profile.profile?.preferences?.language,liveRecordsUnaffected:true}));

@@ -1216,7 +1216,7 @@ class _UserProfileState extends State<UserProfile> {
         _resumeProcessingConsentGranted = read.consented;
         _resumeReadingDeclined = !read.consented;
         if (!read.consented && uploaded != null) {
-          _pendingResumeExtraction = uploaded.withoutLocalProcessing();
+          _pendingResumeExtraction = uploaded.withoutProfileProcessingConsent();
         }
         if (mounted) await _editOfficialNsrp(aiAutofill: read.autofill);
       }
@@ -1682,7 +1682,7 @@ class _UserProfileState extends State<UserProfile> {
 
   Future<void> _retryAiExtraction() async {
     if (_retryingAi) return;
-    if (!await _ensureLocalResumeProcessingConsent()) return;
+    if (!await _ensureResumeProcessingConsent()) return;
     setState(() => _retryingAi = true);
     try {
       final safeText = buildOnboardingAiEvidence(
@@ -1695,12 +1695,14 @@ class _UserProfileState extends State<UserProfile> {
             _accountProfile['onboardingText']?.toString(),
       );
       final pendingResume = _pendingResumeExtraction;
-      final newResume = pendingResume?.withLocalProcessingConsent();
+      final newResume = pendingResume?.withProfileProcessingConsent();
       final retryArtifacts = newResume == null
           ? widget.retryArtifacts
                 .map(
-                  (artifact) => artifact.category == 'resume_upload'
-                      ? artifact.withLocalProcessingConsent()
+                  (artifact) =>
+                      artifact.category == 'resume_upload' ||
+                          artifact.category == 'nsrp_form'
+                      ? artifact.withProfileProcessingConsent()
                       : artifact,
                 )
                 .toList(growable: false)
@@ -1708,7 +1710,6 @@ class _UserProfileState extends State<UserProfile> {
       final extracted = await PesoAIEngine.generateProfile(
         artifacts: retryArtifacts,
         rawText: safeText,
-        localOnly: false,
       );
       final existingProfile = <String, dynamic>{
         ..._aiProfileData,
@@ -1761,24 +1762,25 @@ class _UserProfileState extends State<UserProfile> {
     }
   }
 
-  bool get _hasResumeReadingSource =>
-      _pendingResumeExtraction?.category == 'resume_upload' ||
+  bool get _hasProfileDocumentProcessingSource =>
+      _pendingResumeExtraction?.includeInProfileWorker == true ||
       widget.retryArtifacts.any(
-        (artifact) => artifact.category == 'resume_upload',
+        (artifact) => artifact.includeInProfileWorker,
       ) ||
       _accountDocuments['resumeSubmitted'] == true ||
+      _accountDocuments['formSubmitted'] == true ||
       _resumeData.isNotEmpty ||
       (widget.initialOnboardingText ??
               _accountProfile['onboardingText']?.toString() ??
               '')
           .trim()
           .isNotEmpty;
-
-  Future<bool> _ensureLocalResumeProcessingConsent() async {
-    if (!_hasResumeReadingSource || _resumeProcessingConsentGranted) {
+  Future<bool> _ensureResumeProcessingConsent() async {
+    if (!_hasProfileDocumentProcessingSource ||
+        _resumeProcessingConsentGranted) {
       return true;
     }
-    final agreed = await askResumeLocalProcessingConsent(
+    final agreed = await askResumeProcessingConsent(
       context,
       profileWillBeSaved: true,
     );
@@ -1788,11 +1790,11 @@ class _UserProfileState extends State<UserProfile> {
     if (!agreed) {
       final pending = _pendingResumeExtraction;
       if (pending != null) {
-        _pendingResumeExtraction = pending.withoutLocalProcessing();
+        _pendingResumeExtraction = pending.withoutProfileProcessingConsent();
       }
       AppToast.info(
         context,
-        'Okay — JobKonek will not read your resume for suggestions. Please fill in the form yourself.',
+        'Okay — JobKonek will not read your documents for suggestions. Please fill in the form yourself.',
       );
     }
     return agreed;
@@ -1934,9 +1936,15 @@ class _UserProfileState extends State<UserProfile> {
     try {
       final picked = await FilePicker.platform.pickFiles(
         type: FileType.custom,
-        allowedExtensions: category == 'nsrp_form'
-            ? const ['pdf']
-            : const ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'],
+        allowedExtensions: const [
+          'pdf',
+          'jpg',
+          'jpeg',
+          'png',
+          'webp',
+          'bmp',
+          'gif',
+        ],
         withData: true,
       );
       if (picked == null || picked.files.isEmpty) return false;
@@ -1984,16 +1992,15 @@ class _UserProfileState extends State<UserProfile> {
       if (bytes == null ||
           bytes.length > ProfileArtifactService.maxArtifactBytes ||
           !(validPdf ||
-              (category != 'nsrp_form' &&
-                  (validPng ||
-                      validJpg ||
-                      validWebp ||
-                      validBmp ||
-                      validGif)))) {
+              validPng ||
+              validJpg ||
+              validWebp ||
+              validBmp ||
+              validGif)) {
         if (mounted) {
           AppToast.error(
             context,
-            'Choose a PDF, JPG, PNG, WebP, BMP, or GIF resume under 20 MB, or a PDF for NSRP.',
+            'Choose a PDF, JPG, PNG, WebP, BMP, or GIF document under 20 MB.',
           );
         }
         return false;

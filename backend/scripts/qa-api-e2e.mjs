@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 
 const API = 'http://127.0.0.1:3003';
 const AUTH = 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/';
-const report = { scenario: 'fictional-qa-applicant-and-admin', results: [], environment: 'isolated local Mongo+Firebase emulator; simulated Gemini' };
+const report = { scenario: 'fictional-qa-applicant-and-admin', results: [], environment: 'isolated local Mongo+Firebase emulator; no external applicant document AI' };
 const mark = (name, data={}) => { const row={name,ok:true,...data}; report.results.push(row); console.log('PASS',name,JSON.stringify(data)); };
 async function auth(endpoint, data) {
   const resp = await fetch(AUTH+endpoint+'?key=qa-local', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
@@ -57,11 +57,10 @@ mark('NSRP and resume sources persist across new GET');
 const matched=expect(await req('/api/ai/job-match',user,{method:'POST',body:{jobId:mainJob.id}}),200,'Go match');
 mark('Job match API invoked against seeded actual job',{status:matched.status,modelVersion:matched.modelVersion||null,resultCount:matched.results?.length||0});
 
-const extracted=expect(await req('/api/ai/profile',user,{method:'POST',body:{rawText:'Senior High School graduate. I use MS Excel and Data Entry in a clerk role. Fictional QA applicant.'}}),200,'Gemini fake extraction');
-assert.equal(extracted.saved,true);
-const afterAI=expect(await req('/api/profile',user),200,'persisted AI profile').profile;
-assert.equal(afterAI.aiProfile?.professionalTitle,'Data Entry Clerk');
-mark('Simulated Gemini extraction saves a verifiable separate AI profile',{evidenceStatus:afterAI.aiMatchingExtraction?.status||null,matchStatus:afterAI.latestAiJobMatch?.status||null});
+const retiredReader=await req('/api/ai/profile',user,{method:'POST',body:{rawText:'Synthetic only. MS Excel and Data Entry.'}});
+assert.equal(retiredReader.status,410);
+assert.equal(retiredReader.data?.error,'profile_reader_replaced_by_chatgpt_worker');
+mark('Legacy applicant profile route fails closed and cannot invoke Gemini');
 
 const translation = await req('/api/jobs/'+mainJob.id+'/translation',user,{method:'POST',body:{language:'Tagalog'}});
 if (translation.status!==200) {
@@ -107,18 +106,11 @@ const excelHeader=Buffer.from(await excel.arrayBuffer()).subarray(0,4).toString(
 assert.equal(excelHeader,'504b0304');
 mark('Admin signed Excel link returns real generated XLSX bytes',{contentType:excel.headers.get('content-type')});
 
-const outage=await req('/api/ai/profile',user,{method:'POST',body:{rawText:'QA_SIMULATE_GEMINI_429\nMS Excel and Data Entry'}})
-if(outage.status!==429) {
-  report.results.push({name:'Simulated Gemini quota response',ok:false,status:outage.status,error:outage.data?.error||null});
-  console.log('FAIL simulated quota response',outage.status,outage.data?.error||null);
-} else {
-  mark('Simulated Gemini quota response is non-success',{code:outage.data.error});
-}
-const afterOutage=expect(await req('/api/profile',user),200,'profile after Gemini outage').profile;
-assert.equal(afterOutage.resumeData?.fullName,'QA Applicant');
-mark('Previous NSRP and resume data survive Gemini quota error');
+const afterRetiredReader=expect(await req('/api/profile',user),200,'profile after retired reader').profile;
+assert.equal(afterRetiredReader.resumeData?.fullName,'QA Applicant');
+mark('Previously saved NSRP and resume data remain intact after retired route rejection');
 
-report.summary={passed:report.results.filter(x=>x.ok).length,failed:report.results.filter(x=>!x.ok).length,goMatchingStatus:matched.status,aiMatchingStatus:afterAI.latestAiJobMatch?.status||null};
+report.summary={passed:report.results.filter(x=>x.ok).length,failed:report.results.filter(x=>!x.ok).length,goMatchingStatus:matched.status};
 await fs.writeFile(new URL('../../docs/qa_browser/qa-api-e2e-results.json',import.meta.url),JSON.stringify(report,null,2));
 console.log('SUMMARY',JSON.stringify(report.summary));
 if(report.summary.failed) process.exitCode=1;

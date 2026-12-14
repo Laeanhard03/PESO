@@ -14,6 +14,9 @@ test('builds a request-ID-only JobKonek MCP task without document contents or ca
   assert.match(prompt, /do not invent/i);
   assert.match(prompt, /profile draft/i);
   assert.match(prompt, /Go Mini-AI input schema/i);
+  assert.match(prompt, /Visually read each image/i);
+  assert.match(prompt, /jobkonek_record_profile_document_page_transcript/);
+  assert.match(prompt, /exact quote from a recorded transcript/i);
   assert.match(prompt, /backend acceptance/i);
   assert.doesNotMatch(prompt, /JOB_CAPABILITY|capabilityToken|opaque-short-lived-capability/);
   assert.doesNotMatch(prompt, /base64|data:image|REDACTED_MCP_EVIDENCE_JSON|OCR text:/i);

@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { extractResumeProfileText } from './resume-profile-extractor.js';
-import { extractResumeImageTexts, findSensitiveImageRedactionBoxes, hasUnlocatedSensitiveOcrContent, RESUME_IMAGE_OCR_LIMITS } from './resume-image-ocr.js';
+import { extractPosterImageTexts, findSensitiveImageRedactionBoxes, hasUnlocatedSensitiveOcrContent, POSTER_IMAGE_OCR_LIMITS } from './facebook-poster-ocr.js';
 
 function fakeWorkerFactory(recognize, calls = {}) {
   return async (language, oem, options) => {
@@ -135,7 +134,7 @@ test('sensitive OCR labels and values produce bounded visual redaction boxes', (
 
 test('OCR image bytes are masked before they are returned to a downstream reader', async () => {
   let redactorCalled = false;
-  const result = await extractResumeImageTexts([
+  const result = await extractPosterImageTexts([
     { bytes: Buffer.from('original-image'), mimeType: 'image/jpeg' },
   ], {
     cachePath: 'unused-test-cache',
@@ -170,7 +169,7 @@ test('OCR image bytes are masked before they are returned to a downstream reader
 });
 
 test('OCR fails closed when a private field is detected but no image redactor is available', async () => {
-  const result = await extractResumeImageTexts([
+  const result = await extractPosterImageTexts([
     { bytes: Buffer.from('original-image'), mimeType: 'image/jpeg' },
   ], {
     cachePath: 'unused-test-cache',
@@ -193,7 +192,7 @@ test('OCR fails closed when a private field is detected but no image redactor is
 });
 test('resume image OCR returns independently transcribed text and confidence', async () => {
   const calls = {};
-  const result = await extractResumeImageTexts([
+  const result = await extractPosterImageTexts([
     { bytes: Buffer.from('synthetic-image'), mimeType: 'image/jpeg' },
   ], {
     cachePath: 'unused-test-cache',
@@ -221,7 +220,7 @@ test('resume image OCR returns independently transcribed text and confidence', a
 });
 
 test('low-confidence and empty OCR results are never promoted as readable evidence', async () => {
-  const result = await extractResumeImageTexts([
+  const result = await extractPosterImageTexts([
     { bytes: Buffer.from('image-one'), mimeType: 'image/jpeg' },
     { bytes: Buffer.from('image-two'), mimeType: 'image/png' },
   ], {
@@ -243,18 +242,18 @@ let resultIndex = 0;
 
 test('image OCR rejects empty and oversized images before starting a worker', async () => {
   let workerStarted = false;
-  await assert.rejects(() => extractResumeImageTexts([
+  await assert.rejects(() => extractPosterImageTexts([
     { bytes: Buffer.alloc(0), mimeType: 'image/jpeg' },
   ], { workerFactory: async () => { workerStarted = true; } }), /resume_ocr_image_size_invalid/);
-  await assert.rejects(() => extractResumeImageTexts([
-    { bytes: Buffer.alloc(RESUME_IMAGE_OCR_LIMITS.maxImageBytes + 1), mimeType: 'image/jpeg' },
+  await assert.rejects(() => extractPosterImageTexts([
+    { bytes: Buffer.alloc(POSTER_IMAGE_OCR_LIMITS.maxImageBytes + 1), mimeType: 'image/jpeg' },
   ], { workerFactory: async () => { workerStarted = true; } }), /resume_ocr_image_size_invalid/);
   assert.equal(workerStarted, false);
 });
 
 test('a single malformed image does not prevent OCR of other uploaded pages', async () => {
   let recognized = 0;
-  const result = await extractResumeImageTexts([
+  const result = await extractPosterImageTexts([
     { bytes: Buffer.from('bad-image'), mimeType: 'image/jpeg' },
     { bytes: Buffer.from('good-image'), mimeType: 'image/jpeg' },
   ], {
@@ -281,7 +280,7 @@ test('very tall resume photos are OCRd in vertical crops and overlapping text is
     ['tile-2704', 'EDUCATION\nBachelor of Science\nSKILLS'],
     ['tile-5408', 'SKILLS\nMicrosoft Excel'],
   ]);
-  const [result] = await extractResumeImageTexts([
+  const [result] = await extractPosterImageTexts([
     { bytes: Buffer.from('two-page-image'), mimeType: 'image/png' },
   ], {
     cachePath: 'unused-test-cache',
@@ -304,42 +303,4 @@ test('very tall resume photos are OCRd in vertical crops and overlapping text is
   assert.equal((result.text.match(/EDUCATION/g) || []).length, 1);
   assert.equal((result.text.match(/SKILLS/g) || []).length, 1);
   assert.match(result.text, /Microsoft Excel/);
-});
-
-test('sparse header OCR recovers an all-caps resume name missed by normal layout OCR', async () => {
-  const calls = {};
-  let recognizeCount = 0;
-  const [result] = await extractResumeImageTexts([
-    { bytes: Buffer.from('resume-header'), mimeType: 'image/png' },
-  ], {
-    cachePath: 'unused-test-cache',
-    imageDecoder: async () => ({ width: 2480, height: 3200 }),
-    imageEncoder: async () => Buffer.from('prepared'),
-    imageRedactor: async (bytes) => bytes,
-    workerFactory: fakeWorkerFactory(async () => {
-      recognizeCount++;
-      return {
-        data: recognizeCount === 1
-          ? {
-            text: 'FICTIONAL DEMO RESUME\nBusiness Operations Analyst | Analytics\nname@example.com',
-            confidence: 94,
-            lines: [{
-              text: 'name@example.com',
-              bbox: { x0: 50, y0: 220, x1: 360, y1: 260 },
-            }],
-          }
-          : {
-            text: 'FICTIONAL DEMO RESUME\nJOSH LANDER FERRERA\nBusiness Operations Analyst',
-            confidence: 94,
-          },
-      };
-    }, calls),
-  });
-
-  assert.equal(recognizeCount, 2);
-  assert.deepEqual(calls.parameterUpdates, [
-    { tessedit_pageseg_mode: '11' },
-    { tessedit_pageseg_mode: '3' },
-  ]);
-  assert.equal(extractResumeProfileText(result.text).fullName, 'JOSH LANDER FERRERA');
 });

@@ -10,9 +10,6 @@ const config = {
   host: '0.0.0.0',
   port: 3099,
   display: ':99',
-  jobkonekMcpUrl: 'https://peso-jobkonek-preview.example/api/mcp/jobkonek-profile',
-  jobkonekMcpSharedToken: 'synthetic-shared-token-for-bootstrap-tests-0123456789',
-  jobkonekMcpProtectionBypass: 'deployment-preview-bypass-token-0123456789',
 };
 
 function fakeSandbox() {
@@ -41,10 +38,9 @@ test('fresh bootstrap copies only supplied runtime files, installs Chrome and Pu
   assert.ok(start);
   assert.equal(start.detached, true);
   assert.equal(start.env.WORKER_CONTROL_SECRET, config.controlSecret);
-  assert.equal(start.env.JOBKONEK_MCP_URL, config.jobkonekMcpUrl);
-  assert.equal(start.env.JOBKONEK_MCP_SHARED_TOKEN, config.jobkonekMcpSharedToken);
-  assert.equal(start.env.JOBKONEK_MCP_VERCEL_BYPASS, config.jobkonekMcpProtectionBypass);
-  assert.equal(String(start.args.join(' ')).includes(config.jobkonekMcpSharedToken), false);
+  assert.equal(Object.hasOwn(start.env, 'JOBKONEK_MCP_URL'), false);
+  assert.equal(Object.hasOwn(start.env, 'JOBKONEK_MCP_SHARED_TOKEN'), false);
+  assert.equal(Object.hasOwn(start.env, 'JOBKONEK_MCP_VERCEL_BYPASS'), false);
   assert.equal(String(start.args.join(' ')).includes(config.controlSecret), false);
 });
 
@@ -52,16 +48,16 @@ test('resume bootstrap restarts only the per-session processes and reuses the pe
   const sandbox = fakeSandbox();
   await bootstrapResumedSandbox(sandbox, config);
   assert.ok(sandbox.calls.files.some((item) => item.path === '/vercel/sandbox/provider/chrome-window.cjs'));
-  assert.ok(sandbox.calls.files.some((item) => item.path === '/vercel/sandbox/provider/jobkonek-mcp-client.mjs'));
+  assert.equal(sandbox.calls.files.some((item) => item.path === '/vercel/sandbox/provider/jobkonek-mcp-client.mjs'), false);
   assert.ok(sandbox.calls.files.every((item) => item.path.startsWith('/vercel/sandbox/provider/')));
   assert.equal(sandbox.calls.commands.length, 3);
   const start = sandbox.calls.commands[2];
   assert.equal(start.detached, true);
   assert.equal(start.env.PESO_CHATGPT_PROFILE_DIR, config.profileDir);
   assert.equal(start.env.PESO_CHATGPT_USER_DATA_DIR, config.userDataDir);
-  assert.equal(start.env.JOBKONEK_MCP_URL, config.jobkonekMcpUrl);
-  assert.equal(start.env.JOBKONEK_MCP_SHARED_TOKEN, config.jobkonekMcpSharedToken);
-  assert.equal(start.env.JOBKONEK_MCP_VERCEL_BYPASS, config.jobkonekMcpProtectionBypass);
+  assert.equal(Object.hasOwn(start.env, 'JOBKONEK_MCP_URL'), false);
+  assert.equal(Object.hasOwn(start.env, 'JOBKONEK_MCP_SHARED_TOKEN'), false);
+  assert.equal(Object.hasOwn(start.env, 'JOBKONEK_MCP_VERCEL_BYPASS'), false);
 });
 
 test('requires the persistent Sandbox profile path and control secret before starting processes', async () => {
@@ -80,7 +76,6 @@ test('fresh bootstrap bundles every module required by the hosted Chrome entry p
     '/vercel/sandbox/provider/chrome-window.cjs',
     '/vercel/sandbox/provider/auth.mjs',
     '/vercel/sandbox/provider/worker-gateway.mjs',
-    '/vercel/sandbox/provider/jobkonek-mcp-client.mjs',
     '/vercel/sandbox/provider/runtime-config.mjs',
     '/vercel/sandbox/provider/thinking-mode.cjs',
     '/vercel/sandbox/provider/message-extraction.cjs',
@@ -103,16 +98,16 @@ test('resume bootstrap rejects relative paths so refreshed files cannot land out
   assert.equal(sandbox.calls.files.length, 0);
 });
 
-test('rejects partial or insecure JobKonek MCP environment handoff before starting the provider', async () => {
+test('ignores legacy worker-side MCP credentials and does not pass them into the hosted provider', async () => {
   const sandbox = fakeSandbox();
-  await assert.rejects(bootstrapResumedSandbox(sandbox, {
+  await bootstrapResumedSandbox(sandbox, {
     ...config,
     jobkonekMcpUrl: 'http://jobkonek.example/mcp',
-  }), /HTTPS|incomplete/i);
-  await assert.rejects(bootstrapResumedSandbox(sandbox, {
-    ...config,
-    jobkonekMcpSharedToken: '',
-  }), /incomplete/i);
-  assert.equal(sandbox.calls.commands.length, 0);
-  assert.equal(sandbox.calls.files.length, 0);
+    jobkonekMcpSharedToken: 'legacy-shared-bearer-for-bootstrap-tests-123456',
+    jobkonekMcpProtectionBypass: 'legacy-deployment-bypass-for-tests-123456',
+  });
+  const start = sandbox.calls.commands.at(-1);
+  assert.equal(Object.hasOwn(start.env, 'JOBKONEK_MCP_URL'), false);
+  assert.equal(Object.hasOwn(start.env, 'JOBKONEK_MCP_SHARED_TOKEN'), false);
+  assert.equal(Object.hasOwn(start.env, 'JOBKONEK_MCP_VERCEL_BYPASS'), false);
 });

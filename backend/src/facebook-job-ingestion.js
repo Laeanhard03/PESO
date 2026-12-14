@@ -3,7 +3,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { ObjectId } from 'mongodb';
 import { createJobPostingRecord } from './job_postings.js';
-import { extractResumeImageTexts } from './resume-image-ocr.js';
+import { extractPosterImageTexts } from './facebook-poster-ocr.js';
 
 const HOSTS = new Set(['facebook.com','www.facebook.com','m.facebook.com','web.facebook.com','mbasic.facebook.com','fb.watch']);
 const STATUSES = new Set(['awaiting_review','published','rejected']);
@@ -83,7 +83,7 @@ function publicRecord(row) {
   };
 }
 
-export function createFacebookJobIngestion({ getDb, getBucket, extractImageTexts = extractResumeImageTexts, env = process.env, fetchImpl = globalThis.fetch, now = () => new Date(), createJob = createJobPostingRecord } = {}) {
+export function createFacebookJobIngestion({ getDb, getBucket, extractImageTexts = extractPosterImageTexts, env = process.env, fetchImpl = globalThis.fetch, now = () => new Date(), createJob = createJobPostingRecord } = {}) {
   if (typeof getDb !== 'function') throw new TypeError('A MongoDB getter is required.');
   if (typeof fetchImpl !== 'function') throw new TypeError('A fetch implementation is required.');
   if (typeof getBucket !== 'function') throw new TypeError('A GridFS bucket getter is required.');
@@ -263,7 +263,7 @@ export function createFacebookJobIngestion({ getDb, getBucket, extractImageTexts
 
   async function recognizePoster(bytes,mimeType) {
     try {
-      const language = clean(env.PESO_RESUME_OCR_LANGS,40) || clean(env.PESO_PUBLIC_PDF_OCR_LANGS,40) || 'eng+fil';
+      const language = clean(env.PESO_FACEBOOK_POSTER_OCR_LANGS,40) || clean(env.PESO_PUBLIC_PDF_OCR_LANGS,40) || 'eng+fil';
       const output = await extractImageTexts([{bytes,mimeType}],{maxImages:1,language});
       const result = output?.[0] || {};
       const status = ['readable','low_confidence','no_text','invalid_dimensions','image_ocr_failed'].includes(result.status)

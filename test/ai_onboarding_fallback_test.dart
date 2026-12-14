@@ -53,6 +53,7 @@ void main() {
         home: AIProcessingScreen(
           resumeData: resume,
           pesoFormData: nsrp,
+          profileProcessingConsented: true,
           services: AIProcessingServices(
             saveSources: ({resumeData, pesoFormData, onboardingText}) async {
               actions.add('source-attempt');
@@ -63,14 +64,8 @@ void main() {
               return const ProfileArtifactSaveResult(records: [], warnings: []);
             },
             extractProfile:
-                ({
-                  required artifacts,
-                  rawText,
-                  persist = true,
-                  required localOnly,
-                }) async {
+                ({required artifacts, rawText, persist = true}) async {
                   actions.add('extract');
-                  expect(localOnly, isFalse);
                   throw StateError('offline');
                 },
           ),
@@ -95,7 +90,7 @@ void main() {
     expect(outcome!.warnings, isNotEmpty);
   });
 
-  testWidgets('reuses the stored GridFS ID for local profile extraction', (
+  testWidgets('reuses the stored GridFS ID for hosted profile extraction', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -115,6 +110,7 @@ void main() {
       MaterialApp(
         home: AIProcessingScreen(
           artifacts: [artifact],
+          profileProcessingConsented: true,
           services: AIProcessingServices(
             saveSources: ({resumeData, pesoFormData, onboardingText}) async {
               actions.add('sources');
@@ -130,16 +126,10 @@ void main() {
               );
             },
             extractProfile:
-                ({
-                  required artifacts,
-                  rawText,
-                  persist = true,
-                  required localOnly,
-                }) async {
+                ({required artifacts, rawText, persist = true}) async {
                   actions.add('extract');
                   expect(artifacts.single.storedArtifactId, artifactId);
                   expect(persist, isTrue);
-                  expect(localOnly, isFalse);
                   return {
                     'fullName': 'Verified Test Person',
                     'skills': ['Cash handling'],
@@ -165,8 +155,8 @@ void main() {
   for (final fails in [false, true]) {
     testWidgets(
       fails
-          ? 'local reader outage still navigates with source-only unavailable status'
-          : 'local reader success navigates with extracted profile',
+          ? 'hosted worker outage still navigates with source-only unavailable status'
+          : 'hosted worker success navigates with extracted profile',
       (tester) async {
         tester.view.physicalSize = const Size(390, 844);
         tester.view.devicePixelRatio = 1;
@@ -185,16 +175,10 @@ void main() {
             return const ProfileArtifactSaveResult(records: [], warnings: []);
           },
           extractProfile:
-              ({
-                required artifacts,
-                rawText,
-                persist = true,
-                required localOnly,
-              }) async {
+              ({required artifacts, rawText, persist = true}) async {
                 actions.add('extract');
                 expect(rawText, contains('Cash handling'));
                 expect(rawText, isNot(contains('1234567890')));
-                expect(localOnly, isFalse);
                 if (fails) throw StateError('offline');
                 return {
                   'fullName': 'Verified Test Person',
@@ -206,6 +190,7 @@ void main() {
           MaterialApp(
             home: AIProcessingScreen(
               services: services,
+              profileProcessingConsented: true,
               resumeData: resume,
               pesoFormData: nsrp,
               profilePageBuilder: (context, outcome) {
@@ -232,4 +217,52 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'declining document processing keeps source data without calling worker',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      AIProcessingOutcome? outcome;
+      var extractCalls = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AIProcessingScreen(
+            resumeData: resume,
+            pesoFormData: nsrp,
+            services: AIProcessingServices(
+              saveSources: ({
+                resumeData,
+                pesoFormData,
+                onboardingText,
+              }) async {},
+              saveDocuments: (_) async =>
+                  const ProfileArtifactSaveResult(records: [], warnings: []),
+              extractProfile:
+                  ({required artifacts, rawText, persist = true}) async {
+                    extractCalls++;
+                    return {
+                      'skills': ['Cash handling'],
+                    };
+                  },
+            ),
+            profilePageBuilder: (context, value) {
+              outcome = value;
+              return const Scaffold(body: Text('DECLINED_DESTINATION'));
+            },
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('DECLINED_DESTINATION'), findsOneWidget);
+      expect(extractCalls, 0);
+      expect(outcome!.sourceSaved, isTrue);
+      expect(outcome!.aiProfile, isNull);
+      expect(outcome!.extractionUnavailable, isFalse);
+    },
+  );
 }

@@ -1,7 +1,7 @@
 import 'registration_identity_merge.dart';
 
-/// Turns the server resume reader's output (POST /api/ai/profile,
-/// `persist: false`) into suggestions for the NSRP Form 1 page.
+/// Turns the hosted ChatGPT worker's structured result into suggestions for
+/// the NSRP Form 1 page.
 ///
 /// Everything here is a suggestion: the React form fills only EMPTY fields,
 /// marks each one as resume-filled, and the applicant must review them before
@@ -38,7 +38,7 @@ bool resumeHasReadableFacts(Map<String, dynamic> extracted) {
       _list(extracted['certifications']).isNotEmpty;
 }
 
-/// A local re-read must not erase editable profile fields it could not find.
+/// A hosted re-read must not erase editable profile fields it could not find.
 Map<String, dynamic> preserveEditableProfileFieldsOnEmptyExtraction({
   required Map<String, dynamic> extracted,
   required Map<String, dynamic> existing,

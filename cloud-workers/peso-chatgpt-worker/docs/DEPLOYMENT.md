@@ -1,6 +1,6 @@
 # PESO JobKonek Hosted ChatGPT Sandbox Worker
 
-**Status:** Local worker code and tests are complete, and an isolated worker Preview/Sandbox exists. The JobKonek OAuth changes are still local; account linking and live ChatGPT/MCP acceptance have not been performed.
+**Status:** Native JobKonek OAuth/MCP support is implemented. The persistent worker sandbox and ChatGPT account connector exist; a fresh end-to-end resume/NSRP extraction still needs verification against the deployed build.
 
 This project is the hosted execution side of the no-OpenAI-API ChatGPT document-reading design. It reuses the existing authenticated Electron ChatGPT browser bridge, but it does not copy a local browser profile, cookie, ChatGPT credential, or bridge key.
 
@@ -10,12 +10,12 @@ This project is the hosted execution side of the no-OpenAI-API ChatGPT document-
 - **Project 2 — peso-chatgpt-worker:** This project. Vercel Functions authenticate JobKonek service requests and create/resume the named Sandbox.
 - **Vercel Sandbox:** Runs Xvfb + Electron + the existing ChatGPT web controller. The named persistent Sandbox filesystem holds the new remote ChatGPT browser profile and is retained in its automatic snapshot. No Vercel Drive is used.
 - **ChatGPT:** Runs through the owner-authorized ChatGPT website session in Electron. It is not called with an OpenAI API key.
-- **JobKonek MCP:** Add the JobKonek custom MCP server to the ChatGPT account used by the worker at `https://JOBKONEK_API_HOST/api/mcp/jobkonek-profile`, choose OAuth, then sign in and authorize with an active PESO administrator account. OAuth uses authorization code + PKCE and the `profile:process` scope. Each tool call must name an active JobKonek profile job; the backend resolves its owner and exact document list from MongoDB before reading anything. The legacy `worker_side_legacy` path still uses a shared bearer plus a short-lived per-job capability.
+- **JobKonek MCP:** The worker's ChatGPT account must have the JobKonek custom MCP server at `https://JOBKONEK_API_HOST/api/mcp/jobkonek-profile`, configured with OAuth and authorized by an active PESO administrator account. OAuth uses authorization code + PKCE and the `profile:process` scope. Each tool call must name an active JobKonek profile job; the backend resolves its owner and exact document list from MongoDB before reading anything. ChatGPT receives page images and reads them directly; this profile flow does not use OCR or a local resume-field extractor.
 
 ## Request flow
 
 1. A jobseeker uploads a resume/NSRP/certificates through Flutter or the website. JobKonek stores the originals in the user's private GridFS records and creates a durable job in the JobKonek database.
-2. Flutter calls the Firebase-authenticated /api/ai/profile/jobs endpoint; JobKonek validates document ownership/category/MIME/size and stores a durable MongoDB job. The default native-account mode dispatches the job ID and instructions to this worker. Legacy worker-side MCP mode additionally sends a short-lived, one-job capability.
+2. Flutter calls the Firebase-authenticated /api/ai/profile/jobs endpoint; JobKonek validates document ownership/category/MIME/size and stores a durable MongoDB job. It dispatches only the job ID and instructions to this worker; documents are retrieved through the account-authorized native MCP connector.
 3. The worker creates/resumes the named Sandbox, restarts Xvfb/Electron after every session start and checks health.
 4. The ChatGPT session reads the job's documents through JobKonek MCP tools, in bounded page/image batches.
 5. ChatGPT submits a structured extraction draft with field-level source evidence and conflicts through the JobKonek MCP tool.
@@ -38,22 +38,11 @@ Create a separate Vercel project from the existing GitHub repository:
 
 Do **not** change the existing `peso` project root or its production deployment.
 
-### Account/plan gate
+### Current Vercel setup
 
-The connected Vercel account was re-checked on 2026-12-08 through its authenticated team/project context:
+The JobKonek app and `peso-chatgpt-worker` already exist as separate Git-linked Vercel projects under the user's second Vercel account. The named persistent `peso-chatgpt-worker` Sandbox is the intended ChatGPT session. Deploy updates to these existing projects; do not create a duplicate project or use the unrelated Yey10 account.
 
-- Team yey10 is currently on the Hobby plan.
-- The team has the existing Git-linked peso project for Laeanhard03/PESO.
-- No peso-chatgpt-worker project, Sandbox, or Drive was found in that linked-project context.
-
-**Commercial-use gate:** Vercel describes Hobby as intended for personal, non-commercial use. JobKonek is intended to serve real jobseekers, so do not create or deploy this worker under the current Hobby team for that service until Vercel eligibility is confirmed or the account owner chooses an appropriate plan. Do not upgrade the plan, provision a paid resource, or incur usage charges without the account owner's explicit decision.
-
-**Current Sandbox/Drive behavior (checked 2026-12-08):**
-
-- A Sandbox session is limited to 45 minutes on Hobby and 24 hours on Pro/Enterprise. The worker is configured for a 40-minute session ceiling to leave a safety margin below the Hobby limit; this does not override Hobby's commercial-use restriction.
-- A named persistent Sandbox can be snapshotted and resumed in later sessions. Processes must still be restarted and health-checked after resume; persistence of the new remote ChatGPT browser profile must be proven in a live acceptance test.
-- Vercel Drives reached general availability on October 15, 2026, including Hobby, Pro and Enterprise. This supersedes older beta-only wording in some documentation. Drive availability does not waive the team's plan terms or usage limits.
-- Sandbox/Drive use is subject to the team's included quotas and usage-based charges. Review the current Vercel pricing page and the team's billing view before provisioning; do not assume the included allowance will cover Electron, Xvfb, snapshots, and network use.
+The current worker and app project deployments are Preview builds from `feature/peso-chatgpt-cloud-worker-20261208`. Check the active Vercel project settings and usage before any action that could create paid resources or a new Sandbox.
 
 Official references: https://vercel.com/sandbox, https://vercel.com/changelog/vercel-drives-is-now-generally-available, https://vercel.com/pricing.
 ## JobKonek MCP and profile-job endpoints
@@ -67,19 +56,16 @@ The isolated JobKonek backend now implements:
 | GET /.well-known/oauth-authorization-server | Public discovery metadata | Publish OAuth authorization, token and revocation endpoints |
 | GET /.well-known/oauth-protected-resource/api/mcp/jobkonek-profile | Public discovery metadata | Publish the MCP resource URL, issuer and supported scope |
 | POST /api/mcp/jobkonek-profile | ChatGPT OAuth bearer (`profile:process`) | Streamable HTTP MCP: get active job context, list/read only that job's documents, and submit its structured extraction draft |
-| POST /api/mcp/jobkonek-profile (legacy mode) | `JOBKONEK_MCP_SHARED_TOKEN` plus per-job HMAC capability | Internal worker-side MCP mode; not used by the default native-account plugin mode |
-
-MCP document reads currently accept PDF, JPEG and PNG within configured limits. PDFs are rendered in batches of up to three pages per MCP call; a PDF is opened once per batch, its native text is retained when available, and its page images are OCR-processed and redacted before being returned. Uploaded image documents are OCR-read and returned only as safe, redacted JPEG content. Tesseract v7 block geometry is explicitly requested; private name/contact/identity lines are masked using their actual line bounding boxes, and an unlocated private region fails closed. A text-based PDF may continue with sanitized native text if safe visual redaction is unavailable; scanned PDFs and image-only documents cannot be returned unredacted. Each job is capped at 120 page reads, repeat reads are idempotent, and a draft cannot become ready until every page of every authorized document is represented in its page manifest. Only the resume/NSRP employment-document category allowlist is readable. For native-account OAuth calls, the verified PESO admin and `profile:process` scope are checked on every request, while the supplied job ID must resolve to an active unexpired record and its owner/documents are loaded from the backend. Legacy worker-side calls additionally validate the signed one-job capability. Private identifiers/contact fields are filtered from retained evidence and Go Mini-AI input.
+MCP document reads accept PDF, JPEG, PNG, WebP, BMP and GIF within configured limits. PDFs are rendered into page images in batches of up to three pages per MCP call; uploaded images are normalized to JPEG. ChatGPT reads each image and records a sanitized page transcript. No applicant OCR, embedded-text extraction or local resume-field extraction runs in this path. The backend checks the verified PESO admin and `profile:process` scope on every request, and each supplied job ID must resolve to an active unexpired job; the owner and exact document list come from MongoDB. Each job is capped at 120 pages, repeated reads are idempotent, and a draft cannot become ready until every authorized page was read and transcribed. Private identifiers/contact fields are filtered from retained evidence and Go Mini-AI input.
 
 Add these environment variables to Project 1 â€” JobKonek backend using its encrypted environment UI:
 
 | Name | Purpose |
 |---|---|
-| PESO_JOBKONEK_MCP_JOB_SECRET | At least 32 random characters; required for profile-job security and legacy one-job HMAC capabilities |
-| JOBKONEK_MCP_SHARED_TOKEN | Optional legacy worker-side MCP bearer (at least 32 random characters); the native ChatGPT account plugin uses OAuth instead |
+| PESO_JOBKONEK_MCP_JOB_SECRET | At least 32 random characters; required for scoped profile-job security |
+| JOBKONEK_MCP_SHARED_TOKEN | Optional synthetic Preview MCP smoke-test bearer; normal applicant processing uses OAuth |
 | PESO_JOBKONEK_MCP_PUBLIC_ORIGIN | Optional canonical HTTPS origin when the public API host is not covered by Vercel's deployment host variables |
 | FIREBASE_WEB_API_KEY / FIREBASE_WEB_APP_ID / FIREBASE_MESSAGING_SENDER_ID / FIREBASE_AUTH_DOMAIN / FIREBASE_STORAGE_BUCKET / FIREBASE_WEB_MEASUREMENT_ID | Optional overrides for the public Firebase Web Auth configuration used on the OAuth administrator sign-in page |
-| PESO_CHATGPT_MCP_EXECUTION_MODE | Defaults to `native_account_mcp`; keep the backend and worker values aligned. Set both to `worker_side_legacy` only when intentionally using the legacy shared-token/capability MCP path |
 | PESO_CHATGPT_WORKER_URL | HTTPS URL of Project 2 deployment |
 | PESO_CHATGPT_WORKER_SERVICE_SECRET | Must match Project 2's WORKER_SERVICE_SECRET |
 
@@ -111,7 +97,7 @@ All controller routes are hosted on the worker project deployment URL.
 |---|---|---|
 | `GET /api/health` | Public, safe status only | Controller deployment metadata; not a credential check |
 | `POST /api/wake` | `WORKER_SERVICE_SECRET` | Start/resume Sandbox + Electron even when ChatGPT is not signed in |
-| `POST /api/jobs` | `WORKER_SERVICE_SECRET` | Submit a job with `jobId`, short-lived `capabilityToken`, and `instructions` |
+| `POST /api/jobs` | `WORKER_SERVICE_SECRET` | Submit a job with only `jobId` and `instructions`; document access happens through the account's authorized JobKonek MCP connector |
 | `GET /api/jobs-status?jobId=...` | `WORKER_SERVICE_SECRET` | Read current worker-session job status |
 | `GET /api/operator-remote-login` | Vercel Authentication (Preview only) | Open the protected noVNC viewer and show its one-time Basic Auth username/password on a no-store page |
 | `GET /api/operator-remote-login-close` | Vercel Authentication (Preview only) | Remove temporary viewer credentials, stop noVNC/x11vnc and hide the ChatGPT window |
@@ -142,8 +128,8 @@ If ChatGPT requires account verification or the session expires, repeat the owne
 - **No OpenAI API:** this service automates an owner-authorized ChatGPT website session using the pre-existing Electron controller. It is not a supported model API and can be affected by UI/account/usage changes.
 - **One serialized ChatGPT session:** initial implementation only; do not run multiple concurrent browser sessions against the same Drive/profile.
 - **Usage limits still apply:** no unlimited ChatGPT throughput is implied.
-- **OAuth is implemented locally; live account linking is still pending:** Project 1 now includes OAuth discovery and authorization-code/PKCE routes, an administrator sign-in/approval page, short-lived access tokens, rotating refresh tokens, revocation, and an OAuth challenge on the MCP endpoint. The user confirmed that their Free ChatGPT account exposes the Add custom MCP server flow. The backend has not yet been deployed or linked from that account.
-- **Documents remain in JobKonek:** MCP reads are available only after OAuth for an active PESO administrator, and each call must resolve a current job record before the backend loads its owner-bound GridFS documents. Legacy worker-side mode also checks its HMAC capability. PDF pages are rendered into bounded images; image content is returned as MCP ImageContent, not inserted into a giant prompt or sent as a consumer file upload.
+- **Native MCP acceptance remains a release gate:** The persistent worker sandbox and the ChatGPT account connector exist. A fresh live test that calls the connector, reads a resume/NSRP page image and accepts a draft is still required before claiming end-to-end success.
+- **Documents remain in JobKonek:** MCP reads are available only after OAuth for an active PESO administrator, and each call must resolve a current job record before the backend loads its owner-bound GridFS documents. The worker receives only the job ID and instructions; it never receives a document capability or file contents. PDF pages are rendered into bounded images; image content is returned as MCP ImageContent, not inserted into a giant prompt or sent as a consumer file upload.
 - **Profile updates are drafts:** every extracted field needs its source document/page. Conflicts and missing facts must be explicit. Never overwrite confirmed profile facts until backend validation and user confirmation.
 - **Durability:** MongoDB aiProfileProcessingJobs is authoritative for job status, retries, profile drafts and results. The worker's in-memory job map is transport-only; Project 1 reconciles it against the worker status endpoint and marks a worker response without an MCP draft save as a failure rather than hanging.
 - **Sandbox setup timeout:** first-time apt/Electron install is currently performed during Sandbox creation. The real Vercel function duration has not been tested on an actual project; if it exceeds the allowed route duration, bake a prebuilt runtime image or split setup into bounded resumable steps.
@@ -165,6 +151,8 @@ The worker-only unit suite exercises auth, prompt boundaries, serial job handlin
 
 ## Current implementation record
 
+**Historical implementation notes below are snapshots and may describe superseded behavior. The current status and release gate are recorded in the 2026-12-14 entry below.**
+
 - Local worker project scaffold exists in this directory; an isolated worker Preview/Sandbox was deployed separately as recorded below.
 - SDK pins: @vercel/sandbox 5.2.0, @vercel/drives 1.2.2.
 - Electron runtime: 45.5.0.
@@ -176,13 +164,20 @@ The worker-only unit suite exercises auth, prompt boundaries, serial job handlin
 - Connected Vercel context: team yey10 is Hobby and its linked project list contains the existing peso app only. Do not provision or deploy a real JobKonek service under Hobby until commercial eligibility is confirmed or the owner chooses an appropriate plan.
 - A separate worker preview project and named Sandbox now exist under the selected second Vercel account. The worker preview is isolated from the primary production PESO project. No JobKonek backend environment connection, applicant-data request, ChatGPT owner sign-in, MCP connector authorization, Git commit or push has been performed. Verified employment history is passed into Go only when the model claim is supported by exact extracted page/form text. The final profile plus Go matching result is written in one compare-and-set operation against the source profile updatedAt; if the applicant edits their profile while extraction is running, the newer record is kept intact, the AI draft is returned for review without persistence, and onboarding displays a warning instead of claiming the save succeeded. Live ChatGPT-to-MCP image round-trip, remote profile persistence, and end-to-end user-job acceptance remain release gates.
 
-## 2026-12-13 — Free account custom MCP and OAuth integration
+## 2026-12-13 — Free account custom MCP and OAuth integration (historical)
 
 - The user verified in their Free ChatGPT account that the Add custom MCP server form is available. Plan eligibility should be based on the account's actual UI, not an assumed plan restriction.
 - JobKonek now has local OAuth 2.1 authorization-code/PKCE support for the ChatGPT account connector. It uses Firebase sign-in, requires a verified active PESO administrator, issues hashed opaque tokens scoped to the exact MCP resource and `profile:process`, rotates refresh tokens, and checks the administrator role on each use.
-- OAuth-authenticated MCP calls require both the admin token and an active, unexpired profile job ID. Job owner and exact attached document IDs come from the JobKonek database; IDs alone do not authorize access. Legacy worker-side capability mode remains optional.
+- OAuth-authenticated MCP calls require an admin token and an active, unexpired profile job ID. Job owner and exact attached document IDs come from the JobKonek database; IDs alone do not authorize access.
 - Focused MCP/OAuth tests pass 24/24. Full backend suite passes 409/409. A local Express round-trip verified both OAuth discovery URLs, the resource metadata alias, and the ChatGPT CORS preflight.
-- Not deployed, pushed or connected to the ChatGPT account yet. Next acceptance step needs an externally reachable OAuth host; do not place a Vercel deployment bypass secret in the MCP server URL.
+- At the time of this historical entry, the code had not been deployed or connected. See the current status below.
+
+## 2026-12-14 — Applicant document processing moved to native ChatGPT MCP
+
+- Applicant resume and NSRP OCR/field-extractor modules are removed from the profile-processing path. JobKonek validates and stores files, renders PDF pages or normalizes uploaded images to bounded JPEGs, and returns page images through OAuth-authenticated MCP tools. ChatGPT reads the pages and records sanitized job-relevant transcripts; the backend verifies page coverage and evidence before saving a reviewable profile draft and passing job-relevant facts to Go Mini-AI.
+- The app dispatches only a profile job ID and instructions. The Vercel controller, Sandbox manager and in-Sandbox gateway now accept this native account-side dispatch and reject legacy capability-token payloads. Worker-side MCP secrets are no longer copied into the Sandbox environment.
+- JobKonek and worker Preview deployments existed before these changes. The ChatGPT account connector exists in the persistent worker profile, but a fresh native MCP tool call and resume/NSRP upload-to-draft smoke test have not yet been confirmed.
+- Focused Node checks passed after the dispatch change. Flutter static analysis passed earlier; its widget test runner is blocked on this host because the PDFium plugin requires a Windows C compiler that is not configured. A production deployment is not verified by these Preview checks.
 
 ## 2026-12-08 — second-account Sandbox preview and provider bootstrap
 

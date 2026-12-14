@@ -107,9 +107,6 @@ export function createProfileDocumentRouteHandlers({
 
       const db = getDb();
       if (!db) return send(res, 503, { error: 'mongodb_not_ready' });
-      if (String(env.PESO_JOBKONEK_MCP_JOB_SECRET || '').length < 32) {
-        return send(res, 503, { error: 'profile_worker_not_configured' });
-      }
 
       if (documentIds.length) {
         const ids = documentIds.map((id) => new ObjectId(id));
@@ -133,6 +130,10 @@ export function createProfileDocumentRouteHandlers({
         }
       }
 
+      if (String(env.PESO_JOBKONEK_MCP_JOB_SECRET || '').length < 32) {
+        return send(res, 503, { error: 'profile_worker_not_configured' });
+      }
+
       const job = await createJob({
         db,
         uid,
@@ -143,7 +144,6 @@ export function createProfileDocumentRouteHandlers({
         workerUrl: env.PESO_CHATGPT_WORKER_URL,
         workerServiceSecret: env.PESO_CHATGPT_WORKER_SERVICE_SECRET,
         workerProtectionBypass: env.PESO_CHATGPT_WORKER_VERCEL_BYPASS,
-        mcpExecutionMode: env.PESO_CHATGPT_MCP_EXECUTION_MODE || 'native_account_mcp',
         fetchImpl,
         now,
       });
@@ -170,7 +170,6 @@ export function createProfileDocumentRouteHandlers({
         workerUrl: env.PESO_CHATGPT_WORKER_URL,
         workerServiceSecret: env.PESO_CHATGPT_WORKER_SERVICE_SECRET,
         workerProtectionBypass: env.PESO_CHATGPT_WORKER_VERCEL_BYPASS,
-        mcpExecutionMode: env.PESO_CHATGPT_MCP_EXECUTION_MODE || 'native_account_mcp',
         fetchImpl,
         now,
       });

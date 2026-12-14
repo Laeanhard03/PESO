@@ -216,14 +216,14 @@ export function normalizeApplicantProfile(profile = {}) {
   const ai = profile?.aiProfile && typeof profile.aiProfile === 'object' ? profile.aiProfile : {};
   const verification = profile?.aiMatchingExtraction;
   // Verified and partly verified extracts both contain individually supported facts.
-  // The unfiltered Gemini profile is retained for review, never for model features.
+  // The unfiltered AI profile is retained for review, never for model features.
   const trusted = verification && ['verified', 'needs_review'].includes(verification.status)
     ? verification : {};
   const fields = extractEvidence(profile);
   const evidenceSkills = fields.filter(x => /skill|certif|training|qualification|technology|computer/i.test(x.label))
     .flatMap(x => stringList(x.value, 15));
   // Modern NSRP stores some user-confirmed essentials separately from entries.
-  // They are independently entered source facts, not unchecked Gemini guesses.
+  // They are independently entered source facts, not unchecked AI guesses.
   const sources = [profile?.pesoFormData?.applicantEssentials,
     profile?.resumeData?.applicantEssentials].filter(x =>
     x && typeof x === 'object' && !Array.isArray(x));
@@ -244,15 +244,15 @@ export function normalizeApplicantProfile(profile = {}) {
       .map(x => x.value).slice(0, 10),
   ];
   const trustedSkills = stringList(trusted.skills);
-  const geminiSkills = new Set(stringList(ai.skills).map(canonicalMatchingFact).filter(Boolean));
+  const unverifiedAiSkills = new Set(stringList(ai.skills).map(canonicalMatchingFact).filter(Boolean));
   const supportedSkills = new Set([...trustedSkills, ...evidenceSkills, ...essentialSkills]
     .map(canonicalMatchingFact).filter(Boolean));
-  // The top-level list may mirror Gemini's unverified claims. Discard matching
+  // The top-level list may mirror unverified model claims. Discard matching
   // aliases unless individually verified or present in independent form/resume
   // evidence; those source fields are also added below in their original form.
   const formSkills = stringList(profile.skills).filter(value => {
     const fact = canonicalMatchingFact(value);
-    return Boolean(fact) && (!geminiSkills.has(fact) || supportedSkills.has(fact));
+    return Boolean(fact) && (!unverifiedAiSkills.has(fact) || supportedSkills.has(fact));
   });
   const education = [...stringList(trusted.education, 8), ...evidenceEducation, ...essentialEducation];
   const skills = [...formSkills, ...trustedSkills, ...evidenceSkills, ...essentialSkills];
@@ -264,11 +264,11 @@ export function normalizeApplicantProfile(profile = {}) {
     ...fields.filter(x => /driving licen[sc]e|professional licen[sc]e/i.test(x.label))
       .map(x => x.value),
   ])].slice(0, 15);
-  // Gemini years are never established; only a separately entered numeric profile value counts.
+  // Extracted years are never established; only a separately entered numeric profile value counts.
   const experienceYears = safeYears(profile.yearsExperience);
   const explicitEducation = String(profile.educationLevel || '').trim();
   // Independently entered and saved applicant essentials can resolve a
-  // partially rejected Gemini extraction. Rejected Gemini-only claims never
+  // partially rejected extraction. Rejected model-only claims never
   // count, and a first-time job seeker without skills remains incomplete.
   const independentlyComplete = sources.some(source => {
     const experience = String(source.experience || '').trim();
@@ -278,7 +278,7 @@ export function normalizeApplicantProfile(profile = {}) {
       Boolean(String(source.skills || '').trim()) &&
       essentialSkills.length > 0;
   });
-  // Retrofit older saved NSRP/resume profiles that predate the Gemini
+  // Retrofit older saved NSRP/resume profiles that predate the structured
   // occupation categories. This is the same fact-grounded intake mapper,
   // not new per-job AI extraction, and never adds imagined qualifications.
   const formTitles = [
@@ -323,11 +323,11 @@ export function normalizeApplicantProfile(profile = {}) {
   };
   return result;
 }
-export function evidenceForGemini(profile = {}) {
+export function evidenceForProfile(profile = {}) {
   const fields = extractEvidence(profile);
   return fields.map(x => `${x.label}: ${x.value}`).join('\n').slice(0, 8500);
 }
-export function verifyGeminiFacts(extracted, sourceText) {
+export function verifyProfileFacts(extracted, sourceText) {
   if (!extracted || typeof extracted !== 'object' || Array.isArray(extracted)) {
     return { status: 'needs_review', skills: [], education: [], certifications: [], yearsExperience: 0, rejectedCount: 0 };
   }

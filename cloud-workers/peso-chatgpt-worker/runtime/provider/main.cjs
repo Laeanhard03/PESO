@@ -28,12 +28,7 @@ async function start() {
     controller,
     controlSecret,
     maxQueueDepth: 4,
-    nativeAccountMcp: process.env.PESO_CHATGPT_MCP_EXECUTION_MODE !== 'worker_side_legacy',
-    jobkonekMcp: {
-      endpoint: process.env.JOBKONEK_MCP_URL,
-      sharedToken: process.env.JOBKONEK_MCP_SHARED_TOKEN,
-      protectionBypass: process.env.JOBKONEK_MCP_VERCEL_BYPASS,
-    },
+    nativeAccountMcp: true,
   });
   gateway.listen(runtime.port, runtime.host, () => {
     safeLog('worker_gateway_listening', {

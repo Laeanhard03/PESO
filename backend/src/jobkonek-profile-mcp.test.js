@@ -89,7 +89,7 @@ function fakeBucket(files = []) {
 }
 
 async function withMcpServer({
-  job, onDraftReady, clientAuth = SHARED, capabilityHeader, files = [], imageOcr, pdfPageRenderer,
+  job, onDraftReady, clientAuth = SHARED, capabilityHeader, files = [], imagePreparer, pdfPageRenderer,
   oauthAccessTokenVerifier,
 }, run) {
   if (!job.expiresAt) job.expiresAt = new Date(Date.now() + 60_000);
@@ -103,7 +103,7 @@ async function withMcpServer({
     oauthChallenge: () => 'Bearer resource_metadata="https://peso.example/.well-known/oauth-protected-resource/api/mcp/jobkonek-profile", scope="profile:process"',
     onDraftReady: onDraftReady || (async () => ({ saved: false })),
     now: () => Date.now(),
-    imageOcr,
+    imagePreparer,
     pdfPageRenderer,
   });
   const app = express();
@@ -141,7 +141,7 @@ test('job capability is scoped to UID, job, documents, scopes and expiry', () =>
   assert.equal(verifyProfileJobCapability(token, SECRET, 'job-a', { now: () => now }), null);
 });
 
-test('profile extraction is allowlisted and drops identifiers/demographics/unsupported occupation codes', () => {
+test('profile extraction keeps review-only NSRP fields while dropping identifiers and unsupported occupation codes', () => {
   const profile = sanitizeChatGptProfileExtraction({
     fullName: 'Applicant Name',
     skills: ['MS Excel', 'Customer Service'],
@@ -154,6 +154,9 @@ test('profile extraction is allowlisted and drops identifiers/demographics/unsup
     sex: 'Female',
     dateOfBirth: '1990-01-01',
     address: 'Private address',
+    bilingualBio: 'Email: applicant@example.test; writes 1234567890',
+    yearsExperience: 12,
+    employmentHistory: ['Clerk at Sample Co. — ID number 1234567890'],
     occupationCategories: [
       { field: 'office_administration', iscoMajorGroup: '4', evidenceQuote: 'office clerk' },
       { field: 'made_up_field', iscoMajorGroup: '4', evidenceQuote: 'invented' },
@@ -163,9 +166,12 @@ test('profile extraction is allowlisted and drops identifiers/demographics/unsup
   assert.deepEqual(profile.skills, ['MS Excel', 'Customer Service']);
   assert.equal(profile.tin, undefined);
   assert.equal(profile.sss, undefined);
-  assert.equal(profile.sex, undefined);
-  assert.equal(profile.dateOfBirth, undefined);
-  assert.equal(profile.address, undefined);
+  assert.equal(profile.sex, 'Female');
+  assert.equal(profile.dateOfBirth, '1990-01-01');
+  assert.equal(profile.address, 'Private address');
+  assert.equal(profile.bilingualBio, '');
+  assert.equal(profile.yearsExperience, 0);
+  assert.deepEqual(profile.employmentHistory, []);
   assert.deepEqual(profile.occupationCategories, [
     { field: 'office_administration', iscoMajorGroup: '4', evidenceQuote: 'office clerk' },
   ]);
@@ -224,7 +230,7 @@ test('MCP server rejects missing shared authentication before exposing tools', a
   }
 });
 
-test('MCP image page reads return masked bytes and retain only redacted source evidence', async () => {
+test('MCP sends image pages to ChatGPT and stores only its sanitized transcription', async () => {
   const documentId = '64b000000000000000000002';
   const originalBytes = Buffer.from('original-private-gridfs-image');
   const file = {
@@ -256,19 +262,18 @@ test('MCP image page reads return masked bytes and retain only redacted source e
     uid: 'firebase-user-a',
     documentIds: [documentId],
   }, SECRET);
+  let imagePreparationCalls = 0;
   await withMcpServer({
     job,
     files: [file],
-    imageOcr: async (images, options) => {
+    imagePreparer: async (images, options) => {
+      imagePreparationCalls++;
       assert.equal(images.length, 1);
       assert.equal(images[0].bytes.toString(), originalBytes.toString());
       assert.equal(options.maxImages, 3);
       return [{
-        status: 'readable',
-        text: 'Name: Maria Sample\nEmail: maria@example.com\nPhone: 09171234567\nSkills: Microsoft Excel and customer service experience',
-        confidence: 94,
-        redactionCount: 3,
-        preparedBytes: Buffer.from('masked-private-image'),
+        image: Buffer.from('normalized-page-image'),
+        mimeType: 'image/jpeg',
       }];
     },
   }, async (client) => {
@@ -284,13 +289,25 @@ test('MCP image page reads return masked bytes and retain only redacted source e
     assert.equal(pageResult.isError, undefined);
     const pageText = pageResult.content.find((item) => item.type === 'text').text;
     const parsed = JSON.parse(pageText);
-    assert.equal(parsed.redactedRegions, 3);
-    assert.equal(parsed.extractedText, 'Skills: Microsoft Excel and customer service experience');
+    assert.equal(parsed.representation, 'page_image_for_chatgpt_reading');
+    assert.equal(parsed.extractedText, undefined);
+    assert.equal(imagePreparationCalls, 1);
     const imagePart = pageResult.content.find((item) => item.type === 'image');
-    assert.equal(Buffer.from(imagePart.data, 'base64').toString(), 'masked-private-image');
+    assert.equal(Buffer.from(imagePart.data, 'base64').toString(), 'normalized-page-image');
     assert.equal(job.pagesReadCount, 1);
-    assert.equal(job.pageEvidence[documentId + '_1'], parsed.extractedText);
+    assert.equal(job.pageEvidence[documentId + '_1'], '');
     assert.equal(job.pageManifest[documentId].pageCount, 1);
+
+    const transcript = await client.callTool({
+      name: 'jobkonek_record_profile_document_page_transcript',
+      arguments: {
+        jobId: 'job-image', documentId, pageNumber: 1,
+        transcript: 'Name: Maria Sample\nEmail: maria@example.com\nPhone: 09171234567\nSkills: Microsoft Excel and customer service experience',
+      },
+    });
+    assert.match(transcript.content.find((item) => item.type === 'text').text, /transcript_recorded/);
+    assert.equal(job.pageEvidence[documentId + '_1'], 'Skills: Microsoft Excel and customer service experience');
+    assert.equal(job.pageTranscriptRecorded[documentId + '_1'], true);
 
     const saved = await client.callTool({
       name: 'jobkonek_save_profile_extraction_draft',
@@ -361,7 +378,7 @@ test('MCP refuses to mark a draft ready until all attached document pages are re
   assert.equal(persisted, false);
   assert.notEqual(job.status, 'draft_ready');
 });
-test('MCP reads a three-page PDF in one render/OCR batch and validates the completed page manifest', async () => {
+test('MCP renders a three-page PDF for ChatGPT and validates its page transcriptions', async () => {
   const documentId = '64b000000000000000000004';
   const originalBytes = Buffer.from('original-pdf-gridfs-bytes');
   const file = {
@@ -395,7 +412,7 @@ test('MCP reads a three-page PDF in one render/OCR batch and validates the compl
     documentIds: [documentId],
   }, SECRET);
   let renderCalls = 0;
-  let ocrCalls = 0;
+  let imagePreparationCalls = 0;
 
   await withMcpServer({
     job,
@@ -411,16 +428,13 @@ test('MCP reads a three-page PDF in one render/OCR batch and validates the compl
         image: Buffer.from('rendered-pdf-page-' + pageNumber),
       }));
     },
-    imageOcr: async (images, options) => {
-      ocrCalls++;
+    imagePreparer: async (images, options) => {
+      imagePreparationCalls++;
       assert.equal(images.length, 3);
       assert.equal(options.maxImages, 3);
       return images.map((_image, index) => ({
-        status: 'readable',
-        text: 'Skills: Microsoft Excel page ' + (index + 1),
-        confidence: 93,
-        redactionCount: 1,
-        preparedBytes: Buffer.from('masked-pdf-page-' + (index + 1)),
+        image: Buffer.from('normalized-pdf-page-' + (index + 1)),
+        mimeType: 'image/jpeg',
       }));
     },
   }, async (client) => {
@@ -435,20 +449,31 @@ test('MCP reads a three-page PDF in one render/OCR batch and validates the compl
     });
     assert.equal(read.isError, undefined);
     assert.equal(renderCalls, 1);
-    assert.equal(ocrCalls, 1);
+    assert.equal(imagePreparationCalls, 1);
     const textParts = read.content.filter((item) => item.type === 'text');
     const imageParts = read.content.filter((item) => item.type === 'image');
     assert.equal(textParts.length, 3);
     assert.equal(imageParts.length, 3);
     assert.equal(JSON.parse(textParts[0].text).pageCount, 3);
     assert.deepEqual(imageParts.map((item) => Buffer.from(item.data, 'base64').toString()), [
-      'masked-pdf-page-1',
-      'masked-pdf-page-2',
-      'masked-pdf-page-3',
+      'normalized-pdf-page-1',
+      'normalized-pdf-page-2',
+      'normalized-pdf-page-3',
     ]);
     assert.equal(job.pagesReadCount, 3);
     assert.equal(job.pageManifest[documentId].pageCount, 3);
     assert.equal(Object.keys(job.pageEvidence).length, 3);
+
+    for (let pageNumber = 1; pageNumber <= 3; pageNumber++) {
+      const transcript = await client.callTool({
+        name: 'jobkonek_record_profile_document_page_transcript',
+        arguments: {
+          jobId: 'job-pdf', documentId, pageNumber,
+          transcript: 'Skills: Microsoft Excel page ' + pageNumber,
+        },
+      });
+      assert.match(transcript.content.find((item) => item.type === 'text').text, /transcript_recorded/);
+    }
 
     const saved = await client.callTool({
       name: 'jobkonek_save_profile_extraction_draft',
@@ -470,6 +495,7 @@ test('MCP reads a three-page PDF in one render/OCR batch and validates the compl
     });
     assert.match(saved.content.find((item) => item.type === 'text').text, /draft_ready/);
     assert.equal(job.extractionDraft.fieldEvidence[0].verified, true);
+    assert.equal(job.extractionDraft.fieldEvidence[0].verificationMethod, 'chatgpt_page_transcript_match');
   });
 });
 test('ChatGPT can retrieve only the current job context and save a scoped profile draft', async () => {
@@ -485,6 +511,7 @@ test('ChatGPT can retrieve only the current job context and save a scoped profil
     pageEvidence: {
       [nsrpArtifactId + '_1']: 'Education: Senior High School\nTraining: TESDA Cookery NC II\nSkills: Microsoft Excel',
     },
+    pageTranscriptRecorded: { [nsrpArtifactId + '_1']: true },
     pageManifest: {
       [nsrpArtifactId]: { pageCount: 1 },
     },
@@ -519,6 +546,7 @@ test('ChatGPT can retrieve only the current job context and save a scoped profil
     assert.ok(names.includes('jobkonek_get_profile_job_context'));
     assert.ok(names.includes('jobkonek_list_profile_documents'));
     assert.ok(names.includes('jobkonek_read_profile_document_pages'));
+    assert.ok(names.includes('jobkonek_record_profile_document_page_transcript'));
     assert.ok(names.includes('jobkonek_get_mini_ai_schema'));
     assert.ok(names.includes('jobkonek_save_profile_extraction_draft'));
     assert.ok(names.includes('jobkonek_report_profile_processing_error'));
@@ -718,14 +746,14 @@ test('native MCP error reporting marks only the scoped active job failed without
       name: 'jobkonek_report_profile_processing_error',
       arguments: {
         jobId: 'job-error',
-        errorCode: 'low_ocr_confidence',
+        errorCode: 'unreadable_document',
         stage: 'document_reading',
       },
     });
     const text = result.content.find((item) => item.type === 'text').text;
-    assert.match(text, /profile_low_ocr_confidence/);
+    assert.match(text, /profile_unreadable_document/);
     assert.equal(job.status, 'failed');
-    assert.equal(job.safeErrorCode, 'profile_low_ocr_confidence');
+    assert.equal(job.safeErrorCode, 'profile_unreadable_document');
     assert.equal(job.failureStage, 'document_reading');
     assert.equal(job.failureDetails, undefined);
     assert.equal(job.mcpActivity.lastCaller, 'chatgpt_account_plugin');

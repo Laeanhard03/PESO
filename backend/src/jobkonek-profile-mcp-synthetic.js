@@ -8,7 +8,7 @@ const SYNTHETIC_DOCUMENT_ID = '64b000000000000000000001';
 const SYNTHETIC_JOB_OBJECT_ID = '64b000000000000000000002';
 const SYNTHETIC_FILE_BYTES = Buffer.from('%PDF-1.4\n% SYNTHETIC PESO JOBKONEK PREVIEW FIXTURE\n%%EOF', 'utf8');
 
-const PAGE_TEXT = Object.freeze({
+export const SYNTHETIC_PAGE_TRANSCRIPTS = Object.freeze({
   1: [
     'Education: Synthetic Senior High School',
     'Training: TESDA Cookery NC II',
@@ -52,10 +52,8 @@ function syntheticState(now) {
     expiresAt: new Date(now() + 60 * 60 * 1000),
     pagesReadCount: 0,
     pageManifest: { [SYNTHETIC_DOCUMENT_ID]: { pageCount: 2 } },
-    pageEvidence: {
-      [SYNTHETIC_DOCUMENT_ID + '_1']: PAGE_TEXT[1],
-      [SYNTHETIC_DOCUMENT_ID + '_2']: PAGE_TEXT[2],
-    },
+    pageEvidence: {},
+    pageTranscriptRecorded: {},
   };
   const file = {
     _id: documentId,
@@ -153,6 +151,8 @@ function syntheticState(now) {
 export function createSyntheticJobkonekProfileMcpHandler({
   env = process.env,
   now = () => Date.now(),
+  oauthAccessTokenVerifier,
+  oauthChallenge,
 } = {}) {
   if (String(env.VERCEL_ENV || '') !== 'preview' ||
       String(env.JOBKONEK_MCP_SYNTHETIC_MODE || '') !== '1') {
@@ -160,13 +160,15 @@ export function createSyntheticJobkonekProfileMcpHandler({
   }
   const sharedToken = String(env.JOBKONEK_MCP_SHARED_TOKEN || '');
   const capabilitySecret = String(env.PESO_JOBKONEK_MCP_JOB_SECRET || '');
-  if (sharedToken.length < 32 || capabilitySecret.length < 32) return null;
+  if ((sharedToken.length < 32 && typeof oauthAccessTokenVerifier !== 'function') || capabilitySecret.length < 32) return null;
 
   const state = syntheticState(now);
   return createJobkonekProfileMcpHandler({
     ...state,
     sharedToken,
     capabilitySecret,
+    oauthAccessTokenVerifier,
+    oauthChallenge,
     onDraftReady: async ({ draft }) => ({
       saved: false,
       conflicts: [],
@@ -174,18 +176,26 @@ export function createSyntheticJobkonekProfileMcpHandler({
       syntheticDraftAccepted: Boolean(draft && draft.fieldEvidence?.length),
     }),
     now,
-    pdfPageRenderer: async (_bytes, pageNumbers) => pageNumbers.map((pageNumber) => ({
-      pageNumber,
-      pageCount: 2,
-      text: PAGE_TEXT[pageNumber] || '',
-      image: Buffer.from('synthetic-redacted-resume-page-' + pageNumber),
-    })),
-    imageOcr: async (images) => images.map((image) => ({
-      status: 'readable',
-      text: 'Synthetic-only OCR confirmation. ' + String(image.mimeType || 'application/pdf'),
-      confidence: 0.99,
-      preparedBytes: Buffer.from(image.bytes),
-      redactionCount: 0,
-    })),
+    pdfPageRenderer: async (_bytes, pageNumbers) => {
+      const { createCanvas } = await import('@napi-rs/canvas');
+      return pageNumbers.map((pageNumber) => {
+        const canvas = createCanvas(1240, 1600);
+        const context = canvas.getContext('2d');
+        context.fillStyle = '#fff';
+        context.fillRect(0, 0, 1240, 1600);
+        context.fillStyle = '#18324a';
+        context.font = 'bold 44px Arial';
+        context.fillText('SYNTHETIC JOBKONEK RESUME', 90, 120);
+        context.font = '32px Arial';
+        const lines = (SYNTHETIC_PAGE_TRANSCRIPTS[pageNumber] || '').split('\n');
+        lines.forEach((line, index) => context.fillText(line, 90, 240 + index * 60));
+        context.font = '24px Arial';
+        context.fillText('Synthetic page ' + pageNumber + ' of 2', 90, 1510);
+        const image = canvas.toBuffer('image/jpeg', 88);
+        canvas.width = 0;
+        canvas.height = 0;
+        return { pageNumber, pageCount: 2, image };
+      });
+    },
   });
 }

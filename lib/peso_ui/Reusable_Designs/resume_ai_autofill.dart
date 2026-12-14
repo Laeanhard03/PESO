@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -12,11 +11,10 @@ import '../../peso_services/app_toast.dart';
 import 'peso_components.dart';
 import 'peso_theme.dart';
 
-typedef LocalResumeProfileReader = Future<Map<String, dynamic>> Function({
+typedef HostedResumeProfileReader = Future<Map<String, dynamic>> Function({
   required List<ProfileArtifactInput> artifacts,
   required String rawText,
   required bool persist,
-  required bool localOnly,
 });
 
 /// What happened when the applicant was offered hosted resume processing.
@@ -38,57 +36,57 @@ class ResumeAutofillResult {
 }
 
 /// Asks for consent under the Data Privacy Act of 2012 (RA 10173) before the
-/// resume is processed by JobKonek's hosted ChatGPT worker. Returns true only
-/// when the applicant agrees.
-Future<bool> askResumeLocalProcessingConsent(
+/// selected resume/NSRP documents and related profile data are processed by
+/// JobKonek's hosted ChatGPT worker. Returns true only when the applicant agrees.
+Future<bool> askResumeProcessingConsent(
   BuildContext context, {
   bool profileWillBeSaved = false,
 }) async {
   final agreed = await showDialog<bool>(
     context: context,
     barrierDismissible: false,
-    builder: (dialogContext) => _ResumeLocalProcessingConsentDialog(
-      profileWillBeSaved: profileWillBeSaved,
-    ),
+    builder: (dialogContext) =>
+        _ResumeProcessingConsentDialog(profileWillBeSaved: profileWillBeSaved),
   );
   return agreed == true;
 }
 
-/// Processing consent → hosted JobKonek MCP reader (nothing saved yet)
-/// → NSRP suggestions. OCR and source verification run on the PESO server.
-/// Never throws: when the resume cannot be read
+/// Processing consent → hosted ChatGPT worker and JobKonek MCP reader
+/// (nothing saved yet) → NSRP suggestions. No applicant OCR or local resume
+/// field extractor is used.
+/// Never throws: when the document cannot be read
 /// the applicant gets a clear message and fills in the form themselves.
 ///
 /// [prepareArtifacts] runs after consent, inside the progress dialog (for
 /// example, to store an uploaded file and return its owner-scoped ID). The
-/// local profile reader starts only after the prepared artifact list is available.
+/// hosted profile reader starts only after the prepared artifact list is available.
 Future<ResumeAutofillResult> readResumeForNsrpAutofill(
   BuildContext context, {
   List<ProfileArtifactInput> artifacts = const <ProfileArtifactInput>[],
   String rawText = '',
   required String source,
   Future<List<ProfileArtifactInput>?> Function()? prepareArtifacts,
-  LocalResumeProfileReader? localProfileReader,
+  HostedResumeProfileReader? hostedProfileReader,
   bool profileWillBeSaved = false,
 }) async {
   final hasSource =
       rawText.trim().isNotEmpty ||
-      artifacts.any((item) => item.includeInProfileExtraction);
+      artifacts.any((item) => item.includeInProfileWorker);
   if (!hasSource) {
     AppToast.info(
       context,
-      'There was no resume text to read. Please fill in the form yourself.',
+      'There was no supported resume or NSRP document to read. Please fill in the form yourself.',
     );
     return const ResumeAutofillResult(consented: false);
   }
-  if (!await askResumeLocalProcessingConsent(
+  if (!await askResumeProcessingConsent(
     context,
     profileWillBeSaved: profileWillBeSaved,
   )) {
     if (context.mounted) {
       AppToast.info(
         context,
-        'Okay — JobKonek will not read your resume for suggestions. Please fill in the form yourself.',
+        'Okay — JobKonek will not read your documents for suggestions. Please fill in the form yourself.',
       );
     }
     return const ResumeAutofillResult(consented: false);
@@ -110,33 +108,31 @@ Future<ResumeAutofillResult> readResumeForNsrpAutofill(
         : await prepareArtifacts();
     if (prepared == null) {
       problem =
-          'Your resume could not be prepared for reading. Please fill in '
+          'Your document could not be prepared for reading. Please fill in '
           'the form yourself; you can try again later from your profile.';
     } else {
-      extracted = localProfileReader == null
+      extracted = hostedProfileReader == null
           ? await PesoAIEngine.generateProfile(
               artifacts: prepared,
               rawText: rawText,
               persist: false,
-              localOnly: false,
             )
-          : await localProfileReader(
+          : await hostedProfileReader(
               artifacts: prepared,
               rawText: rawText,
               persist: false,
-              localOnly: false,
             );
       if (!resumeHasReadableFacts(extracted)) {
         problem =
-            'JobKonek could not read enough details from your resume. It may be a scanned '
-            'photo, a damaged file, or an empty page. Please fill in the form '
-            'yourself.';
+            'JobKonek’s ChatGPT worker could not read enough details from your '
+            'documents. The file may be damaged, unclear, or contain pages '
+            'with no readable text. Please fill in the form yourself.';
       }
     }
   } catch (error) {
     debugPrint('[AUTOFILL] Resume reading unavailable (${error.runtimeType}).');
     problem =
-        'JobKonek could not read your resume right now. Please fill in '
+        'JobKonek could not read your document right now. Please fill in '
         'the form yourself; nothing was lost.';
   } finally {
     // Let the bar reach the end before the dialog closes.
@@ -154,7 +150,7 @@ Future<ResumeAutofillResult> readResumeForNsrpAutofill(
   if (context.mounted) {
     AppToast.success(
       context,
-      'JobKonek read your resume with its hosted ChatGPT worker and checked the details against the source. Suggested fields are marked in blue — review them before saving.',
+      'JobKonek’s ChatGPT worker read your document pages. Suggested fields are marked in blue — review them before saving.',
     );
   }
   return ResumeAutofillResult(
@@ -166,11 +162,11 @@ Future<ResumeAutofillResult> readResumeForNsrpAutofill(
 
 /// Re-reads the newest already-saved uploaded resume when an applicant returns
 /// to finish a missing NSRP form. The server fetches the owner-scoped artifact
-/// by ID after the applicant grants local-processing consent.
+/// by ID after the applicant grants hosted processing consent.
 Future<ResumeAutofillResult?> readSavedResumeForNsrpAutofill(
   BuildContext context, {
   required List<Map<String, dynamic>> savedArtifacts,
-  LocalResumeProfileReader? localProfileReader,
+  HostedResumeProfileReader? hostedProfileReader,
 }) async {
   final candidates = savedArtifacts
       .where((record) => record['category']?.toString() == 'resume_upload')
@@ -228,14 +224,14 @@ Future<ResumeAutofillResult?> readSavedResumeForNsrpAutofill(
       context,
       artifacts: <ProfileArtifactInput>[artifact],
       source: 'resume_upload',
-      localProfileReader: localProfileReader,
+      hostedProfileReader: hostedProfileReader,
     );
   }
   return null;
 }
 
-class _ResumeLocalProcessingConsentDialog extends StatelessWidget {
-  const _ResumeLocalProcessingConsentDialog({required this.profileWillBeSaved});
+class _ResumeProcessingConsentDialog extends StatelessWidget {
+  const _ResumeProcessingConsentDialog({required this.profileWillBeSaved});
 
   final bool profileWillBeSaved;
 
@@ -253,8 +249,8 @@ class _ResumeLocalProcessingConsentDialog extends StatelessWidget {
       ),
     );
     return AlertDialog(
-      key: const Key('resume-local-processing-consent-dialog'),
-      title: const Text('Let JobKonek process your resume with ChatGPT?'),
+      key: const Key('resume-processing-consent-dialog'),
+      title: const Text('Let JobKonek read your documents with ChatGPT?'),
       content: SingleChildScrollView(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 440),
@@ -269,12 +265,13 @@ class _ResumeLocalProcessingConsentDialog extends StatelessWidget {
               const SizedBox(height: 12),
               point(
                 Icons.description_outlined,
-                'Your selected resume is sent to JobKonek’s hosted processing '
-                'worker. ChatGPT reads authorized pages through JobKonek’s '
-                'private document tools; the worker does not upload your file '
-                'into a public chat. The PESO server also uses OCR and checks '
-                'suggested details against the original pages. Review all '
-                'suggestions before saving.',
+                'Your selected resume and NSRP documents are stored in your '
+                'private PESO account and their page images are shown to '
+                'ChatGPT through JobKonek’s hosted worker and private document '
+                'tools. This sends the full page image for processing; visible '
+                'personal details may be present. The worker is instructed not '
+                'to return government ID numbers. Review all suggestions before '
+                'saving.',
               ),
               point(
                 Icons.lock_outline_rounded,
@@ -298,8 +295,10 @@ class _ResumeLocalProcessingConsentDialog extends StatelessWidget {
               ),
               point(
                 Icons.shield_outlined,
-                'ID numbers (TIN, SSS, PhilHealth and similar) are not copied. '
-                'You can say no and fill in the form yourself.',
+                'JobKonek does not use OCR for this workflow. ChatGPT may '
+                'misread scans or unusual layouts, and ID numbers (TIN, SSS, '
+                'PhilHealth and similar) are excluded from saved extraction '
+                'results. You can say no and fill in the form yourself.',
               ),
             ],
           ),
@@ -313,8 +312,8 @@ class _ResumeLocalProcessingConsentDialog extends StatelessWidget {
           onPressed: () => Navigator.of(context).pop(false),
         ),
         PesoButton(
-          key: const Key('resume-local-consent-allow'),
-          label: 'Yes, read my resume',
+          key: const Key('resume-processing-consent-allow'),
+          label: 'Yes, read my documents',
           icon: Icons.auto_awesome_rounded,
           onPressed: () => Navigator.of(context).pop(true),
         ),
@@ -373,8 +372,8 @@ class _ReadingResumeProgressDialogState
         : seconds < 1.5
         ? 'Connecting to the PESO JobKonek server for resume reading…'
         : seconds < 12
-        ? 'PESO server is extracting resume details with built-in text reading and OCR…'
-        : 'The PESO server is still reading your resume. Please wait…';
+        ? 'ChatGPT is reading your document pages and preparing profile details…'
+        : 'The hosted ChatGPT worker is still reading your documents. Please wait…';
     return PopScope(
       canPop: false,
       child: AlertDialog(

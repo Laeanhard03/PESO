@@ -10,7 +10,7 @@ class ProfileArtifactInput {
     required this.mimeType,
     required this.bytes,
     this.storedArtifactId,
-    this.localProcessingAllowed = true,
+    this.profileProcessingAllowed = true,
   });
 
   final String fileName;
@@ -23,7 +23,7 @@ class ProfileArtifactInput {
   final String? storedArtifactId;
 
   /// False when the applicant declined resume/form processing consent.
-  final bool localProcessingAllowed;
+  final bool profileProcessingAllowed;
 
   ProfileArtifactInput withStoredArtifactId(String id) => ProfileArtifactInput(
     fileName: fileName,
@@ -31,39 +31,34 @@ class ProfileArtifactInput {
     mimeType: mimeType,
     bytes: bytes,
     storedArtifactId: id,
-    localProcessingAllowed: localProcessingAllowed,
+    profileProcessingAllowed: profileProcessingAllowed,
   );
 
-  /// Keep the source document while withholding it from profile extraction.
-  ProfileArtifactInput withoutLocalProcessing() => ProfileArtifactInput(
+  /// Keep the source document while withholding it from profile processing.
+  ProfileArtifactInput withoutProfileProcessingConsent() =>
+      ProfileArtifactInput(
+        fileName: fileName,
+        category: category,
+        mimeType: mimeType,
+        bytes: bytes,
+        storedArtifactId: storedArtifactId,
+        profileProcessingAllowed: false,
+      );
+
+  /// Re-enable processing after the applicant gives consent.
+  ProfileArtifactInput withProfileProcessingConsent() => ProfileArtifactInput(
     fileName: fileName,
     category: category,
     mimeType: mimeType,
     bytes: bytes,
     storedArtifactId: storedArtifactId,
-    localProcessingAllowed: false,
+    profileProcessingAllowed: true,
   );
-
-  /// Re-enable extraction after the applicant gives processing consent.
-  ProfileArtifactInput withLocalProcessingConsent() => ProfileArtifactInput(
-    fileName: fileName,
-    category: category,
-    mimeType: mimeType,
-    bytes: bytes,
-    storedArtifactId: storedArtifactId,
-    localProcessingAllowed: true,
-  );
-
-  /// Only an original uploaded resume is included in profile extraction.
-  /// Resume-builder templates contain example content, so send only their
-  /// changed field text. NSRP PDFs may contain government identifiers.
-  bool get includeInProfileExtraction =>
-      localProcessingAllowed && category == 'resume_upload';
 
   /// A saved artifact can be read by owner-scoped ID without copying its bytes
-  /// into the request. Inline files still need bytes. Only supported uploaded
-  /// resume formats are eligible for profile extraction.
-  bool get canBeProfileExtracted {
+  /// into the request. Inline files still need bytes. Only supported resume
+  /// and NSRP formats are eligible for the hosted profile worker.
+  bool get canBeProcessedByProfileWorker {
     const supportedMimeTypes = <String>{
       'application/pdf',
       'image/jpeg',
@@ -73,7 +68,7 @@ class ProfileArtifactInput {
       'image/gif',
     };
     final hasStoredId = storedArtifactId?.trim().isNotEmpty == true;
-    return includeInAi &&
+    return includeInProfileWorker &&
         (bytes.isNotEmpty || hasStoredId) &&
         supportedMimeTypes.contains(mimeType.toLowerCase());
   }
@@ -81,7 +76,8 @@ class ProfileArtifactInput {
   /// Only consented resume uploads and applicant NSRP forms are read through MCP.
   /// Resume-builder templates contain example content, so send only their
   /// changed field text. NSRP PDFs may contain government identifiers.
-  bool get includeInAi => localProcessingAllowed &&
+  bool get includeInProfileWorker =>
+      profileProcessingAllowed &&
       (category == 'resume_upload' || category == 'nsrp_form');
 
   static ProfileArtifactInput? fromBridgePayload(Object? rawPayload) {

@@ -16,10 +16,9 @@ const env = {
   PESO_CHATGPT_WORKER_URL: 'https://worker.preview.example',
   PESO_CHATGPT_WORKER_SERVICE_SECRET: 'worker-service-secret-for-preview-tests-012345',
   PESO_CHATGPT_WORKER_VERCEL_BYPASS: 'worker-preview-bypass-secret-for-tests-012345',
-  PESO_JOBKONEK_MCP_JOB_SECRET: 'jobkonek-capability-secret-for-preview-tests-012345',
 };
 
-test('synthetic worker smoke verifies protected dispatch, status and non-persistent MCP draft save', async () => {
+test('synthetic worker smoke verifies protected native ChatGPT dispatch and observed completion', async () => {
   const calls = [];
   const handler = createSyntheticWorkerSmokeHandler({
     env,
@@ -30,17 +29,14 @@ test('synthetic worker smoke verifies protected dispatch, status and non-persist
       if (String(url).endsWith('/api/jobs')) {
         const body = JSON.parse(options.body);
         assert.equal(body.jobId, SYNTHETIC_WORKER_JOB.jobId);
-        assert.equal(typeof body.capabilityToken, 'string');
+        assert.equal(Object.hasOwn(body, 'capabilityToken'), false);
         assert.doesNotMatch(body.instructions, /capabilityToken|worker-service-secret|worker-preview-bypass/);
         return new Response(JSON.stringify({ status: 'queued' }), { status: 202 });
       }
       return new Response(JSON.stringify({
         jobId: SYNTHETIC_WORKER_JOB.jobId,
         status: 'completed',
-        result: {
-          fieldEvidence: [{ field: 'skills', pageNumber: 1 }],
-          draftSave: { status: 'draft_ready', persisted: false, duplicate: false },
-        },
+        completionObserved: true,
       }), { status: 200 });
     },
   });
@@ -49,16 +45,15 @@ test('synthetic worker smoke verifies protected dispatch, status and non-persist
   assert.equal(res.statusCode, 200);
   assert.equal(res.payload.ok, true);
   assert.equal(res.payload.syntheticOnly, true);
-  assert.equal(res.payload.worker.draftSaveStatus, 'draft_ready');
-  assert.equal(res.payload.worker.persisted, false);
-  assert.equal(res.payload.worker.evidenceFieldCount, 1);
+  assert.equal(res.payload.completionObserved, true);
+  assert.equal(res.payload.worker.completionObserved, true);
   assert.equal(calls.length, 3);
   assert.ok(String(calls[0].url).endsWith('/api/health'));
   for (const call of calls) {
     assert.equal(call.options.headers.Authorization, 'Bearer ' + env.PESO_CHATGPT_WORKER_SERVICE_SECRET);
     assert.equal(call.options.headers['x-vercel-protection-bypass'], env.PESO_CHATGPT_WORKER_VERCEL_BYPASS);
   }
-  assert.doesNotMatch(JSON.stringify(res.payload), /worker-service-secret|worker-preview-bypass|capability/);
+  assert.doesNotMatch(JSON.stringify(res.payload), /worker-service-secret|worker-preview-bypass|capability|draftSave/);
   assert.match(res.headers['cache-control'], /no-store/);
 });
 
@@ -107,7 +102,7 @@ test('synthetic dispatch timeout is bounded and surfaced without raw error text'
         }
         return new Response(JSON.stringify({
           status: 'completed',
-          result: { draftSave: { status: 'draft_ready', persisted: false } },
+        completionObserved: true,
         }), { status: 200 });
       },
     });

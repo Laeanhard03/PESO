@@ -1419,8 +1419,8 @@ class _SystemInventoryDialog extends StatelessWidget {
       sources: 'lib/peso_ui/Reusable_Designs/resumebuilder_ui.dart · react_workspace/src/App.jsx · react_workspace/src/ResumeApp.jsx · lib/peso_services/profile_artifact_service.dart',
       features: [
         'Applicants can complete the NSRP Form 1 workflow and build a resume using four editable templates. The resume workspace can create a PDF and return structured resume details to the Flutter account.',
-        'Resume uploads accept PDF, JPG, and PNG; NSRP Form 1 uploads accept PDF. Saved drafts and applicant documents use authenticated API storage and private MongoDB/GridFS artifacts.',
-        'The default local-only resume reader extracts PDF text, OCRs scanned PDF pages and resume images, then maps readable facts into structured profile fields without Gemini. Applicants review and correct suggestions before applying them. A separate provider-assisted extraction path exists when explicitly requested.',
+        'Resume uploads accept PDF, JPG, JPEG, PNG, WebP, BMP and GIF. NSRP Form 1 uploads accept PDF and those image formats. Saved drafts and applicant documents use authenticated API storage and private MongoDB/GridFS artifacts.',
+        'Resume and NSRP pages are read only by the hosted ChatGPT worker through the owner-scoped JobKonek MCP tools. PDF pages are rendered to images; uploaded photos are normalized; ChatGPT records source-linked profile facts, and the backend verifies job evidence and converts supported fields for Go Mini-AI. Applicant OCR, local resume extraction and Gemini extraction are disabled. Applicants review suggestions before applying them.',
         'Authorized Admin users can inspect applicant documents and resume records through the Admin workspace.',
       ],
     ),

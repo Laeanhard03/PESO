@@ -84,7 +84,7 @@ class _AuthPageState extends State<AuthPage> with WidgetsBindingObserver {
       defaultTargetPlatform == TargetPlatform.iOS;
 
   /// Values captured by the register form (or resolved from the signed-in
-  /// account) that the resume builder, local resume reader, and NSRP form
+  /// account) that the resume builder, ChatGPT resume reader, and NSRP form
   /// must inherit.
   Map<String, String> _registrationIdentity = const <String, String>{};
   RegistrationVerificationRequest? _verificationRequest;
@@ -466,6 +466,7 @@ class _AuthPageState extends State<AuthPage> with WidgetsBindingObserver {
                   rawTextData: supplementalText,
                   resumeData: resumeData,
                   pesoFormData: pesoFormData,
+                  profileProcessingConsented: read.consented,
                 ),
               ),
             );
@@ -497,8 +498,8 @@ class _AuthPageState extends State<AuthPage> with WidgetsBindingObserver {
       bytes: platformFile.bytes!,
     );
 
-    // With the applicant's consent (RA 10173), read the uploaded resume
-    // through the built-in document reader and turn what it found into
+    // With the applicant's consent (RA 10173), ask the hosted ChatGPT worker
+    // to read the uploaded resume and turn what it found into
     // suggestions for the NSRP form. Nothing is saved to the profile yet.
     var uploadedArtifactId = '';
     final read = await readResumeForNsrpAutofill(
@@ -521,27 +522,11 @@ class _AuthPageState extends State<AuthPage> with WidgetsBindingObserver {
         ? uploaded
         : uploaded.withStoredArtifactId(uploadedArtifactId);
     final artifacts = <ProfileArtifactInput>[
-      read.consented ? storedResume : storedResume.withoutLocalProcessing(),
+      read.consented
+          ? storedResume
+          : storedResume.withoutProfileProcessingConsent(),
     ];
     final extractedProfile = read.extracted;
-    final sourceReading = extractedProfile['_sourceReading'];
-    if (sourceReading is Map && sourceReading['imageOcr'] is Map) {
-      final imageOcr = Map<String, dynamic>.from(
-        sourceReading['imageOcr'] as Map,
-      );
-      final imageCount = int.tryParse('${imageOcr['imageCount'] ?? 0}') ?? 0;
-      final readableImages =
-          int.tryParse('${imageOcr['readableImages'] ?? 0}') ?? 0;
-      if (imageCount > 0 && readableImages < imageCount) {
-        AppToast.warning(
-          context,
-          readableImages == 0
-              ? 'Resume photo text could not be independently verified. Review the document yourself before relying on AI matching.'
-              : 'Only $readableImages of $imageCount resume photo(s) could be independently verified. Review the remaining page(s) before relying on AI matching.',
-          duration: const Duration(seconds: 10),
-        );
-      }
-    }
     final nsrpIdentity = _nsrpIdentityFromExtraction(
       extractedProfile,
       identity,
@@ -575,6 +560,7 @@ class _AuthPageState extends State<AuthPage> with WidgetsBindingObserver {
                       'fileExtension': extension,
                     },
                     pesoFormData: pesoFormData,
+                    profileProcessingConsented: read.consented,
                   ),
                 ),
               );
@@ -999,7 +985,7 @@ class _AuthPageState extends State<AuthPage> with WidgetsBindingObserver {
     }
   }
 
-  /// Registration data inherited by the resume builder, local resume reader, and
+  /// Registration data inherited by the resume builder, ChatGPT resume reader, and
   /// the NSRP form. Values captured by the register form are preferred; when
   /// they are missing (for example after a Google sign-up), they are resolved
   /// from the authenticated PESO profile and the Firebase account.

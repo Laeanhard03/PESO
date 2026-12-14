@@ -83,13 +83,18 @@ test('job dispatch validates the payload and calls only the service-authenticate
   assert.equal(denied.code, 401);
 
   const invalid = responseHarness();
-  await api.jobs(req('POST', 'Bearer ' + serviceSecret, { jobId: '../other', capabilityToken: 'x'.repeat(20), instructions: 'Read.' }), invalid);
+  await api.jobs(req('POST', 'Bearer ' + serviceSecret, { jobId: '../other', instructions: 'Read.' }), invalid);
   assert.equal(invalid.code, 400);
+
+  const legacy = responseHarness();
+  await api.jobs(req('POST', 'Bearer ' + serviceSecret, {
+    jobId: 'profile-job-legacy', capabilityToken: 'capability-token-for-one-job-123456', instructions: 'Read.'
+  }), legacy);
+  assert.equal(legacy.code, 400);
 
   const accepted = responseHarness();
   await api.jobs(req('POST', 'Bearer ' + serviceSecret, {
     jobId: 'profile-job-1',
-    capabilityToken: 'capability-token-for-one-job-123456',
     instructions: 'Read this jobseeker resume and NSRP form.',
   }), accepted);
   assert.equal(accepted.code, 202);
@@ -97,7 +102,6 @@ test('job dispatch validates the payload and calls only the service-authenticate
   assert.deepEqual(calls, [{
     dispatch: {
       jobId: 'profile-job-1',
-      capabilityToken: 'capability-token-for-one-job-123456',
       instructions: 'Read this jobseeker resume and NSRP form.',
     },
   }]);

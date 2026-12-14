@@ -1,5 +1,5 @@
 // Local-only, explicitly isolated functional QA. Never run against production DB.
-// No real Gemini requests or actual applicant records are created by this server.
+// No external AI request or real applicant record is created by this server.
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { createJobPostingRecord, JOB_POSTING_CATEGORIES } from '../src/job_postings.js';
@@ -21,33 +21,13 @@ process.env.HOST = '127.0.0.1';
 process.env.PUBLIC_API_BASE_URL = 'http://127.0.0.1:3003';
 process.env.PESO_SKIP_AUTOMATIC_JOB_SYNC = '1';
 process.env.FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099';
-process.env.GEMINI_API_KEY = 'qa-local-fake-provider-key-NOT-REAL';
-process.env.GEMINI_FALLBACK_MODEL = '';
 process.env.INITIAL_ADMIN_EMAIL = 'qa-admin@peso.example.test';
 
 const { startServer, state } = await import('../server.js');
 const app = initializeApp({ projectId: PROJECT }, 'peso-qa-auth-emulator');
 state.tokenVerifierOverride = async (token) => getAuth(app).verifyIdToken(token);
 
-const QA_TAG = 'QA_ISOLATED_NOT_REAL_APPLICANT';
-let simulatedFailureCount = 0;
 state.geminiProviderOverride = async ({ operation, payload }) => {
-  if (operation === 'profile_extraction') {
-    const plain = (payload?.parts || []).map((p) => p.text || '').join('\n');
-    if (plain.includes('QA_SIMULATE_GEMINI_429')) {
-      simulatedFailureCount += 1;
-      throw Object.assign(new Error('Simulated QA quota limit'), {
-        status: 429, code: 'RESOURCE_EXHAUSTED', retryAfterSeconds: 30,
-        quotaScope: 'minute', quotaMetric: 'RPM'
-      });
-    }
-    return { profile: {
-      fullName: 'QA Sample Applicant', professionalTitle: 'Data Entry Clerk',
-      skills: ['MS Excel', 'Data Entry'], education: ['Senior High School'],
-      employmentHistory: [], certifications: [], yearsExperience: 0,
-      bilingualBio: 'QA mock extraction only. Demonstration profile, not a real applicant.'
-    }};
-  }
   if (operation === 'job_translation') {
     const prompt = String(payload?.prompt || '');
     const last = prompt.lastIndexOf('{');
