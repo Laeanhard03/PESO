@@ -2582,7 +2582,22 @@ app.post('/api/admin/applications/email-report', requireAuth, requireAdmin, requ
         .catch((error) => ({ ok: false, error: String(error?.code || 'drive_sync_failed'), message: String(error?.message || '') }))
       : Promise.resolve({ ok: false, error: 'drive_sync_not_configured', message: 'Google Drive saving is not set up yet.' });
     try {
-      const delivery = await sendAdminWorkbookEmail({ workbook, mailer: nodemailer });
+      // Gmail SMTP when an App Password is configured; otherwise the PESO
+      // Google account's Apps Script sends it (no App Password needed).
+      const smtpReady = Boolean(String(process.env.PESO_SMTP_USER || '').trim() &&
+        String(process.env.PESO_SMTP_PASS || ''));
+      let delivery;
+      if (!smtpReady && driveExcelSync.enabled()) {
+        const date = new Date().toISOString().slice(0, 10);
+        delivery = await driveExcelSync.emailWorkbook({
+          workbook,
+          subject: 'PESO JobKonek applicant and application Excel report - ' + date,
+          text: 'The current PESO JobKonek Excel report is attached for authorized PESO administration. Handle applicant information as confidential personal data.',
+          filename: 'peso-jobkonek-applicant-report-' + date + '.xlsx',
+        });
+      } else {
+        delivery = await sendAdminWorkbookEmail({ workbook, mailer: nodemailer });
+      }
       return res.json({
         ok: true,
         recipient: delivery.recipient,
@@ -2594,13 +2609,16 @@ app.post('/api/admin/applications/email-report', requireAuth, requireAdmin, requ
       const configError = code === 'email_delivery_not_configured' ||
         code === 'email_configuration_invalid' ||
         code === 'email_transport_unavailable' ||
-        code === 'email_workbook_invalid';
+        code === 'email_workbook_invalid' ||
+        code === 'drive_sync_not_configured';
       return res.status(configError ? 503 : 502).json({
         ok: false,
         error: configError ? code : 'email_delivery_failed',
         message: configError
           ? String(error?.message || 'Configure the PESO email delivery settings and retry.')
-          : 'The Excel report could not be emailed. Check the configured SMTP service and retry.',
+          : code.startsWith('drive_')
+            ? String(error?.message || 'Google could not send the email. Retry in a moment.')
+            : 'The Excel report could not be emailed. Check the configured SMTP service and retry.',
       });
     }
   } catch (error) {

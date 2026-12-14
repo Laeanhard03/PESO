@@ -108,6 +108,46 @@ export function createDriveExcelSync({
     return status;
   }
 
+  // Emails the workbook from the PESO Google account through the same Apps
+  // Script (MailApp), so no Gmail App Password is needed. The script only
+  // sends to its own fixed recipient.
+  async function emailWorkbook({ workbook, subject, text, filename }) {
+    const config = resolveDriveSyncConfig(env);
+    if (!config) {
+      throw syncError('drive_sync_not_configured',
+        'Set PESO_DRIVE_WEBAPP_URL and PESO_DRIVE_SYNC_SECRET to email the Excel through Google.');
+    }
+    if (!workbook || workbook.length === 0) throw syncError('drive_workbook_invalid', 'The Excel report is empty.');
+    let response;
+    try {
+      response = await fetchImpl(config.url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          secret: config.secret,
+          action: 'email',
+          subject,
+          text,
+          filename,
+          mimeType: XLSX_MIME,
+          data: Buffer.from(workbook).toString('base64'),
+        }),
+        redirect: 'follow',
+        signal: AbortSignal.timeout(90000),
+      });
+    } catch (error) {
+      throw syncError('drive_email_unreachable', 'Google could not be reached: ' + String(error?.message || error).slice(0, 160));
+    }
+    const body = await response.text();
+    let result = null;
+    try { result = JSON.parse(body); } catch { /* handled below */ }
+    if (!response.ok || !result || result.ok !== true) {
+      const detail = result?.error ? String(result.error) : 'HTTP ' + response.status;
+      throw syncError('drive_email_failed', 'Google could not send the email: ' + detail.slice(0, 200));
+    }
+    return { recipient: String(result.recipient || ''), sentAt: now().toISOString() };
+  }
+
   // Coalesces bursts of changes into one upload a few seconds later.
   function schedule() {
     if (!enabled()) return null;
@@ -134,5 +174,5 @@ export function createDriveExcelSync({
     return pending;
   }
 
-  return { enabled, schedule, syncNow };
+  return { enabled, schedule, syncNow, emailWorkbook };
 }

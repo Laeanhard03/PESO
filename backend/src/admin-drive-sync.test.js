@@ -103,3 +103,33 @@ test('a burst of changes becomes a single upload', async () => {
   assert.equal(calls.length, 1);
   assert.equal(kept.length, 3);
 });
+
+test('emailWorkbook asks the Apps Script to send the Excel', async () => {
+  const calls = [];
+  const sync = createDriveExcelSync({
+    env: ENV,
+    buildWorkbook: async () => Buffer.from('x'),
+    fetchImpl: async (url, init) => {
+      calls.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ ok: true, recipient: 'pesoprototype@gmail.com' }), { status: 200 });
+    },
+  });
+  const result = await sync.emailWorkbook({
+    workbook: Buffer.from('xlsx'), subject: 'S', text: 'T', filename: 'r.xlsx',
+  });
+  assert.equal(calls[0].action, 'email');
+  assert.equal(calls[0].secret, 'shared-secret');
+  assert.equal(Buffer.from(calls[0].data, 'base64').toString(), 'xlsx');
+  assert.equal(result.recipient, 'pesoprototype@gmail.com');
+});
+
+test('emailWorkbook reports a Google refusal', async () => {
+  const sync = createDriveExcelSync({
+    env: ENV,
+    fetchImpl: async () => new Response(JSON.stringify({ ok: false, error: 'quota' }), { status: 200 }),
+  });
+  await assert.rejects(
+    sync.emailWorkbook({ workbook: Buffer.from('x'), subject: 'S', text: 'T', filename: 'r.xlsx' }),
+    { code: 'drive_email_failed' },
+  );
+});

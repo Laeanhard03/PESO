@@ -6,7 +6,8 @@
  * profile/NSRP update or application, and when an admin presses
  * "Email Excel to PESO". The script keeps ONE Excel file in its own folder and
  * replaces its contents each time, so the Drive link always shows the latest
- * records.
+ * records. It also sends the "Email Excel to PESO" email from this account
+ * (MailApp), so no Gmail App Password is needed.
  *
  * Setup (once, while signed in as pesoprototype@gmail.com):
  *  1. Open https://script.google.com -> New project. Paste this whole file.
@@ -19,11 +20,15 @@
  */
 
 const SYNC_SECRET = 'PASTE_THE_SECRET_HERE';
+// The email always goes to this address; the backend cannot change it.
+const REPORT_RECIPIENT = 'pesoprototype@gmail.com';
 const DEFAULT_FOLDER_NAME = 'PESO JobKonek - NSRP Excel';
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 function setup() {
   const folder = getFolder_(PropertiesService.getScriptProperties(), DEFAULT_FOLDER_NAME);
+  // Ask for the email permission now too, so sending works later.
+  Logger.log('Emails left today: ' + MailApp.getRemainingDailyQuota());
   // Touch the Drive REST scope once so the permission prompt covers updates.
   UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/about?fields=user', {
     headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
@@ -38,6 +43,22 @@ function doPost(e) {
       return json_({ ok: false, error: 'unauthorized' });
     }
     if (!body.data) return json_({ ok: false, error: 'missing_file' });
+
+    if (body.action === 'email') {
+      const attachment = Utilities.newBlob(
+        Utilities.base64Decode(body.data),
+        XLSX_MIME,
+        String(body.filename || 'peso-jobkonek-applicant-report.xlsx'),
+      );
+      MailApp.sendEmail({
+        to: REPORT_RECIPIENT,
+        subject: String(body.subject || 'PESO JobKonek Excel report').slice(0, 200),
+        body: String(body.text || 'The current PESO JobKonek Excel report is attached.').slice(0, 2000),
+        name: 'PESO JobKonek',
+        attachments: [attachment],
+      });
+      return json_({ ok: true, recipient: REPORT_RECIPIENT });
+    }
 
     const lock = LockService.getScriptLock();
     lock.waitLock(60000);
