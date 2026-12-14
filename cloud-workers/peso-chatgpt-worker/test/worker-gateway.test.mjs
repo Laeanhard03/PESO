@@ -177,6 +177,7 @@ test('native account-side MCP mode sends only job ID and instructions and never 
 
     assert.equal(status.status, 'completed');
     assert.equal(status.result, undefined);
+    assert.equal(status.completionObserved, true);
     assert.equal(workerMcpCalls, 0);
     assert.equal(resultCallbacks, 0);
     assert.equal(prompts.length, 1);
@@ -233,6 +234,7 @@ test('bundled runtime native account-side mode also sends no document evidence t
     assert.equal(status.result, undefined);
     assert.equal(workerMcpCalls, 0);
     assert.match(prompts[0], /JOB_ID: runtime-native-mcp-1/);
+    assert.equal(status.completionObserved, true);
     assert.doesNotMatch(prompts[0], /REDACTED_MCP_EVIDENCE_JSON|base64|data:image/i);
   }, createRuntimeWorkerGateway);
 });

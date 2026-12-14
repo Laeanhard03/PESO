@@ -312,6 +312,7 @@ export function createWorkerGateway({
           createdAt: job.createdAt,
           startedAt: job.startedAt,
           completedAt: job.completedAt,
+          completionObserved: job.completionObserved === true,
           failedAt: job.failedAt,
           errorCode: job.errorCode,
           errorStage: job.errorStage,
