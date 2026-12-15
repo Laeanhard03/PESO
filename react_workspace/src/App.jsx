@@ -41,7 +41,6 @@ export default function App() {
   const [dateOfBirth, setDateOfBirth] = useState('');
   const [sex, setSex] = useState('');
   const [religion, setReligion] = useState('');
-  const manualDobRef = useRef(null);
   const [draftStatus, setDraftStatus] = useState('Offline Draft');
   const ownerUidRef = useRef('');
   const draftTimerRef = useRef(null);
@@ -68,21 +67,6 @@ export default function App() {
   }, [dateOfBirth, sex, religion, careerEducation,
     experienceStatus, skillsStage, careerSkills, hasSignature]);
 
-  const dobAsText = iso => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || '')) return '';
-    const [year, month, day] = iso.split('-');
-    return month + '/' + day + '/' + year;
-  };
-  const changeTypedDob = value => {
-    const match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(value.trim());
-    if (!match) { setDateOfBirth(''); return; }
-    const [, m, d, y] = match;
-    const iso = y + '-' + m.padStart(2, '0') + '-' + d.padStart(2, '0');
-    const parsed = new Date(iso + 'T12:00:00');
-    const valid = !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === iso;
-    setDateOfBirth(valid ? iso : '');
-    if (valid) setMissingEssentials(previous => previous.filter(item => item.key !== 'dateOfBirth'));
-  };
 
   const snapshotDraft = () => {
     const fields = draftFieldsRef.current;
@@ -492,7 +476,6 @@ export default function App() {
       // from the numbered printable controls. Restore them by named keys.
       const restoredDob = data.formData?.dateOfBirth || '';
       setDateOfBirth(restoredDob);
-      if (manualDobRef.current) manualDobRef.current.value = dobAsText(restoredDob);
       setSex(['Male', 'Female', 'Other'].includes(data.formData?.sex)
         ? data.formData.sex : (data.verifiedResumeSex || ''));
       setReligion(data.formData?.religion || '');
@@ -592,7 +575,6 @@ export default function App() {
     };
     if (personal.dateOfBirth && !current.dateOfBirth) {
       setDateOfBirth(personal.dateOfBirth);
-      if (manualDobRef.current) manualDobRef.current.value = dobAsText(personal.dateOfBirth);
       markControl('[data-applicant-field="dateOfBirth"]');
     }
     if (personal.sex && !current.sex) {
@@ -1264,23 +1246,16 @@ export default function App() {
             </div>
 
             <div className="flex border-b border-black divide-x divide-black">
-              <div className="w-1/4 p-1 flex flex-col justify-between"><GreenLabel required>DATE OF BIRTH</GreenLabel> (mm/dd/yyyy)<div className="flex flex-wrap gap-1 mt-1">
-                <input type="date" aria-label="Choose date of birth" data-applicant-field="dateOfBirth"
+              <div className="w-1/4 p-1 flex flex-col justify-between"><GreenLabel required>DATE OF BIRTH</GreenLabel> (mm/dd/yyyy)<div className="mt-1">
+                <input type="date" aria-label="Date of birth" data-applicant-field="dateOfBirth"
                   aria-required="true" aria-invalid={missingEssentials.some(item => item.key === 'dateOfBirth')}
                   style={missingEssentials.some(item => item.key === 'dateOfBirth') ? { border: '1px solid #dc2626', backgroundColor: '#fff1f2' } : undefined}
                   value={dateOfBirth}
                   onChange={event => {
                     setDateOfBirth(event.target.value);
-                    if (manualDobRef.current) manualDobRef.current.value = dobAsText(event.target.value);
                     if (event.target.value) setMissingEssentials(previous => previous.filter(item => item.key !== 'dateOfBirth'));
                   }}
                   className="w-full min-w-0 outline-none" />
-                <input type="text" inputMode="numeric" aria-label="Type date of birth" data-applicant-field="dateOfBirth"
-                  aria-required="true" aria-invalid={missingEssentials.some(item => item.key === 'dateOfBirth')}
-                  style={missingEssentials.some(item => item.key === 'dateOfBirth') ? { border: '1px solid #dc2626', backgroundColor: '#fff1f2' } : undefined}
-                  placeholder="MM/DD/YYYY" maxLength={10} ref={manualDobRef}
-                  onChange={event => changeTypedDob(event.target.value)}
-                  className="w-full min-w-0 border-t border-gray-300 outline-none" />
               </div></div>
               <div className="w-1/4 p-1"><GreenLabel required>SEX</GreenLabel><select aria-label="Sex" data-applicant-field="sex" aria-required="true"
                 aria-invalid={missingEssentials.some(item => item.key === 'sex')}
@@ -1299,11 +1274,11 @@ export default function App() {
                 <div className="flex divide-x divide-black h-1/2">
                     <div className="w-1/4 p-1"><GreenLabel required>CIVIL STATUS</GreenLabel></div>
                     <div className="w-3/4 p-1 grid grid-cols-2 gap-1">
-                        <label className="flex items-center gap-1"><input type="checkbox" data-nsrp-group="civilStatus"/> Single</label>
-                        <label className="flex items-center gap-1"><input type="checkbox" data-nsrp-group="civilStatus"/> Separated</label>
-                        <label className="flex items-center gap-1"><input type="checkbox" data-nsrp-group="civilStatus"/> Married</label>
-                        <label className="flex items-center gap-1"><input type="checkbox" data-nsrp-group="civilStatus"/> Live-in</label>
-                        <label className="flex items-center gap-1"><input type="checkbox" data-nsrp-group="civilStatus"/> Widowed</label>
+                        <label className="flex items-center gap-1"><input type="radio" name="civilStatus" data-nsrp-group="civilStatus"/> Single</label>
+                        <label className="flex items-center gap-1"><input type="radio" name="civilStatus" data-nsrp-group="civilStatus"/> Separated</label>
+                        <label className="flex items-center gap-1"><input type="radio" name="civilStatus" data-nsrp-group="civilStatus"/> Married</label>
+                        <label className="flex items-center gap-1"><input type="radio" name="civilStatus" data-nsrp-group="civilStatus"/> Live-in</label>
+                        <label className="flex items-center gap-1"><input type="radio" name="civilStatus" data-nsrp-group="civilStatus"/> Widowed</label>
                     </div>
                 </div>
               </div>

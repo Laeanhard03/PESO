@@ -230,6 +230,22 @@ class _PesoRegistrationWizardState extends State<PesoRegistrationWizard> {
     }
   }
 
+  Future<bool> _confirmLeave() async {
+    if (_formFinished) return true;
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Leave NSRP form?'),
+        content: const Text('Your draft is saved automatically. You can continue later.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Stay')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Leave')),
+        ],
+      ),
+    );
+    return leave == true;
+  }
+
   void _handleBridgePayload(String rawMessage) {
     try {
       final decoded = jsonDecode(rawMessage);
@@ -265,7 +281,13 @@ class _PesoRegistrationWizardState extends State<PesoRegistrationWizard> {
   @override
   Widget build(BuildContext context) {
     final compact = MediaQuery.sizeOf(context).width < 600;
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        if (await _confirmLeave() && context.mounted) Navigator.of(context).pop();
+      },
+      child: Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
         backgroundColor: Colors.white,
@@ -319,6 +341,7 @@ class _PesoRegistrationWizardState extends State<PesoRegistrationWizard> {
               child: CircularProgressIndicator(color: _primary, strokeWidth: 3),
             ),
         ],
+      ),
       ),
     );
   }

@@ -32,9 +32,10 @@ class _AuthSessionGateState extends State<AuthSessionGate> {
   String? _problem;
   bool _loading = true;
 
-  /// The installed app shows its splash for this long. The website in a
-  /// browser has no splash and keeps its plain loading indicator.
-  static const Duration _minimumSplash = Duration(milliseconds: 5000);
+  /// The installed app keeps a short branded splash, but never blocks longer
+  /// than needed once the session is ready. The website in a browser has no
+  /// splash and keeps its plain loading indicator.
+  static const Duration _minimumSplash = Duration(milliseconds: 1500);
   final bool _inApp = AppInstallMode.isInstalledApp;
   late bool _splashShownLongEnough = !_inApp;
   Timer? _splashTimer;

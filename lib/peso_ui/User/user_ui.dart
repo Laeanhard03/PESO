@@ -3149,8 +3149,9 @@ class _UserProfileState extends State<UserProfile> {
       });
       await _persistOutcomes();
       unawaited(_loadMyApplications());
+      final appId = application['id']?.toString() ?? '';
       if (!mounted) return;
-      await showDialog<void>(
+      final openTracker = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Row(
@@ -3160,17 +3161,37 @@ class _UserProfileState extends State<UserProfile> {
               Expanded(child: Text('Application saved')),
             ],
           ),
-          content: const Text(
-            'Your application is saved and waiting for the next PESO report. This is not an employer hiring decision or guarantee of an interview. Track it in Outcomes.',
+          content: const Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Nai-save na ang application mo. Hindi pa ito hiring decision.'),
+              SizedBox(height: 12),
+              Text('Ano ang susunod:', style: TextStyle(fontWeight: FontWeight.w700)),
+              SizedBox(height: 6),
+              Text('1. Buksan ang Outcomes > Application Tracker para makita ang status.'),
+              Text('2. Hintayin ang update/report ng PESO Montalban.'),
+              Text('3. Panatilihing active ang phone/email mo.'),
+            ],
           ),
           actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Later'),
+            ),
             FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('Got it'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Open Tracker'),
             ),
           ],
         ),
       );
+      if (openTracker == true && mounted) {
+        setState(() {
+          _selectedIndex = 2;
+          if (appId.isNotEmpty) _focusedApplicationId = appId;
+        });
+      }
     } catch (error) {
       if (mounted) {
         AppToast.error(

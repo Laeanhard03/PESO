@@ -1,5 +1,6 @@
-import 'package:firebase_auth/firebase_auth.dart';
+﻿import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Firebase-only bearer/session provider for authenticated PESO API calls.
 /// Email/password and Google are the only enabled app authentication flows.
@@ -64,6 +65,17 @@ class PesoAuthSession {
       _cachedSessionToken = null;
       _cachedSessionUid = null;
     }
+    // Web fallback: secure storage can be unavailable across reloads; keep the
+    // device session token in SharedPreferences so refresh stays signed in.
+    if (_cachedSessionToken == null || _cachedSessionUid == null) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final token = prefs.getString(_sessionTokenKey);
+        final uid = prefs.getString(_sessionUidKey);
+        _cachedSessionToken ??= (token == null || token.isEmpty) ? null : token;
+        _cachedSessionUid ??= (uid == null || uid.isEmpty) ? null : uid;
+      } catch (_) {}
+    }
   }
 
   /// The single-device session token for the signed-in account, if one has
@@ -111,6 +123,11 @@ class PesoAuthSession {
       // Persisting the session is best effort; the in-memory cache still lets
       // the current app run validate against the backend.
     }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_sessionTokenKey, token);
+      await prefs.setString(_sessionUidKey, uid);
+    } catch (_) {}
   }
 
   static Future<void> clearSession() async {
@@ -123,5 +140,10 @@ class PesoAuthSession {
     } catch (_) {
       // A storage failure must not block signing out.
     }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_sessionTokenKey);
+      await prefs.remove(_sessionUidKey);
+    } catch (_) {}
   }
 }

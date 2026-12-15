@@ -39,6 +39,9 @@ class PesoApiClient {
     defaultValue: '',
   );
 
+  static const String _productionBaseUrl =
+      'https://peso-jobkonek-montalban.vercel.app';
+
   static String get baseUrl {
     // Production and preview builds use the API bundled under their own origin.
     // This prevents a stale Vercel environment variable from routing users to
@@ -52,13 +55,12 @@ class PesoApiClient {
     if (configured.isNotEmpty) {
       return configured.replaceFirst(RegExp(r'/+$'), '');
     }
-    // 10.0.2.2 is the Android Emulator's route to the host computer.
-    // Physical phones should use --dart-define=PESO_API_BASE_URL=<reachable HTTPS/LAN URL>.
-    final defaultUrl =
-        !kIsWeb && defaultTargetPlatform == TargetPlatform.android
-        ? 'http://10.0.2.2:3000'
-        : 'http://127.0.0.1:3000';
-    return defaultUrl;
+    // 10.0.2.2 is the Android Emulator's route to the host computer during local dev.
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android && kDebugMode) {
+      return 'http://10.0.2.2:3000';
+    }
+    if (kIsWeb) return 'http://127.0.0.1:3000';
+    return _productionBaseUrl;
   }
 
   static final http.Client _http = http.Client();

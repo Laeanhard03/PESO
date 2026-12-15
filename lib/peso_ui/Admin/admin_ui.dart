@@ -291,6 +291,9 @@ class _AdminDashboardState extends State<AdminDashboard> {
   bool _googleVerifyPending = false;
   int _googleVerifyRequestId = 0;
   bool _firebaseAdminVerified = false;
+  // On reload with an existing Firebase session, wait for silent verification
+  // before showing the sign-in gate to avoid a login flash.
+  bool _checkingExistingSession = false;
   bool _obscureAdminGatePassword = true;
   String? _adminGateError;
   bool _isLoggingOut = false;
@@ -319,6 +322,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
       existing = null;
     }
     if (existing != null) {
+      _checkingExistingSession = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && !_firebaseAdminVerified && !_isVerifyingAdmin) {
           unawaited(_verifyExistingFirebaseAdministrator());
@@ -657,14 +661,30 @@ class _AdminDashboardState extends State<AdminDashboard> {
         _adminGatePasswordController.clear();
       });
       await _loadAdminDashboardProfiles();
-    } catch (_) {
+    } on StateError catch (error) {
+      // Another device claimed the session; fall back to the normal sign-in gate.
       if (mounted) {
-        setState(
-          () => _adminGateError = 'Firebase could not verify the current session. Sign in below and retry.',
-        );
+        setState(() => _adminGateError = error.toString().replaceFirst('Bad state: ', ''));
+      }
+    } on PesoApiException catch (error) {
+      // Keep signed-in admins on the workspace during transient failures (reload/offline).
+      // Only a real 401/403 should force the gate.
+      if (mounted) {
+        if (error.statusCode == 401 || error.statusCode == 403) {
+          _adminGateError = 'Firebase could not verify the current session. Sign in below and retry.';
+        } else {
+          _firebaseAdminVerified = true; // stay in workspace; dashboard will show retry
+          _adminGateError = null;
+        }
+      }
+    } catch (_) {
+      // Network/unknown error on reload: keep workspace, don't bounce to login.
+      if (mounted) {
+        _firebaseAdminVerified = true;
+        _adminGateError = null;
       }
     } finally {
-      if (mounted) setState(() => _isVerifyingAdmin = false);
+      if (mounted) setState(() { _isVerifyingAdmin = false; _checkingExistingSession = false; });
     }
   }
 
@@ -1030,6 +1050,12 @@ class _AdminDashboardState extends State<AdminDashboard> {
 
   Widget _buildAdminFrame(BuildContext context) {
     if (!_firebaseAdminVerified) {
+      if (_checkingExistingSession) {
+        return const Scaffold(
+          backgroundColor: Color(0xFF0D251B),
+          body: Center(child: CircularProgressIndicator(color: Colors.white)),
+        );
+      }
       return PopScope<Object?>(
         canPop: false,
         // Browser/system Back must not sign out the existing Firebase user.
