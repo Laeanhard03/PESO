@@ -12,6 +12,7 @@ import '../Reusable_Designs/peso_components.dart';
 import '../Reusable_Designs/peso_theme.dart';
 import 'admin_applicant_document_viewer.dart';
 import 'admin_document_delete.dart';
+import 'admin_models.dart';
 
 /// Admin manages Firebase Authentication accounts joined with MongoDB PESO profiles.
 class AdminUserManagementSection extends StatefulWidget {
@@ -742,17 +743,11 @@ class _AdminUserManagementSectionState
     }
   }
 
-  bool _protected(Map<String, dynamic> user) {
-    final uid = _text(user['uid']);
-    return user['role'] == 'admin' ||
-        user['customAdmin'] == true ||
-        uid == FirebaseAuth.instance.currentUser?.uid;
-  }
-
-  bool _cannotDeleteUser(Map<String, dynamic> user) {
-    final uid = _text(user['uid']);
-    return uid.isEmpty || uid == FirebaseAuth.instance.currentUser?.uid;
-  }
+  bool _protected(Map<String, dynamic> user) =>
+      isProtectedAdminAccountMutation(
+        user,
+        currentUid: FirebaseAuth.instance.currentUser?.uid,
+      );
 
   Future<void> _toggleDisabled(Map<String, dynamic> user) async {
     if (_protected(user)) return;
@@ -797,9 +792,15 @@ class _AdminUserManagementSectionState
   }
 
   Future<void> _deleteUser(Map<String, dynamic> user) async {
-    if (_cannotDeleteUser(user)) return;
     final uid = _text(user['uid']);
-    if (uid.isEmpty || _busyUsers.contains(uid)) return;
+    if (!canDeleteManagedAccount(
+      uid: uid,
+      currentUid: FirebaseAuth.instance.currentUser?.uid,
+      busy: _busyUsers.contains(uid),
+      profileStoreReady: _profileStoreReady == true,
+    )) {
+      return;
+    }
     final isAdministrator =
         user['role'] == 'admin' || user['customAdmin'] == true;
     final accountIdentity = '${_displayName(user)} (${_text(user['email'])})';
@@ -1263,9 +1264,14 @@ class _AdminUserManagementSectionState
             : s.profileMissing
             ? 'Delete the Firebase-only account'
             : 'Delete Firebase account and PESO data',
-        onPressed: s.busy || s.deleteProtected || !s.profileStoreReady
-            ? null
-            : () => _deleteUser(user),
+        onPressed: canDeleteManagedAccount(
+          uid: s.uid,
+          currentUid: FirebaseAuth.instance.currentUser?.uid,
+          busy: s.busy,
+          profileStoreReady: s.profileStoreReady,
+        )
+            ? () => _deleteUser(user)
+            : null,
         icon: Icon(Icons.delete_outline, size: 20, color: danger),
       ),
       if (s.busy)
