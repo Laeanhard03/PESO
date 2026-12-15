@@ -2915,7 +2915,7 @@ class _ApplicantAnalyticsSectionState extends State<ApplicantAnalyticsSection> {
                   crossAxisCount: cols,
                   crossAxisSpacing: c.maxWidth < 600 ? 12 : 16,
                   mainAxisSpacing: c.maxWidth < 600 ? 12 : 16,
-                  mainAxisExtent: c.maxWidth < 600 ? 180 : 164,
+                  mainAxisExtent: c.maxWidth < 600 ? 196 : 188,
                 ),
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),

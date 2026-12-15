@@ -31,7 +31,7 @@ void main() {
       expect(bar(), greaterThan(early));
       expect(bar(), lessThan(1));
       expect(
-        find.textContaining('PESO server is extracting resume details'),
+        find.textContaining('ChatGPT is reading your document pages and preparing profile details'),
         findsOneWidget,
       );
       expect(find.textContaining('Gemini'), findsNothing);

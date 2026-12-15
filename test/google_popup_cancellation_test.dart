@@ -173,10 +173,6 @@ void main() {
     await tester.enterText(find.byType(TextField).at(1), 'Santos');
     await tester.enterText(find.byType(TextField).at(2), 'mina@example.test');
     await tester.enterText(
-      find.byType(TextField).at(4),
-      'Block 3 Lot 5, Montalban',
-    );
-    await tester.enterText(
       find.byKey(const Key('registration-password-field')),
       'PastedPassword1!',
     );
@@ -184,11 +180,7 @@ void main() {
       find.byKey(const Key('registration-confirm-password-field')),
       'PastedPassword2',
     );
-    await tester.ensureVisible(find.byKey(const Key('registration-barangay')));
-    await tester.tap(find.byKey(const Key('registration-barangay')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Balite').last);
-    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('registration-residency-barangay')), findsNothing);
     await acceptRegistrationConsent(tester);
     await tester.ensureVisible(find.text('Continue to profile photo'));
     await tester.tap(find.text('Continue to profile photo'));

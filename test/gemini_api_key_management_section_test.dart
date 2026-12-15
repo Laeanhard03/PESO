@@ -190,7 +190,9 @@ void main() {
         'Main key',
       );
       await tester.enterText(keyFieldFinder, fakeKey);
-      await tester.tap(find.text('Save Key'));
+      await tester.ensureVisible(find.text('Save Key'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Save Key'));
       await tester.pumpAndSettle();
 
       expect(api.lastCreatedKey, fakeKey);
@@ -223,7 +225,9 @@ void main() {
         find.byKey(const Key('gemini-key-value-field')),
         fakeKey,
       );
-      await tester.tap(find.text('Save Key'));
+      await tester.ensureVisible(find.text('Save Key'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Save Key'));
       await tester.pumpAndSettle();
       expect(find.text(fakeKey), findsNothing);
     },

@@ -41,6 +41,71 @@ import 'privacy_notice.dart';
 import '../../peso_services/workspace_mode_navigation.dart';
 import '../User/user_profile_avatar.dart';
 
+/// Address fields used after email verification; selecting a barangay alone
+/// does not verify residency.
+class RegistrationResidencyFields extends StatelessWidget {
+  const RegistrationResidencyFields({
+    super.key,
+    required this.barangay,
+    required this.addressController,
+    required this.enabled,
+    required this.onBarangayChanged,
+  });
+
+  final String? barangay;
+  final TextEditingController addressController;
+  final bool enabled;
+  final ValueChanged<String?> onBarangayChanged;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      DropdownButtonFormField<String>(
+        key: const Key('registration-residency-barangay'),
+        initialValue: barangay,
+        isExpanded: true,
+        decoration: pesoInputDecoration(
+          context,
+          label: 'Barangay (required)',
+          icon: Icons.location_city_outlined,
+        ),
+        items: [
+          for (final name in pesoRegistrationBarangays)
+            DropdownMenuItem(value: name, child: Text(name)),
+        ],
+        onChanged: enabled ? onBarangayChanged : null,
+      ),
+      const SizedBox(height: 8),
+      Text(
+        'Your barangay in Montalban, Rizal. Selecting a barangay does not verify residency.',
+        style: PesoType.caption(context),
+      ),
+      const SizedBox(height: 16),
+      TextField(
+        key: const Key('registration-residency-address'),
+        controller: addressController,
+        enabled: enabled,
+        minLines: 2,
+        maxLines: 3,
+        textCapitalization: TextCapitalization.words,
+        textInputAction: TextInputAction.done,
+        decoration: pesoInputDecoration(
+          context,
+          label: 'Full address',
+          icon: Icons.home_outlined,
+          hintText: 'House number, street, subdivision or sitio',
+        ),
+      ),
+      const SizedBox(height: 8),
+      Text(
+        'Municipality: Rodriguez (Montalban), Rizal',
+        style: PesoType.caption(context),
+      ),
+    ],
+  );
+}
+
 enum AuthView { login, register, emailVerification, residency, onboarding }
 
 class AuthPage extends StatefulWidget {
@@ -1654,42 +1719,12 @@ class _AuthPageState extends State<AuthPage> with WidgetsBindingObserver {
           ),
         if (photoUrl.isNotEmpty || identity['firstName']?.isNotEmpty == true)
           const SizedBox(height: 20),
-        DropdownButtonFormField<String>(
-          key: const Key('registration-residency-barangay'),
-          initialValue: _residencyBarangay,
-          decoration: pesoInputDecoration(
-            context,
-            label: 'Barangay',
-            icon: Icons.location_city_outlined,
-          ),
-          items: [
-            for (final barangay in pesoRegistrationBarangays)
-              DropdownMenuItem(value: barangay, child: Text(barangay)),
-          ],
-          onChanged: _savingResidency
-              ? null
-              : (value) => setState(() => _residencyBarangay = value),
-        ),
-        const SizedBox(height: 16),
-        TextField(
-          key: const Key('registration-residency-address'),
-          controller: _residencyAddressController,
+        RegistrationResidencyFields(
+          barangay: _residencyBarangay,
+          addressController: _residencyAddressController,
           enabled: !_savingResidency,
-          minLines: 2,
-          maxLines: 3,
-          textCapitalization: TextCapitalization.words,
-          textInputAction: TextInputAction.done,
-          decoration: pesoInputDecoration(
-            context,
-            label: 'Full address',
-            icon: Icons.home_outlined,
-            hintText: 'House number, street, subdivision or sitio',
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          'Municipality: Rodriguez (Montalban), Rizal',
-          style: PesoType.caption(context),
+          onBarangayChanged: (value) =>
+              setState(() => _residencyBarangay = value),
         ),
         if (_residencyError != null) ...[
           const SizedBox(height: 16),

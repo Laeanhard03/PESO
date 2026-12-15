@@ -230,7 +230,7 @@ void main() {
     await tester.tap(find.text('GIP'));
     await tester.pump();
     expect(opened, 'GIP');
-    expect(find.text('Official Montalban LGU Website ?'), findsOneWidget);
+    expect(find.text('Official Montalban LGU Website'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
