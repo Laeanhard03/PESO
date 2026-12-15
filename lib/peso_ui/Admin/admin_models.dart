@@ -1,5 +1,26 @@
 import 'package:flutter/material.dart';
 
+/// UI policy only. Protected API routes independently enforce authorization.
+bool isProtectedAdminAccountMutation(
+  Map<String, dynamic> user, {
+  required String? currentUid,
+}) {
+  final uid = user['uid']?.toString() ?? '';
+  return user['role'] == 'admin' ||
+      user['customAdmin'] == true ||
+      uid == currentUid;
+}
+
+/// Account deletion remains unavailable for self, missing IDs, busy rows,
+/// or an unavailable profile store.
+bool canDeleteManagedAccount({
+  required String uid,
+  required String? currentUid,
+  required bool busy,
+  required bool profileStoreReady,
+}) =>
+    uid.isNotEmpty && uid != currentUid && !busy && profileStoreReady;
+
 class StatusStyle {
   final String label;
   final Color text;
