@@ -27,7 +27,7 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(find.text('Applicant Analytics'), findsNothing);
+        expect(find.byType(ApplicantAnalyticsSection), findsNothing);
         expect(find.textContaining('DEVELOPMENT PREVIEW'), findsNothing);
         expect(tester.takeException(), isNull);
       },
@@ -56,8 +56,10 @@ void main() {
 
       expect(checked, isTrue);
       expect(find.text('Protected Admin Area'), findsNothing);
-      expect(find.text('Applicant Analytics'), findsWidgets);
+      expect(find.byType(ApplicantAnalyticsSection), findsOneWidget);
       expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
     },
   );
 
@@ -70,7 +72,23 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Protected Admin Area'), findsOneWidget);
-      expect(find.text('Applicant Analytics'), findsNothing);
+      expect(find.byType(ApplicantAnalyticsSection), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'keeps the admin gate closed when verification throws',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AdminDashboard(
+            adminSessionCheck: () async => throw StateError('verification failed'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Protected Admin Area'), findsOneWidget);
+      expect(find.byType(ApplicantAnalyticsSection), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
