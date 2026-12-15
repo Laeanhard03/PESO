@@ -1433,17 +1433,17 @@ class _ApplyArt extends StatelessWidget {
   final _ArtColors c;
 
   static const _statuses = <(String, String, IconData, Color)>[
-    ('Saved', 'Today, 9:40 AM', Icons.check_rounded, _ArtColors.green),
+    ('Saved', 'Application saved to your account', Icons.bookmark_added_outlined, _ArtColors.amber),
     (
-      'Under review',
-      'PESO is checking your NSRP',
-      Icons.autorenew_rounded,
-      _ArtColors.amber,
+      'Sent to PESO',
+      'Email sent to PESO Montalban',
+      Icons.mark_email_read_rounded,
+      _ArtColors.green,
     ),
     (
-      'Interview',
-      'Ready for interview',
-      Icons.event_available_rounded,
+      'Wait for PESO',
+      'PESO will contact you for next steps',
+      Icons.phone_in_talk_outlined,
       _ArtColors.green,
     ),
   ];
