@@ -24,7 +24,6 @@ void main() {
           required artifacts,
           rawText,
           persist = false,
-          required localOnly,
         }) async => {},
       );
       await tester.pumpWidget(
