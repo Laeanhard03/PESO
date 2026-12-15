@@ -10,7 +10,7 @@ import 'dart:math' as math;
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb, visibleForTesting;
 import 'package:flutter/material.dart';
 
 import '../Reusable_Designs/spotlight_tour.dart';
@@ -230,7 +230,17 @@ class _AnimatedCounterTextState extends State<AnimatedCounterText>
 // ROOT WIDGET
 // =====================================================================
 class AdminDashboard extends StatefulWidget {
-  const AdminDashboard({super.key, this.googleSignIn, this.onSwitchToUser});
+  const AdminDashboard({
+    super.key,
+    this.googleSignIn,
+    this.onSwitchToUser,
+    this.adminSessionCheck,
+  });
+
+  /// Widget-test adapter only; release/profile builds always use Firebase
+  /// and the protected PESO API. It never authorizes a server request.
+  @visibleForTesting
+  final Future<bool> Function()? adminSessionCheck;
 
   /// Optional test adapter; the PESO API still verifies administrator roles.
   final Future<UserCredential> Function()? googleSignIn;
@@ -326,7 +336,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
     } catch (_) {
       existing = null;
     }
-    if (existing != null) {
+    if (existing != null || (kDebugMode && widget.adminSessionCheck != null)) {
       _checkingExistingSession = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && !_firebaseAdminVerified && !_isVerifyingAdmin) {
@@ -649,6 +659,12 @@ class _AdminDashboardState extends State<AdminDashboard> {
       _adminGateError = null;
     });
     try {
+      final testCheck = kDebugMode ? widget.adminSessionCheck : null;
+      if (testCheck != null) {
+        final verified = await testCheck();
+        if (mounted) setState(() => _firebaseAdminVerified = verified);
+        return;
+      }
       final user = FirebaseAuth.instance.currentUser;
       if (user == null) {
         if (mounted) {
@@ -672,21 +688,17 @@ class _AdminDashboardState extends State<AdminDashboard> {
         setState(() => _adminGateError = error.toString().replaceFirst('Bad state: ', ''));
       }
     } on PesoApiException catch (error) {
-      // Keep signed-in admins on the workspace during transient failures (reload/offline).
-      // Only a real 401/403 should force the gate.
+      // Verification failures must never unlock the protected workspace.
       if (mounted) {
-        if (error.statusCode == 401 || error.statusCode == 403) {
-          _adminGateError = 'Firebase could not verify the current session. Sign in below and retry.';
-        } else {
-          _firebaseAdminVerified = true; // stay in workspace; dashboard will show retry
-          _adminGateError = null;
-        }
+        _firebaseAdminVerified = false;
+        _adminGateError = error.statusCode == 401 || error.statusCode == 403
+            ? 'Firebase could not verify the current session. Sign in below and retry.'
+            : 'The PESO API could not verify this account. Retry the connection.';
       }
     } catch (_) {
-      // Network/unknown error on reload: keep workspace, don't bounce to login.
       if (mounted) {
-        _firebaseAdminVerified = true;
-        _adminGateError = null;
+        _firebaseAdminVerified = false;
+        _adminGateError = 'The PESO API could not verify this account. Retry the connection.';
       }
     } finally {
       if (mounted) setState(() { _isVerifyingAdmin = false; _checkingExistingSession = false; });
@@ -1166,6 +1178,9 @@ class _AdminDashboardState extends State<AdminDashboard> {
                               onProfileTap: () =>
                                   setState(() => _activeTab = AdminTab.profile),
                               notifications: AdminNotificationBell(
+                                loader: kDebugMode && widget.adminSessionCheck != null
+                                    ? () async => <String, dynamic>{}
+                                    : null,
                                 onOpen: (item) => setState(
                                   () => _activeTab =
                                       switch (item['kind']) {
