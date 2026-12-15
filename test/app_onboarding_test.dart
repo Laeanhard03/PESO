@@ -152,10 +152,10 @@ void main() {
     }
     // The finished tracker shows the app's real statuses.
     expect(find.text('1. Saved'), findsOneWidget);
-    expect(find.text('2. Under review'), findsOneWidget);
-    expect(find.text('3. Interview'), findsOneWidget);
-    expect(find.textContaining('Submitted'), findsNothing);
-    expect(find.textContaining('Endorsed'), findsNothing);
+    expect(find.text('2. Sent to PESO'), findsOneWidget);
+    expect(find.text('3. Wait for PESO'), findsOneWidget);
+    expect(find.textContaining('Under review'), findsNothing);
+    expect(find.textContaining('Complete'), findsNothing);
   });
 
   testWidgets('fits small phones, tablets and dark mode', (tester) async {

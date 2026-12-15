@@ -25,8 +25,9 @@ void main() {
       expect(source, contains('JPG, PNG, or WEBP'));
       expect(source, contains('photos.app.goo.gl'));
       expect(source, contains('photos.google.com'));
-      expect(source, contains('height: compact ? 420 : 390'));
-      expect(source, contains('maxLines: 2'));
+      expect(source, contains('width: cardWidth'));
+      expect(source, contains('constraints.maxWidth >= 900'));
+      expect(source, contains('maxLines: compact ? 3 : 4'));
       expect(source, contains('TextOverflow.ellipsis'));
       expect(api, contains("'/api/admin/job-images'"));
       expect(model, contains('photos.app.goo.gl'));

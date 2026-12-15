@@ -51,11 +51,11 @@ void main() {
     expect(registerSource, contains('widget.onEmailVerificationRequired('));
     expect(
       authPageSource,
-      contains('Your account has been created and you are already signed in.'),
+      contains('You can continue only after the address is verified.'),
     );
-    expect(authPageSource, contains('Verify and continue'));
-    expect(authPageSource, contains('Go to login instead'));
+    expect(authPageSource, contains('I verified my email'));
+    expect(authPageSource, contains('Use a different account'));
     expect(authPageSource, contains('await AuthService.signOut();'));
-    expect(authPageSource, contains('_currentView = AuthView.login;'));
+    expect(authPageSource, contains('? AuthView.register\n                        : AuthView.login;'));
   });
 }

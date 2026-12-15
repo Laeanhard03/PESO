@@ -105,7 +105,7 @@ void main() {
     );
     expect(
       find.textContaining(
-        'NSRP form suggestions are not submitted automatically',
+        'NSRP form suggestions are separate and are not submitted automatically',
       ),
       findsOneWidget,
     );

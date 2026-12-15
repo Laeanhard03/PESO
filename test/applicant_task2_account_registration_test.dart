@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:peso_prototype/peso_ui/Login_register_pages/register_ui.dart';
+import 'package:peso_prototype/peso_ui/Login_register_pages/auth_ui.dart';
 import 'package:peso_prototype/peso_ui/User/user_account_tab.dart';
 
 void main() {
@@ -27,14 +28,43 @@ void main() {
           ),
         ),
       );
-      expect(find.byKey(const Key('registration-barangay')), findsOneWidget);
-      expect(find.text('Barangay (required)'), findsOneWidget);
-      expect(
-        find.textContaining(
-          'Your barangay in Montalban, Rizal. Selecting a barangay does not verify residency',
+      expect(find.byKey(const Key('registration-residency-barangay')), findsNothing);
+      final address = TextEditingController();
+      addTearDown(address.dispose);
+      String? selected;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.all(16),
+              child: StatefulBuilder(
+                builder: (context, update) => RegistrationResidencyFields(
+                  barangay: selected,
+                  addressController: address,
+                  enabled: true,
+                  onBarangayChanged: (value) => update(() => selected = value),
+                ),
+              ),
+            ),
+          ),
         ),
-        findsOneWidget,
       );
+      await tester.pumpAndSettle();
+      final dropdown = find.byKey(const Key('registration-residency-barangay'));
+      expect(dropdown, findsOneWidget);
+      expect(find.text('Barangay (required)'), findsOneWidget);
+      expect(find.textContaining('Selecting a barangay does not verify residency'), findsOneWidget);
+      await tester.tap(dropdown);
+      await tester.pumpAndSettle();
+      expect(find.text('Balite'), findsWidgets);
+      await tester.tap(find.text('Balite').last);
+      await tester.pumpAndSettle();
+      expect(selected, 'Balite');
+      await tester.enterText(
+        find.byKey(const Key('registration-residency-address')),
+        'Example Street',
+      );
+      expect(address.text, 'Example Street');
       expect(tester.takeException(), isNull);
     });
   }

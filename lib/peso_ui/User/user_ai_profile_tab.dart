@@ -823,13 +823,14 @@ class UserAiProfileTab extends StatelessWidget {
     ];
 
     return Padding(
+      key: ValueKey('saved-document-card-${artifact['id']}'),
       padding: const EdgeInsets.only(bottom: 10),
       child: PesoCard(
         padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
         onTap: () => _openArtifact(context, artifact),
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final stacked = constraints.maxWidth < 380 && actions.length > 1;
+            final stacked = constraints.maxWidth < 540 && actions.length > 1;
             final info = Row(
               children: [
                 PesoIconBadge(

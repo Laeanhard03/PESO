@@ -2,7 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import '../lib/peso_models/profile_artifact.dart';
+import 'package:peso_prototype/peso_models/profile_artifact.dart';
 
 void main() {
   test('a stored uploaded resume can be extracted without inline bytes', () {
@@ -14,7 +14,7 @@ void main() {
       storedArtifactId: 'saved-resume-9',
     );
 
-    expect(artifact.canBeProfileExtracted, isTrue);
+    expect(artifact.canBeProcessedByProfileWorker, isTrue);
   });
 
   test('an empty inline resume without a stored ID cannot be extracted', () {
@@ -25,6 +25,6 @@ void main() {
       bytes: Uint8List(0),
     );
 
-    expect(artifact.canBeProfileExtracted, isFalse);
+    expect(artifact.canBeProcessedByProfileWorker, isFalse);
   });
 }

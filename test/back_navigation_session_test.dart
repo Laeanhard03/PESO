@@ -20,7 +20,7 @@ void main() {
     await tester.tap(
       find.descendant(
         of: find.byKey(const Key('jobseeker-mobile-navigation')),
-        matching: find.text('AI Profile'),
+        matching: find.text('Profile Details'),
       ),
     );
     await tester.pump(const Duration(milliseconds: 650));

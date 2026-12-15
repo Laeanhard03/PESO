@@ -311,6 +311,16 @@ class _RegisterFormState extends State<RegisterForm> {
   Uint8List? _pendingPhoto;
   String? _pendingPhotoName;
 
+  Map<String, bool> _passwordChecks(String v) => {
+    'len': v.length >= 8,
+    'upper': RegExp(r'[A-Z]').hasMatch(v),
+    'lower': RegExp(r'[a-z]').hasMatch(v),
+    'num': RegExp(r'[0-9]').hasMatch(v),
+    'symbol': RegExp(r'[^A-Za-z0-9]').hasMatch(v),
+  };
+
+  bool _isStrongPassword(String v) => !_passwordChecks(v).values.contains(false);
+
   @override
   void dispose() {
     _draftTimer?.cancel();
@@ -485,8 +495,8 @@ class _RegisterFormState extends State<RegisterForm> {
       );
       return;
     }
-    if (_passwordController.text.length < 6) {
-      _showMessage('Password must be at least 6 characters.');
+    if (!_isStrongPassword(_passwordController.text)) {
+      _showMessage('Password must be at least 8 characters and include uppercase, lowercase, number, and symbol.');
       return;
     }
     if (_passwordController.text != _confirmPasswordController.text) {
@@ -542,8 +552,8 @@ class _RegisterFormState extends State<RegisterForm> {
       );
       return;
     }
-    if (password.length < 6) {
-      _showMessage('Password must be at least 6 characters.');
+    if (!_isStrongPassword(password)) {
+      _showMessage('Password must be at least 8 characters and include uppercase, lowercase, number, and symbol.');
       return;
     }
     if (password != confirmPassword) {
@@ -568,9 +578,9 @@ class _RegisterFormState extends State<RegisterForm> {
         await AuthService.sendEmailVerification();
       } catch (error) {
         verificationSent = false;
-        verificationError = _friendlyError(error);
+        verificationError = AuthService.verificationErrorMessage(error);
         _showMessage(
-          'Your account was created, but the verification email could not be sent: $error',
+          'Your account was created, but the verification email could not be sent: $verificationError',
         );
       }
       if (verificationSent) {
@@ -648,7 +658,7 @@ class _RegisterFormState extends State<RegisterForm> {
         try {
           await AuthService.sendEmailVerification();
         } catch (error) {
-          verificationError = _friendlyError(error);
+          verificationError = AuthService.verificationErrorMessage(error);
         }
         final consentAcceptedAt = DateTime.now().toUtc().toIso8601String();
         widget.onEmailVerificationRequired(
@@ -907,8 +917,11 @@ class _RegisterFormState extends State<RegisterForm> {
               Icons.lock_outline_rounded,
               _passwordController,
               isPassword: true,
-              helperText: 'At least 6 characters.',
+              helperText: 'Min. 8 chars with uppercase, lowercase, number, and symbol.',
+              onChanged: (_) => setState(() {}),
             ),
+            const SizedBox(height: 8),
+            _passwordStrengthHint(accent),
             const SizedBox(height: 16),
             KeyedSubtree(
               key: _confirmPasswordAnchorKey,
@@ -1147,6 +1160,7 @@ class _RegisterFormState extends State<RegisterForm> {
     List<TextInputFormatter>? inputFormatters,
     GlobalKey? tourAnchorKey,
     Key? fieldKey,
+    ValueChanged<String>? onChanged,
   }) {
     return TextField(
       key:
@@ -1162,6 +1176,7 @@ class _RegisterFormState extends State<RegisterForm> {
       autocorrect: false,
       enableSuggestions: !isPassword,
       enableInteractiveSelection: true,
+      onChanged: onChanged,
       autofillHints: isPassword ? const [AutofillHints.newPassword] : null,
       style: TextStyle(color: context.pesoTextPrimary, fontSize: 15.5),
       decoration: pesoInputDecoration(
@@ -1185,4 +1200,41 @@ class _RegisterFormState extends State<RegisterForm> {
       ),
     );
   }
+  Widget _passwordStrengthHint(Color accent) {
+    final v = _passwordController.text;
+    final checks = _passwordChecks(v);
+    final score = checks.values.where((x) => x).length;
+    final label = score <= 2 ? 'Weak' : score <= 4 ? 'Medium' : 'Strong';
+    final color = score <= 2
+        ? Colors.red.shade600
+        : score <= 4
+            ? Colors.orange.shade700
+            : const Color(0xFF006D37);
+    Widget row(String text, bool ok) => Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Row(children: [
+        Icon(ok ? Icons.check_circle : Icons.radio_button_unchecked, size: 14,
+            color: ok ? const Color(0xFF006D37) : context.pesoTextMuted),
+        const SizedBox(width: 6),
+        Expanded(child: Text(text, style: PesoType.caption(context).copyWith(
+            color: ok ? context.pesoTextSecondary : context.pesoTextMuted))),
+      ]),
+    );
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(4),
+          child: LinearProgressIndicator(value: v.isEmpty ? 0 : score / 5, minHeight: 6,
+            backgroundColor: context.pesoBorder, valueColor: AlwaysStoppedAnimation<Color>(color)))),
+        const SizedBox(width: 10),
+        Text(v.isEmpty ? '' : label, style: PesoType.caption(context).copyWith(color: color, fontWeight: FontWeight.w700)),
+      ]),
+      const SizedBox(height: 4),
+      row('At least 8 characters', checks['len']!),
+      row('Uppercase letter (A-Z)', checks['upper']!),
+      row('Lowercase letter (a-z)', checks['lower']!),
+      row('Number (0-9)', checks['num']!),
+      row('Symbol (!@#...)', checks['symbol']!),
+    ]);
+  }
+
 }

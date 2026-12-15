@@ -31,7 +31,7 @@ void main() {
     final source = File('lib/peso_ui/Login_register_pages/auth_ui.dart')
         .readAsStringSync();
     final start = source.indexOf(
-      'Future<void> _resendVerificationEmail() async {',
+      'Future<void> _resendVerificationEmail({bool automatic = false}) async {',
     );
     final end = source.indexOf('Future<void> _checkEmailVerification()', start);
     expect(start, isNonNegative);
@@ -41,11 +41,11 @@ void main() {
     expect(
       method,
       contains(
-        '_verificationBusy || _verificationCooldownRemaining > Duration.zero',
+        '_sendingVerification ||\n        _verificationCooldownRemaining > Duration.zero',
       ),
     );
     expect(
-      method.indexOf('setState(() => _verificationBusy = true)'),
+      method.indexOf('setState(() => _sendingVerification = true)'),
       lessThan(method.indexOf('await AuthService.sendEmailVerification()')),
     );
     expect(method, contains('AuthService.verificationErrorMessage(error)'));
@@ -60,7 +60,8 @@ void main() {
   test('registration preserves the account and displays a safe rate-limit explanation', () {
     final source = File('lib/peso_ui/Login_register_pages/register_ui.dart')
         .readAsStringSync();
-    expect(source, contains("case 'too-many-requests':"));
+    final service = File('lib/peso_services/auth_service.dart').readAsStringSync();
+    expect(service, contains("case 'too-many-requests':"));
     expect(
       source,
       contains(

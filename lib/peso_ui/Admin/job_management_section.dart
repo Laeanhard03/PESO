@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
 
 import '../../peso_services/app_toast.dart';
 
@@ -35,6 +36,7 @@ class _JobManagementSectionState extends State<JobManagementSection> {
   List<Map<String, dynamic>> _jobs = <Map<String, dynamic>>[];
   bool _loading = false;
   bool _saving = false;
+  bool _uploadingImage = false;
   bool _loadingMore = false;
   String? _nextPageToken;
   int _visibleJobs = 24;
@@ -149,7 +151,7 @@ class _JobManagementSectionState extends State<JobManagementSection> {
   }
 
   Future<void> _createJob() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_saving || _uploadingImage || !_formKey.currentState!.validate()) return;
     setState(() => _saving = true);
     try {
       final response = await PesoApiClient.adminCreateJob(<String, dynamic>{
@@ -343,6 +345,94 @@ class _JobManagementSectionState extends State<JobManagementSection> {
         ? AppToast.error(context, message)
         : AppToast.success(context, message);
   }
+
+  Future<void> _pickAndUploadImage(
+    TextEditingController target, {
+    required String label,
+  }) async {
+    if (_saving || _uploadingImage || !mounted) return;
+    setState(() => _uploadingImage = true);
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.image,
+        allowMultiple: false,
+        withData: true,
+      );
+      if (result == null || result.files.isEmpty || !mounted) return;
+      final file = result.files.single;
+      final bytes = file.bytes;
+      if (bytes == null || bytes.isEmpty) {
+        _notice('Could not read the selected image. Choose it again.', isError: true);
+        return;
+      }
+      final extension = (file.extension ?? file.name.split('.').last).toLowerCase();
+      final mimeType = switch (extension) {
+        'jpg' || 'jpeg' => 'image/jpeg',
+        'png' => 'image/png',
+        'webp' => 'image/webp',
+        _ => '',
+      };
+      if (mimeType.isEmpty) {
+        _notice('Choose a JPG, PNG, or WEBP image.', isError: true);
+        return;
+      }
+      if (bytes.length > 5 * 1024 * 1024) {
+        _notice('Job images must be 5 MB or smaller.', isError: true);
+        return;
+      }
+      final response = await PesoApiClient.adminUploadJobImage(
+        fileName: file.name,
+        mimeType: mimeType,
+        bytes: bytes,
+      );
+      if (!mounted) return;
+      final url = response['imageUrl']?.toString() ?? '';
+      if (url.isEmpty || _validateImageUrl(url) != null) {
+        throw const FormatException('The image upload did not return a usable URL.');
+      }
+      setState(() => target.text = url);
+      _notice('$label uploaded. Publish the job to make it available.');
+    } catch (error) {
+      if (mounted) {
+        _notice(
+          error is PesoApiException ? error.message : 'Could not upload the image. Please retry.',
+          isError: true,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _uploadingImage = false);
+    }
+  }
+
+  String? _validateImageUrl(String? value) {
+    final raw = value?.trim() ?? '';
+    if (raw.isEmpty) return null;
+    final uri = Uri.tryParse(raw);
+    if (uri == null || !uri.hasAuthority || !['http', 'https'].contains(uri.scheme)) {
+      return 'Enter a direct HTTP(S) image URL or upload a file.';
+    }
+    if (['photos.app.goo.gl', 'photos.google.com'].contains(uri.host.toLowerCase())) {
+      return 'Google Photos sharing links cannot be embedded. Upload the image instead.';
+    }
+    return null;
+  }
+
+  Widget _imageField(TextEditingController controller, String label) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      _field(controller, '$label URL (optional)',
+        keyboardType: TextInputType.url,
+        validator: _validateImageUrl,
+      ),
+      TextButton.icon(
+        onPressed: _saving || _uploadingImage
+            ? null
+            : () => _pickAndUploadImage(controller, label: label),
+        icon: const Icon(Icons.upload_file_outlined),
+        label: Text('Upload $label'),
+      ),
+    ],
+  );
 
   Widget _field(
     TextEditingController controller,
@@ -681,21 +771,11 @@ class _JobManagementSectionState extends State<JobManagementSection> {
                           ),
                           SizedBox(
                             width: fieldWidth,
-                            child: _field(
-                              _logoUrl,
-                              'Employer logo URL (optional)',
-                              keyboardType: TextInputType.url,
-                              validator: (_) => null,
-                            ),
+                            child: _imageField(_logoUrl, 'Employer logo'),
                           ),
                           SizedBox(
                             width: fieldWidth,
-                            child: _field(
-                              _imageUrl,
-                              'Job image URL (optional)',
-                              keyboardType: TextInputType.url,
-                              validator: (_) => null,
-                            ),
+                            child: _imageField(_imageUrl, 'Job image'),
                           ),
                           SizedBox(
                             width: fieldWidth,
@@ -717,7 +797,7 @@ class _JobManagementSectionState extends State<JobManagementSection> {
                           label: _saving ? 'Saving…' : 'Publish job',
                           icon: Icons.publish,
                           loading: _saving,
-                          onPressed: _saving ? null : _createJob,
+                          onPressed: _saving || _uploadingImage ? null : _createJob,
                         ),
                       ),
                     ],

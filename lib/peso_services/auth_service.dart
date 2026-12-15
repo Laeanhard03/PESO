@@ -194,21 +194,43 @@ class AuthService {
         defaultTargetPlatform == TargetPlatform.iOS) {
       GoogleSignInAccount? googleUser;
       try {
+        // Clear any stale native session so the account picker works reliably.
+        await _googleSignIn.signOut();
         googleUser = await _googleSignIn.signIn();
       } on PlatformException catch (error) {
-        final raw = '${error.code} ${error.message ?? ''}';
-        if (raw.contains('ApiException: 10') ||
-            raw.contains('DEVELOPER_ERROR') ||
-            raw.contains('sign_in_failed')) {
-          throw StateError(
-            'Google sign-in is not set up for this app yet. Add this app\'s '
-            'SHA-1 fingerprint in Firebase, enable Google sign-in, then '
-            'reinstall the app.',
-          );
+        final raw = '${error.code} ${error.message ?? ''}'.toLowerCase();
+        if (raw.contains('network_error') || raw.contains('7:')) {
+          throw StateError('No internet connection. Check your network and try again.');
+        }
+        if (raw.contains('12501') || raw.contains('sign_in_canceled') || raw.contains('canceled')) {
+          throw StateError('Sign-in was cancelled.');
+        }
+        if (raw.contains('apiexception: 10') ||
+            raw.contains('developer_error') ||
+            raw.contains('sign_in_failed') ||
+            raw.contains('10:')) {
+          // Fallback for builds whose SHA fingerprint is not yet registered.
+          try {
+            return await _auth.signInWithProvider(provider);
+          } catch (_) {
+            throw StateError(
+              'Google sign-in is not set up for this app build. Add this app\'s '
+              'SHA-1 and SHA-256 fingerprints in Firebase (Google sign-in), '
+              'download the updated google-services.json, then reinstall the app.',
+            );
+          }
         }
         throw StateError(
-          error.message ?? 'Google sign-in failed. Please try again.',
+          error.message?.trim().isNotEmpty == true
+              ? error.message!.trim()
+              : 'Google sign-in failed. Please try again.',
         );
+      } catch (error) {
+        final raw = error.toString().toLowerCase();
+        if (raw.contains('sign_in_canceled') || raw.contains('canceled')) {
+          throw StateError('Sign-in was cancelled.');
+        }
+        rethrow;
       }
       if (googleUser == null) {
         throw StateError('Sign-in was cancelled.');
@@ -216,16 +238,25 @@ class AuthService {
       final googleAuth = await googleUser.authentication;
       final idToken = googleAuth.idToken;
       if (idToken == null || idToken.isEmpty) {
-        throw StateError(
-          'Google did not return a sign-in token. Add this app\'s SHA-1 '
-          'fingerprint in Firebase and enable Google sign-in.',
-        );
+        try {
+          return await _auth.signInWithProvider(provider);
+        } catch (_) {
+          throw StateError(
+            'Google did not return a sign-in token. Add this app\'s SHA-1 and '
+            'SHA-256 fingerprints in Firebase and enable Google sign-in, then reinstall.',
+          );
+        }
       }
       final credential = GoogleAuthProvider.credential(
         idToken: idToken,
         accessToken: googleAuth.accessToken,
       );
-      return _auth.signInWithCredential(credential);
+      try {
+        return await _auth.signInWithCredential(credential);
+      } on FirebaseAuthException {
+        // Fallback when native token exchange fails on some devices/builds.
+        return _auth.signInWithProvider(provider);
+      }
     }
 
     // Fallback for other native platforms.

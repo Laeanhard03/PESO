@@ -244,7 +244,7 @@ void main() {
       expect(find.text('Guide me'), findsOneWidget);
       for (final label in [
         'Job Feed',
-        'AI Profile',
+        'Profile Details',
         'Vacancies',
         'Outcomes',
         'Settings',
@@ -502,7 +502,7 @@ void main() {
 
       final destinations = <Map<String, Object>>[
         {'label': 'Outcomes', 'value': 2, 'type': UserOutcomesTab},
-        {'label': 'AI Profile', 'value': 1, 'type': UserAccountTab},
+        {'label': 'Profile Details', 'value': 1, 'type': UserAccountTab},
         {'label': 'Settings', 'value': 3, 'type': UserSettingsTab},
         {'label': 'My Account', 'value': 4, 'type': UserAccountTab},
       ];
@@ -549,7 +549,7 @@ void main() {
   );
 
   testWidgets(
-    'AI Profile opens dashboard and keeps extracted details available',
+    'Profile Details opens dashboard and keeps extracted details available',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(360, 800);
       tester.view.devicePixelRatio = 1;
@@ -562,7 +562,7 @@ void main() {
       await tester.tap(
         find.descendant(
           of: find.byKey(const Key('jobseeker-mobile-navigation')),
-          matching: find.text('AI Profile'),
+          matching: find.text('Profile Details'),
         ),
       );
       await tester.pump(const Duration(milliseconds: 650));

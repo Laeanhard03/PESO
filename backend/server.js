@@ -34,6 +34,8 @@ import { installPesoDeskRoutes } from './src/peso-desk.js';
 import { generateAdminWorkbookBuffer } from './src/admin-excel-report.js';
 import { sanitizeLandingSiteContent } from './src/landing-site-content.js';
 import { sendAdminWorkbookEmail } from './src/admin-report-email.js';
+import { createDriveExcelSync, shouldSyncAfterRequest } from './src/admin-drive-sync.js';
+import { waitUntil } from '@vercel/functions';
 import { jobTranslationSource, readSafeTranslation, safeTranslationLanguage, translationPrompt } from './src/job-translation.js';
 import { evaluateProfileAgainstJobs, normalizeApplicantProfile, verifyProfileFacts } from './src/mini-ai-service.js';
 import {
@@ -342,6 +344,15 @@ app.use((req, res, next) => {
 });
 
 app.use(express.json({ limit: '32mb' }));
+
+// Every successful change to registrations, profiles/NSRP forms or
+// applications refreshes the Excel copy in the PESO Google Drive folder.
+app.use((req, res, next) => {
+  res.on('finish', () => {
+    if (shouldSyncAfterRequest(req.method, req.path, res.statusCode)) driveExcelSync.schedule();
+  });
+  next();
+});
 
 function isBootstrapAdmin(identity) {
   return identity?.emailVerified === true &&
@@ -2717,28 +2728,112 @@ async function buildApplicationsWorkbook() {
   return generateAdminWorkbookBuffer({ applications, profiles });
 }
 
+const DRIVE_SYNC_STATE_ID = 'dole_sprs_excel';
+function driveSyncStateCollection() {
+  return state.db.collection('driveSyncState');
+}
+const driveExcelSync = createDriveExcelSync({
+  buildWorkbook: async () => {
+    await ensureMongoForRequest();
+    if (!state.mongoConnected || !state.db) throw new Error('MongoDB unavailable');
+    return buildApplicationsWorkbook();
+  },
+  saveStatus: async (status) => {
+    if (!state.db) return;
+    const { ok: saved, ...fields } = status;
+    await driveSyncStateCollection().updateOne(
+      { _id: DRIVE_SYNC_STATE_ID },
+      { $set: { ...fields, lastResult: saved ? 'saved' : 'failed' } },
+      { upsert: true },
+    );
+  },
+  waitUntil,
+  logger: { error: (message) => console.error(message) },
+});
+
+async function publicDriveSyncStatus() {
+  const saved = state.db ? await driveSyncStateCollection().findOne({ _id: DRIVE_SYNC_STATE_ID }) : null;
+  return {
+    configured: driveExcelSync.enabled(),
+    folderUrl: String(saved?.folderUrl || ''),
+    fileUrl: String(saved?.fileUrl || ''),
+    lastSyncedAt: saved?.lastSyncedAt || null,
+    lastAttemptAt: saved?.lastAttemptAt || null,
+    lastResult: saved?.lastResult || null,
+    lastError: String(saved?.lastError || ''),
+  };
+}
+
+app.get('/api/admin/applications/drive-sync', requireAuth, requireAdmin, requireMongo, async (_req, res, next) => {
+  try {
+    return res.json({ ok: true, drive: await publicDriveSyncStatus() });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.post('/api/admin/applications/drive-sync', requireAuth, requireAdmin, requireMongo, async (_req, res, next) => {
+  try {
+    await driveExcelSync.syncNow();
+    return res.json({ ok: true, drive: await publicDriveSyncStatus() });
+  } catch (error) {
+    const code = String(error?.code || '');
+    if (code.startsWith('drive_')) {
+      return res.status(code === 'drive_sync_not_configured' ? 503 : 502)
+        .json({ ok: false, error: code, message: String(error.message || '') });
+    }
+    return next(error);
+  }
+});
+
 app.post('/api/admin/applications/email-report', requireAuth, requireAdmin, requireMongo, async (_req, res, next) => {
   try {
     const workbook = await buildApplicationsWorkbook();
+    // Save the same data to Google Drive alongside the email. A Drive
+    // problem is reported but never blocks the email.
+    const driveResult = driveExcelSync.enabled()
+      ? driveExcelSync.syncNow()
+        .then((drive) => ({ ok: true, fileUrl: drive.fileUrl, folderUrl: drive.folderUrl, lastSyncedAt: drive.lastSyncedAt }))
+        .catch((error) => ({ ok: false, error: String(error?.code || 'drive_sync_failed'), message: String(error?.message || '') }))
+      : Promise.resolve({ ok: false, error: 'drive_sync_not_configured', message: 'Google Drive saving is not set up yet.' });
     try {
-      const delivery = await sendAdminWorkbookEmail({ workbook, mailer: nodemailer });
+      // Gmail SMTP when an App Password is configured; otherwise the PESO
+      // Google account's Apps Script sends it (no App Password needed).
+      const smtpReady = Boolean(String(process.env.PESO_SMTP_USER || '').trim() &&
+        String(process.env.PESO_SMTP_PASS || ''));
+      let delivery;
+      if (!smtpReady && driveExcelSync.enabled()) {
+        const date = new Date().toISOString().slice(0, 10);
+        delivery = await driveExcelSync.emailWorkbook({
+          workbook,
+          subject: 'PESO JobKonek applicant and application Excel report - ' + date,
+          text: 'The current PESO JobKonek Excel report is attached for authorized PESO administration. Handle applicant information as confidential personal data.',
+          filename: 'peso-jobkonek-applicant-report-' + date + '.xlsx',
+        });
+      } else {
+        delivery = await sendAdminWorkbookEmail({ workbook, mailer: nodemailer });
+      }
       return res.json({
         ok: true,
         recipient: delivery.recipient,
         sentAt: delivery.sentAt,
+        drive: await driveResult,
       });
     } catch (error) {
       const code = String(error?.code || '');
       const configError = code === 'email_delivery_not_configured' ||
         code === 'email_configuration_invalid' ||
         code === 'email_transport_unavailable' ||
-        code === 'email_workbook_invalid';
+        code === 'email_workbook_invalid' ||
+        code === 'drive_sync_not_configured';
       return res.status(configError ? 503 : 502).json({
         ok: false,
         error: configError ? code : 'email_delivery_failed',
         message: configError
           ? String(error?.message || 'Configure the PESO email delivery settings and retry.')
-          : 'The Excel report could not be emailed. Check the configured SMTP service and retry.',
+          : code.startsWith('drive_')
+            ? String(error?.message || 'Google could not send the email. Retry in a moment.')
+            : 'The Excel report could not be emailed. Check the configured SMTP service and retry.',
       });
     }
   } catch (error) {
