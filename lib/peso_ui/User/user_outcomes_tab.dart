@@ -265,7 +265,7 @@ class UserOutcomesTab extends StatelessWidget {
                   padding: const EdgeInsets.only(left: 12),
                   child: Text(
                     translate(
-                      'Track each application: Saved, Under review, or Completed. Use "Send Application to PESO" on each one to email your Resume and PESO Form to PESO Montalban.',
+                      'Track each application you saved. Use "Send Application to PESO" to email your Resume and PESO Form to PESO Montalban, then wait for PESO to contact you.',
                     ),
                     style: TextStyle(
                       color: _secondaryText(context),
@@ -884,10 +884,9 @@ class UserOutcomesTab extends StatelessWidget {
     );
   }
 
-  /// 0 = Saved (waiting for the next PESO report), 1 = Under review,
-  /// 2 = Completed (with an outcome). Applying only saves the application;
-  /// PESO receives it through the IT Admin's emailed report, so nothing here
-  /// claims it was "submitted to PESO".
+  /// 0 = Saved (not yet sent), 1 = Sent to PESO. Applying only saves the
+  /// application; the jobseeker sends it to PESO by email from this screen.
+  /// Admin-side statuses are kept for compatibility but are not user actions.
   int _trackerStage(String value) => switch (value.trim().toLowerCase()) {
     'pending' || 'submitted' => 0,
     'under_review' ||
@@ -896,8 +895,6 @@ class UserOutcomesTab extends StatelessWidget {
     'ongoing' ||
     'in_progress' ||
     'processing' ||
-    // PESO still has to act after the jobseeker responds, so a request for
-    // more information stays in the review stage (decided 2026-12-06).
     'action_required' ||
     'needs_action' ||
     'needs_documents' => 1,
@@ -907,19 +904,19 @@ class UserOutcomesTab extends StatelessWidget {
 
   String _officialApplicationStatus(String value) =>
       switch (value.trim().toLowerCase()) {
-        'pending' || 'submitted' => 'Saved – waiting for PESO report',
+        'pending' || 'submitted' => 'Saved — not yet sent to PESO',
         'under_review' ||
         'in_review' ||
         'reviewing' ||
         'ongoing' ||
         'in_progress' ||
-        'processing' => 'Under review',
-        'matched' => 'Completed · Matched',
-        'accepted' => 'Completed · Hired',
-        'rejected' => 'Completed · Not selected',
+        'processing' ||
         'action_required' ||
         'needs_action' ||
-        'needs_documents' => 'Under review · Needs more information',
+        'needs_documents' => 'Sent to PESO — waiting for PESO to contact you',
+        'matched' => 'Sent to PESO — matched by PESO',
+        'accepted' => 'Sent to PESO',
+        'rejected' => 'Sent to PESO — not selected',
         _ => 'Status unavailable',
       };
 
@@ -930,11 +927,13 @@ class UserOutcomesTab extends StatelessWidget {
     'reviewing' ||
     'ongoing' ||
     'in_progress' ||
-    'processing' => PesoTone.info,
-    'matched' || 'accepted' => PesoTone.success,
+    'processing' ||
     'action_required' ||
     'needs_action' ||
-    'needs_documents' => PesoTone.warning,
+    'needs_documents' => PesoTone.info,
+    'matched' => PesoTone.success,
+    'accepted' => PesoTone.info,
+    'rejected' => PesoTone.neutral,
     _ => PesoTone.neutral,
   };
 
@@ -954,9 +953,15 @@ class UserOutcomesTab extends StatelessWidget {
     return '${formatted.substring(0, 16)} PHT';
   }
 
-  int _countApplicationsAtStage(int stage) => applications.where((application) {
+  int _effectiveStage(Map<String, dynamic> application) {
     final status = application['status']?.toString() ?? 'submitted';
-    return _trackerStage(status) == stage;
+    final raw = _trackerStage(status);
+    if (raw <= 0 && pesoSubmissionStatusOf(application) == 'sent') return 1;
+    return raw;
+  }
+
+  int _countApplicationsAtStage(int stage) => applications.where((application) {
+    return _effectiveStage(application) == stage;
   }).length;
 
   Widget _buildApplicationStatusSummary(BuildContext context, bool compact) {
@@ -968,16 +973,10 @@ class UserOutcomesTab extends StatelessWidget {
         _countApplicationsAtStage(0),
       ),
       (
-        'Under review',
-        Icons.manage_search_rounded,
+        'Sent to PESO',
+        Icons.mark_email_read_rounded,
         const Color(0xFF1F7A9C),
-        _countApplicationsAtStage(1),
-      ),
-      (
-        'Completed',
-        Icons.task_alt_rounded,
-        const Color(0xFF006D37),
-        _countApplicationsAtStage(2),
+        _countApplicationsAtStage(1) + _countApplicationsAtStage(2),
       ),
     ];
     return Row(
@@ -1172,8 +1171,10 @@ class UserOutcomesTab extends StatelessWidget {
   }) {
     final id = row['id']?.toString().trim() ?? '';
     final statusValue = row['status']?.toString() ?? 'submitted';
-    final stage = _trackerStage(statusValue);
-    final color = _trackerColor(context, stage);
+    final sentByEmail = pesoSubmissionStatusOf(row) == 'sent';
+    final rawStage = _trackerStage(statusValue);
+    final stage = (rawStage <= 0 && sentByEmail) ? 1 : rawStage;
+    final color = _trackerColor(context, stage >= 1 ? 1 : 0);
     final title = row['jobTitle']?.toString().trim().isNotEmpty == true
         ? row['jobTitle'].toString().trim()
         : 'Saved job';
@@ -1183,24 +1184,24 @@ class UserOutcomesTab extends StatelessWidget {
       employer,
       location,
     ].where((part) => part.isNotEmpty).join(' • ');
-    final progress = stage < 0 ? 0.0 : (stage + 1) / 3;
+    final progress = stage >= 1 ? 1.0 : 0.5;
     final statusMessage = switch (statusValue.trim().toLowerCase()) {
       'pending' ||
       'submitted' => pesoSubmissionStatusOf(row) == 'sent'
           ? 'Sent to PESO Montalban. Wait for PESO to contact you.'
-          : 'Saved to your account. Send it to PESO below.',
+          : 'Saved to your account. Send it to PESO using the button below.',
       'under_review' ||
       'in_review' ||
       'reviewing' ||
       'ongoing' ||
       'in_progress' ||
-      'processing' => 'PESO is processing this application.',
-      'matched' => 'Matched for PESO referral.',
-      'accepted' => 'PESO marked you as hired for this role.',
-      'rejected' => 'Not selected for this role.',
+      'processing' ||
       'action_required' ||
       'needs_action' ||
-      'needs_documents' => 'PESO requested additional information.',
+      'needs_documents' => 'Sent to PESO Montalban. Wait for PESO to contact you.',
+      'matched' => 'Sent to PESO Montalban. PESO matched you for this job.',
+      'accepted' => 'Sent to PESO Montalban. Wait for PESO to contact you.',
+      'rejected' => 'Sent to PESO Montalban. Not selected for this role.',
       _ => 'Check with PESO for the latest application status.',
     };
     final animationDuration = MediaQuery.disableAnimationsOf(context)
@@ -1273,8 +1274,12 @@ class UserOutcomesTab extends StatelessWidget {
           const SizedBox(height: 10),
           PesoStatusChip(
             key: ValueKey('tracker-status-${id.isEmpty ? index : id}'),
-            label: _officialApplicationStatus(statusValue),
-            tone: _statusTone(statusValue),
+            label: (rawStage <= 0 && sentByEmail)
+                ? 'Sent to PESO — waiting for PESO to contact you'
+                : _officialApplicationStatus(statusValue),
+            tone: (rawStage <= 0 && sentByEmail)
+                ? PesoTone.info
+                : _statusTone(statusValue),
           ),
           const SizedBox(height: 12),
           ClipRRect(
@@ -1304,17 +1309,10 @@ class UserOutcomesTab extends StatelessWidget {
               ),
               _buildTrackerStep(
                 context,
-                '2. Under review',
+                '2. Sent to PESO',
                 stage >= 1,
                 compact,
                 1,
-              ),
-              _buildTrackerStep(
-                context,
-                '3. Completed',
-                stage >= 2,
-                compact,
-                2,
                 alignRight: true,
               ),
             ],
@@ -1521,13 +1519,14 @@ class UserOutcomesTab extends StatelessWidget {
     final rawStatus =
         data['applicationStatus']?.toString().toLowerCase() ?? 'submitted';
     final officialStatus = switch (rawStatus) {
-      'reviewing' || 'under_review' || 'in_review' => 'Under review',
-      'qualified' || 'accepted' || 'approved' => 'Qualified',
-      'declined' || 'rejected' || 'not_qualified' => 'Declined',
+      'reviewing' || 'under_review' || 'in_review' => 'Sent to PESO — waiting for PESO to contact you',
+      'qualified' || 'approved' => 'Sent to PESO — matched by PESO',
+      'accepted' => 'Sent to PESO — waiting for PESO to contact you',
+      'declined' || 'rejected' || 'not_qualified' => 'Sent to PESO — not selected',
       'needs_action' ||
       'action_required' ||
-      'needs_documents' => 'Action needed',
-      _ => 'Saved – waiting for PESO report',
+      'needs_documents' => 'Sent to PESO — waiting for PESO to contact you',
+      _ => 'Saved — not yet sent to PESO',
     };
     return AnimatedContainer(
       key: const ValueKey('career-outcome-recommended'),

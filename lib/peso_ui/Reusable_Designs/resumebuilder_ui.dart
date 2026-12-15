@@ -280,6 +280,22 @@ class _ResumeBuilderWizardState extends State<ResumeBuilderWizard> {
     }
   }
 
+  Future<bool> _confirmLeave() async {
+    if (_builderFinished) return true;
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Leave resume builder?'),
+        content: const Text('Your draft is saved automatically. You can continue editing later.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Stay')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Leave')),
+        ],
+      ),
+    );
+    return leave == true;
+  }
+
   void _handleBridgePayload(String rawMessage) {
     try {
       final decoded = jsonDecode(rawMessage);
@@ -318,7 +334,13 @@ class _ResumeBuilderWizardState extends State<ResumeBuilderWizard> {
   @override
   Widget build(BuildContext context) {
     final compact = MediaQuery.sizeOf(context).width < 600;
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        if (await _confirmLeave() && context.mounted) Navigator.of(context).pop();
+      },
+      child: Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
         backgroundColor: Colors.white,
@@ -365,6 +387,7 @@ class _ResumeBuilderWizardState extends State<ResumeBuilderWizard> {
               child: CircularProgressIndicator(color: _primary, strokeWidth: 3),
             ),
         ],
+      ),
       ),
     );
   }

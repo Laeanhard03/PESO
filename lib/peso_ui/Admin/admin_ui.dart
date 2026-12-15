@@ -106,7 +106,7 @@ class FadeSlideEntrance extends StatefulWidget {
     super.key,
     required this.child,
     this.delayMs = 0,
-    this.duration = const Duration(milliseconds: 480),
+    this.duration = const Duration(milliseconds: 320),
   });
 
   @override
@@ -131,7 +131,8 @@ class _FadeSlideEntranceState extends State<FadeSlideEntrance>
   @override
   void initState() {
     super.initState();
-    Future.delayed(Duration(milliseconds: widget.delayMs), () {
+    // Stagger stays short so content never feels like it is lagging.
+    Future.delayed(Duration(milliseconds: (widget.delayMs * 0.4).round()), () {
       if (mounted) _controller.forward();
     });
   }
@@ -165,7 +166,7 @@ class AnimatedCounterText extends StatefulWidget {
     required this.style,
     this.prefix = '',
     this.suffix = '',
-    this.duration = const Duration(milliseconds: 900),
+    this.duration = const Duration(milliseconds: 600),
   });
 
   @override
@@ -295,6 +296,9 @@ class _AdminDashboardState extends State<AdminDashboard> {
   bool _googleVerifyPending = false;
   int _googleVerifyRequestId = 0;
   bool _firebaseAdminVerified = false;
+  // On reload with an existing Firebase session, wait for silent verification
+  // before showing the sign-in gate to avoid a login flash.
+  bool _checkingExistingSession = false;
   bool _obscureAdminGatePassword = true;
   String? _adminGateError;
   bool _isLoggingOut = false;
@@ -323,6 +327,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
       existing = null;
     }
     if (existing != null) {
+      _checkingExistingSession = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && !_firebaseAdminVerified && !_isVerifyingAdmin) {
           unawaited(_verifyExistingFirebaseAdministrator());
@@ -661,14 +666,30 @@ class _AdminDashboardState extends State<AdminDashboard> {
         _adminGatePasswordController.clear();
       });
       await _loadAdminDashboardProfiles();
-    } catch (_) {
+    } on StateError catch (error) {
+      // Another device claimed the session; fall back to the normal sign-in gate.
       if (mounted) {
-        setState(
-          () => _adminGateError = 'Firebase could not verify the current session. Sign in below and retry.',
-        );
+        setState(() => _adminGateError = error.toString().replaceFirst('Bad state: ', ''));
+      }
+    } on PesoApiException catch (error) {
+      // Keep signed-in admins on the workspace during transient failures (reload/offline).
+      // Only a real 401/403 should force the gate.
+      if (mounted) {
+        if (error.statusCode == 401 || error.statusCode == 403) {
+          _adminGateError = 'Firebase could not verify the current session. Sign in below and retry.';
+        } else {
+          _firebaseAdminVerified = true; // stay in workspace; dashboard will show retry
+          _adminGateError = null;
+        }
+      }
+    } catch (_) {
+      // Network/unknown error on reload: keep workspace, don't bounce to login.
+      if (mounted) {
+        _firebaseAdminVerified = true;
+        _adminGateError = null;
       }
     } finally {
-      if (mounted) setState(() => _isVerifyingAdmin = false);
+      if (mounted) setState(() { _isVerifyingAdmin = false; _checkingExistingSession = false; });
     }
   }
 
@@ -1034,6 +1055,12 @@ class _AdminDashboardState extends State<AdminDashboard> {
 
   Widget _buildAdminFrame(BuildContext context) {
     if (!_firebaseAdminVerified) {
+      if (_checkingExistingSession) {
+        return const Scaffold(
+          backgroundColor: Color(0xFF0D251B),
+          body: Center(child: CircularProgressIndicator(color: Colors.white)),
+        );
+      }
       return PopScope<Object?>(
         canPop: false,
         // Browser/system Back must not sign out the existing Firebase user.
@@ -3879,6 +3906,42 @@ class _DoleSprsExportSectionState extends State<DoleSprsExportSection> {
 
   final Set<int> _handedOff = {};
   bool _sendingEmail = false;
+  Map<String, dynamic>? _drive;
+
+  Future<void> _loadDriveStatus() async {
+    try {
+      final response = await PesoApiClient.adminDriveSyncStatus();
+      final drive = response['drive'];
+      if (mounted && drive is Map) {
+        setState(() => _drive = Map<String, dynamic>.from(drive));
+      }
+    } catch (_) {
+      // The status line simply stays hidden when it cannot be loaded.
+    }
+  }
+
+  Future<void> _openDriveFolder() async {
+    final url =
+        _drive?['folderUrl']?.toString() ?? _drive?['fileUrl']?.toString();
+    if (url == null || url.isEmpty) return;
+    await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+  }
+
+  String _driveStatusText() {
+    final drive = _drive;
+    if (drive == null) return '';
+    if (drive['configured'] != true) {
+      return 'Google Drive: not set up yet';
+    }
+    final saved = DateTime.tryParse(drive['lastSyncedAt']?.toString() ?? '');
+    final failed = drive['lastResult'] == 'failed';
+    final when = saved == null
+        ? 'not saved yet'
+        : 'last saved ${MaterialLocalizations.of(context).formatShortDate(saved.toLocal())} '
+              '${TimeOfDay.fromDateTime(saved.toLocal()).format(context)}';
+    return 'Google Drive: updates automatically · $when'
+        '${failed ? ' · last attempt failed' : ''}';
+  }
 
   Future<void> _viewExcelOnline() async {
     await showDialog<void>(
@@ -3895,9 +3958,20 @@ class _DoleSprsExportSectionState extends State<DoleSprsExportSection> {
       if (!mounted) return;
       final recipient =
           response['recipient']?.toString() ?? 'the configured PESO email';
+      final drive = response['drive'];
+      final savedToDrive = drive is Map && drive['ok'] == true;
+      final driveNotSetUp =
+          drive is! Map || drive['error'] == 'drive_sync_not_configured';
+      unawaited(_loadDriveStatus());
       AppToast.show(
         context,
-        'Excel report sent to $recipient.',
+        savedToDrive
+            ? 'Excel report sent to $recipient and saved to Google Drive.'
+            : driveNotSetUp
+            ? 'Excel report sent to $recipient.'
+            : 'Excel report sent to $recipient. '
+                  'Google Drive was not updated: '
+                  '${drive['message'] ?? 'unknown error'}',
         kind: AppToastKind.success,
         icon: Icons.mark_email_read_outlined,
       );
@@ -3947,6 +4021,7 @@ class _DoleSprsExportSectionState extends State<DoleSprsExportSection> {
   void initState() {
     super.initState();
     // No longer pre-filtering to matched only; all applicants are shown sorted.
+    _loadDriveStatus();
   }
 
   @override
@@ -4028,6 +4103,26 @@ class _DoleSprsExportSectionState extends State<DoleSprsExportSection> {
                         ),
                       ),
                     ),
+                    if ((_drive?['folderUrl']?.toString() ?? '').isNotEmpty)
+                      OutlinedButton.icon(
+                        key: const Key('admin-open-drive-folder'),
+                        onPressed: _openDriveFolder,
+                        icon: const Icon(Icons.add_to_drive_outlined, size: 15),
+                        label: const Text(
+                          'Open Google Drive',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: _C.primary,
+                          side: const BorderSide(color: _C.primary),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
                     // Secondary: Handoff to PESO Admin (behavior unchanged)
                     OutlinedButton.icon(
                       onPressed: _handoff,
@@ -4052,6 +4147,30 @@ class _DoleSprsExportSectionState extends State<DoleSprsExportSection> {
               ],
             ),
           ),
+          if (_drive?['configured'] == true) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Icon(
+                  _drive?['lastResult'] == 'failed'
+                      ? Icons.cloud_off_outlined
+                      : Icons.cloud_done_outlined,
+                  size: 15,
+                  color: _drive?['lastResult'] == 'failed'
+                      ? Colors.orange.shade800
+                      : _C.slate500,
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    _driveStatusText(),
+                    key: const Key('admin-drive-sync-status'),
+                    style: const TextStyle(fontSize: 12, color: _C.slate600),
+                  ),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 20),
           // Candidate cards: ALL applicants sorted matched-first, using Column with proper spacing
           ..._sortedApplicants.map(

@@ -30,9 +30,81 @@
   <link rel="icon" type="image/png" href="favicon.png"/>
 
   <title>PESO JobKonek</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#006D37">
+  <link rel="preload" href="icons/Icon-192.png" as="image">
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+  <style>
+    /* Branded loading screen shown instantly while the app downloads, so
+       visitors never see a blank white page. Removed on Flutter's first frame. */
+    html, body { margin: 0; height: 100%; background: #F8FAFB; }
+    #peso-loader {
+      position: fixed; inset: 0; z-index: 9999;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 22px; background: radial-gradient(circle at 50% 38%, #FFFFFF 0%, #F1F8F4 55%, #E3F3E9 100%);
+      font-family: Inter, "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+      transition: opacity .35s ease, visibility .35s ease;
+    }
+    #peso-loader.peso-hide { opacity: 0; visibility: hidden; }
+    #peso-loader img {
+      width: 96px; height: 96px; border-radius: 50%;
+      box-shadow: 0 10px 30px rgba(0, 109, 55, .18);
+      animation: peso-breathe 1.8s ease-in-out infinite;
+    }
+    #peso-loader .peso-name { color: #00321A; font-size: 18px; font-weight: 700; letter-spacing: -.01em; }
+    #peso-loader .peso-sub { color: #4B5B52; font-size: 13px; margin-top: -14px; }
+    #peso-loader .peso-bar {
+      width: 168px; height: 4px; border-radius: 99px; background: #D5EADD; overflow: hidden; position: relative;
+    }
+    #peso-loader .peso-bar::after {
+      content: ""; position: absolute; top: 0; bottom: 0; width: 40%; border-radius: 99px;
+      background: linear-gradient(90deg, #006D37, #2ECC71);
+      animation: peso-slide 1.1s cubic-bezier(.45, 0, .2, 1) infinite;
+    }
+    #peso-loader .peso-retry { display: none; color: #4B5B52; font-size: 13px; text-align: center; max-width: 280px; }
+    #peso-loader .peso-retry button {
+      margin-top: 10px; border: 0; border-radius: 10px; padding: 9px 18px; cursor: pointer;
+      background: #006D37; color: #fff; font: inherit; font-weight: 600;
+    }
+    #peso-loader.peso-slow .peso-retry { display: block; }
+    @keyframes peso-slide { from { left: -40%; } to { left: 100%; } }
+    @keyframes peso-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.04); } }
+    @media (prefers-color-scheme: dark) {
+      html, body { background: #0E1512; }
+      #peso-loader { background: radial-gradient(circle at 50% 38%, #16241C 0%, #0E1512 70%); }
+      #peso-loader .peso-name { color: #E7F2EB; }
+      #peso-loader .peso-sub, #peso-loader .peso-retry { color: #A9BDB1; }
+      #peso-loader .peso-bar { background: #1F3328; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #peso-loader img, #peso-loader .peso-bar::after { animation: none; }
+    }
+  </style>
   <link rel="manifest" href="manifest.json">
 </head>
 <body>
+  <div id="peso-loader" role="status" aria-live="polite">
+    <img src="icons/Icon-192.png" alt="" width="96" height="96">
+    <div class="peso-name">PESO JobKonek</div>
+    <div class="peso-sub">Loading your workspace…</div>
+    <div class="peso-bar" aria-hidden="true"></div>
+    <div class="peso-retry">
+      This is taking longer than usual. Check your connection.
+      <br><button type="button" onclick="location.reload()">Reload</button>
+    </div>
+  </div>
+  <script>
+    (function () {
+      var loader = document.getElementById('peso-loader');
+      var slow = setTimeout(function () { loader && loader.classList.add('peso-slow'); }, 20000);
+      window.addEventListener('flutter-first-frame', function () {
+        clearTimeout(slow);
+        if (!loader) return;
+        loader.classList.add('peso-hide');
+        setTimeout(function () { loader.remove(); }, 400);
+      }, { once: true });
+    })();
+  </script>
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader

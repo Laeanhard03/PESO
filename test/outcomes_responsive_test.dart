@@ -276,22 +276,19 @@ void main() {
     await tester.pump(const Duration(milliseconds: 900));
 
     expect(find.text('Application Tracker'), findsOneWidget);
-    for (final status in ['saved', 'under-review', 'completed']) {
-      final countCard = find.byKey(Key('tracker-count-$status'));
-      expect(countCard, findsOneWidget);
-      expect(
-        find.descendant(of: countCard, matching: find.text('1')),
-        findsOneWidget,
-      );
-    }
+    final savedCard = find.byKey(const Key('tracker-count-saved'));
+    expect(savedCard, findsOneWidget);
+    expect(find.descendant(of: savedCard, matching: find.text('1')), findsOneWidget);
+    final sentCard = find.byKey(const Key('tracker-count-sent-to-peso'));
+    expect(sentCard, findsOneWidget);
+    expect(find.descendant(of: sentCard, matching: find.text('2')), findsOneWidget);
     expect(find.text('Office Assistant'), findsOneWidget);
-    expect(find.text('PESO is processing this application.'), findsOneWidget);
-    // Applying only saves the application; PESO receives it through the IT
-    // Admin's report, so the tracker must never claim "Submitted to PESO".
-    expect(find.text('Saved – waiting for PESO report'), findsOneWidget);
-    expect(find.text('Under review'), findsWidgets);
-    expect(find.text('Completed · Hired'), findsOneWidget);
-    expect(find.textContaining('Submitted to PESO'), findsNothing);
+    expect(find.text('Sent to PESO Montalban. Wait for PESO to contact you.'), findsWidgets);
+    expect(find.text('Saved — not yet sent to PESO'), findsOneWidget);
+    expect(find.text('2. Sent to PESO'), findsWidgets);
+    expect(find.text('Completed'), findsNothing);
+    expect(find.textContaining('Under review'), findsNothing);
+    expect(find.textContaining('Hired'), findsNothing);
     expect(tester.takeException(), isNull);
 
     final applicationChat = find.byKey(
@@ -353,12 +350,12 @@ void main() {
     expect(find.byKey(const Key('application-chat-app-saved')), findsNothing);
     expect(find.byKey(const Key('action-plan-peso-chat')), findsNothing);
     expect(find.text('Chat PESO'), findsNothing);
-    expect(find.text('Saved – waiting for PESO report'), findsOneWidget);
+    expect(find.text('Saved — not yet sent to PESO'), findsOneWidget);
     expect(find.textContaining('Submitted to PESO'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a request for more information stays in Under review', (
+  testWidgets('a sent application shows as Sent to PESO for the user', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1280, 1000));
@@ -389,19 +386,23 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 900));
 
-    final counts = {'saved': '0', 'under-review': '1', 'completed': '0'};
-    for (final entry in counts.entries) {
-      expect(
-        find.descendant(
-          of: find.byKey(Key('tracker-count-${entry.key}')),
-          matching: find.text(entry.value),
-        ),
-        findsOneWidget,
-        reason: entry.key,
-      );
-    }
-    expect(find.text('Under review · Needs more information'), findsOneWidget);
-    expect(find.text('Completed · Needs more information'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('tracker-count-saved')),
+        matching: find.text('0'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('tracker-count-sent-to-peso')),
+        matching: find.text('1'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Sent to PESO — waiting for PESO to contact you'), findsWidgets);
+    expect(find.textContaining('Under review'), findsNothing);
+    expect(find.textContaining('Complete'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }
