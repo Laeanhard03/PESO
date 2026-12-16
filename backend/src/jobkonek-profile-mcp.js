@@ -1055,6 +1055,33 @@ function registerProfileTools(server, {
   });
 }
 
+// Operational diagnostics intentionally exclude applicant data, filenames,
+ // document IDs, token values, model text and raw exception messages.
+export function safeMcpDiagnostic({ method, tool, jobId, auth, outcome, reason } = {}) {
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const safeMethods = ['initialize', 'notifications/initialized', 'tools/list', 'tools/call', 'ping'];
+  const reasons = new Set([
+    'profile_job_not_found', 'profile_job_scope_invalid', 'processing_consent_required',
+    'documents_changed', 'job_capability_invalid', 'mcp_oauth_scope_invalid',
+    'mcp_authentication_required', 'job_scope_invalid', 'document_not_in_scope',
+    'invalid_document_id', 'document_unavailable', 'unsupported_document_type',
+    'document_read_failed', 'pdf_page_batch_incomplete', 'image_has_one_page',
+    'profile_page_not_read', 'profile_page_transcript_already_recorded',
+    'profile_page_transcript_write_conflict', 'profile_page_image_conversion_failed',
+    'unreadable_document', 'pdf_page_limit', 'page_out_of_range',
+    'invalid_token', 'mcp_request_failed', 'tool_rejected',
+  ]);
+  return {
+    event: 'profile_mcp_diagnostic',
+    method: safeMethods.includes(method) ? method : 'other',
+    tool: MCP_TOOL_NAMES.includes(tool) ? tool : undefined,
+    jobId: typeof jobId === 'string' && uuid.test(jobId) ? jobId : undefined,
+    auth: ['oauth', 'shared', 'none'].includes(auth) ? auth : 'none',
+    outcome: ['request', 'accepted', 'rejected'].includes(outcome) ? outcome : 'rejected',
+    reason: reasons.has(reason) ? reason : reason ? 'tool_rejected' : undefined,
+  };
+}
+
 export function createJobkonekProfileMcpHandler({
   db,
   bucket,
@@ -1068,6 +1095,7 @@ export function createJobkonekProfileMcpHandler({
   imagePreparer = normalizeProfilePageImages,
   pdfPageRenderer = renderPdfPages,
   serverInfo = { name: 'jobkonek-profile-documents', version: '1.0.0' },
+  diagnostic = entry => console.info(JSON.stringify(entry)),
 } = {}) {
   if (!db || !bucket) throw new TypeError('MongoDB and GridFS bucket are required.');
   const normalizedSharedToken = String(sharedToken || '');
@@ -1091,15 +1119,24 @@ export function createJobkonekProfileMcpHandler({
       try { requestPrincipal = await oauthAccessTokenVerifier(suppliedBearer, req); } catch {}
     }
     const protocolMethod = String(req.body?.method || '');
+    const audit = (outcome, reason) => {
+      try { diagnostic(safeMcpDiagnostic({ method: protocolMethod, tool: req.body?.params?.name,
+        jobId: req.body?.params?.arguments?.jobId, auth: requestAuthenticatedBySharedToken ? 'shared' : requestPrincipal ? 'oauth' : 'none', outcome, reason })); } catch {}
+    };
+    audit('request');
     const publicProtocolMethods = new Set([
       'initialize', 'notifications/initialized', 'tools/list', 'ping',
     ]);
     if (!requestAuthenticatedBySharedToken && !requestPrincipal &&
         !publicProtocolMethods.has(protocolMethod)) {
+      audit('rejected', 'invalid_token');
       const challenge = typeof oauthChallenge === 'function'
         ? oauthChallenge(req, 'invalid_token', 'Link an active PESO administrator account to use these tools.')
         : 'Bearer';
       res.setHeader('WWW-Authenticate', challenge);
+      // Expired/invalid presented credentials require a transport-level OAuth
+      // refresh; missing credentials retain the ChatGPT tool-level challenge.
+      if (suppliedBearer) return sendHttpJson(res, 401, { error: 'invalid_token' });
       if (protocolMethod === 'tools/call' && req.body?.id !== undefined) {
         return sendHttpJson(res, 200, {
           jsonrpc: '2.0',
@@ -1123,16 +1160,38 @@ export function createJobkonekProfileMcpHandler({
     });
     const requestCapabilityToken = String(req.headers['x-jobkonek-capability'] || '').trim();
     if (requestCapabilityToken.length > 4096) return sendHttpJson(res, 401, { error: 'unauthorized' });
+    const register = server.registerTool.bind(server);
+    server.registerTool = (name, config, handler) => register(name, config, async (...args) => {
+      try {
+        const result = await handler(...args);
+        audit(result?.isError ? 'rejected' : 'accepted', result?.isError ? 'tool_rejected' : undefined);
+        return result;
+      } catch (error) {
+        audit('rejected', error?.code || error?.message);
+        throw error;
+      }
+    });
     registerProfileTools(server, {
       db, bucket, bucketName, capabilitySecret, requestCapabilityToken,
       requestPrincipal, requestAuthenticatedBySharedToken,
       onDraftReady, now, imagePreparer, pdfPageRenderer,
     });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    // SDK 1.32.2 drops the top-level OAuth extension from registerTool.
+    // Preserve the standard transport and add it only to our tool descriptors.
+    const send = transport.send.bind(transport);
+    transport.send = (message, options) => {
+      if (protocolMethod === 'tools/list' && Array.isArray(message?.result?.tools)) {
+        message = { ...message, result: { ...message.result, tools: message.result.tools.map(tool =>
+          MCP_TOOL_NAMES.includes(tool.name) ? { ...tool, securitySchemes: MCP_OAUTH_TOOL_META._meta.securitySchemes } : tool) } };
+      }
+      return send(message, options);
+    };
     try {
       await server.connect(transport);
       await transport.handleRequest(req, res, req.body);
     } catch {
+      audit('rejected', 'mcp_request_failed');
       if (!res.headersSent) sendHttpJson(res, 500, { error: 'mcp_request_failed' });
       else res.end();
     } finally {

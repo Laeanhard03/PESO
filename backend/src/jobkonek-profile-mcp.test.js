@@ -727,10 +727,31 @@ test('unauthenticated ChatGPT tool calls receive the OAuth resource challenge', 
         name: 'jobkonek_get_profile_job_context', arguments: { jobId: 'job-oauth-b' },
       } }),
     });
-    assert.equal(response.status, 200);
-    const payload = await response.json();
+    assert.equal(response.status, 401);
+    assert.equal((await response.json()).error, 'invalid_token');
+    assert.match(response.headers.get('www-authenticate'), /resource_metadata=/);
+    const anonymous = await fetch('http://127.0.0.1:' + server.address().port + '/api/mcp', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 8, method: 'tools/call', params: {
+        name: 'jobkonek_get_profile_job_context', arguments: { jobId: 'job-oauth-b' },
+      } }),
+    });
+    assert.equal(anonymous.status, 200);
+    const payload = await anonymous.json();
     assert.equal(payload.result.isError, true);
     assert.match(payload.result._meta['mcp/www_authenticate'][0], /resource_metadata=/);
+    const discovery = await fetch('http://127.0.0.1:' + server.address().port + '/api/mcp', {
+      method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'tools/list', params: {} }),
+    });
+    assert.equal(discovery.status, 200);
+    const wire = await discovery.text();
+    const listed = JSON.parse(wire.startsWith('{') ? wire : wire.split('\n').find(line => line.startsWith('data:')).slice(5));
+    assert.equal(listed.result.tools.length, 7);
+    for (const tool of listed.result.tools) {
+      assert.deepEqual(tool.securitySchemes, [{ type: 'oauth2', scopes: ['profile:process'] }]);
+      assert.deepEqual(tool._meta.securitySchemes, tool.securitySchemes);
+    }
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
@@ -933,3 +954,15 @@ for (const scanned of [false, true]) {
     });
   });
 }
+
+ test('MCP diagnostics never expose private request payloads or raw errors', async () => {
+  const { safeMcpDiagnostic } = await import('./jobkonek-profile-mcp.js');
+  const good = safeMcpDiagnostic({method:'tools/call',tool:'jobkonek_get_profile_job_context',jobId:'65654708-f576-4f4d-861a-42aa49235fb3',auth:'oauth',outcome:'rejected',reason:'profile_job_not_found',token:'PRIVATE'});
+  assert.equal(good.reason,'profile_job_not_found');
+  assert.equal(good.auth,'oauth');
+  assert.equal(good.jobId,'65654708-f576-4f4d-861a-42aa49235fb3');
+  assert.doesNotMatch(JSON.stringify(good),/PRIVATE/);
+  const bad = safeMcpDiagnostic({method:'PRIVATE',tool:'PRIVATE',jobId:'PRIVATE',auth:'PRIVATE',outcome:'PRIVATE',reason:'PRIVATE'});
+  assert.doesNotMatch(JSON.stringify(bad),/PRIVATE/);
+  assert.equal(bad.reason,'tool_rejected');
+});

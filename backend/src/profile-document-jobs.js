@@ -370,9 +370,13 @@ export async function dispatchProfileJobById({
 }
 
 function workerTerminalError(payload, job) {
-  if (payload.status !== 'completed') return 'worker_job_failed';
-  return Number(job.mcpActivity?.toolCallCount || 0) > 0
-    ? 'mcp_draft_not_saved' : 'mcp_tools_not_confirmed';
+  const code = payload.status !== 'completed' ? 'worker_job_failed'
+    : Number(job.mcpActivity?.toolCallCount || 0) > 0 ? 'mcp_draft_not_saved' : 'mcp_tools_not_confirmed';
+  console.info(JSON.stringify({ event: 'profile_worker_terminal', jobId: job.jobId, code,
+    workerStatus: payload.status === 'completed' ? 'completed' : 'failed',
+    toolCallCount: Number(job.mcpActivity?.toolCallCount || 0),
+    pagesRead: Number(job.pagesReadCount || 0), lastTool: MCP_AUDIT_TOOLS.has(job.mcpActivity?.lastTool) ? job.mcpActivity.lastTool : null }));
+  return code;
 }
 
 async function reconcileProfileJob(job, options) {
