@@ -174,7 +174,7 @@ test('privacy consent is authenticated, explicit and pinned to the current notic
     personalDataConsent: true,
     termsAcceptedAt: '2026-10-23T00:00:00.000Z',
     personalDataConsentAt: '2026-10-23T00:00:00.000Z',
-    policyVersion: 'prototype-2026-12-12-local-resume-reader',
+    policyVersion: 'prototype-2026-12-14-chatgpt-worker',
   };
   const anonymous = await request('/api/account/privacy-consent', {
     method: 'PUT', body: payload,
@@ -190,7 +190,7 @@ test('privacy consent is authenticated, explicit and pinned to the current notic
 
   const staleVersion = await request('/api/account/privacy-consent', {
     method: 'PUT', token: 'regular-token',
-    body: { ...payload, policyVersion: 'prototype-older' },
+    body: { ...payload, policyVersion: 'prototype-2026-12-12-local-resume-reader' },
   });
   assert.equal(staleVersion.status, 409);
   assert.equal(staleVersion.body.error, 'privacy_policy_version_mismatch');
@@ -202,7 +202,7 @@ test('privacy consent is authenticated, explicit and pinned to the current notic
   assert.equal(accepted.body.privacyConsent.termsAccepted, true);
   assert.equal(accepted.body.privacyConsent.privacyPolicyRead, true);
   assert.equal(accepted.body.privacyConsent.personalDataConsent, true);
-  assert.equal(accepted.body.privacyConsent.policyVersion, 'prototype-2026-12-12-local-resume-reader');
+  assert.equal(accepted.body.privacyConsent.policyVersion, 'prototype-2026-12-14-chatgpt-worker');
   assert.equal(accepted.body.privacyConsent.termsAcceptedAt, payload.termsAcceptedAt);
   assert.equal(accepted.body.privacyConsent.personalDataConsentAt, payload.personalDataConsentAt);
   assert.ok(accepted.body.privacyConsent.acceptedAt);
@@ -469,4 +469,20 @@ test('presence: heartbeat marks the account online, signing out marks it offline
   const off = await request('/api/presence', { token: 'regular-token', method: 'POST', body: { online: false } });
   assert.equal(off.body.online, false);
   assert.equal(userProfiles.get('test-user').lastSeenAt, undefined);
+});
+
+ test('the current privacy notice matches the shipped Flutter registration and rejected old versions remain rejected', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../../lib/peso_ui/Login_register_pages/privacy_notice.dart', import.meta.url), 'utf8');
+  const match = source.match(/const pesoPrivacyNoticeVersion = '([^']+)'/);
+  assert.ok(match);
+  const payload = {termsAccepted:true, privacyPolicyRead:true, personalDataConsent:true,
+    termsAcceptedAt:'2026-10-23T00:00:00.000Z', personalDataConsentAt:'2026-10-23T00:00:00.000Z', policyVersion:match[1]};
+  const accepted = await request('/api/account/privacy-consent',{method:'PUT',token:'regular-token',body:payload});
+  assert.equal(accepted.status,200);
+  assert.equal(accepted.body.privacyConsent.policyVersion,match[1]);
+  const rejected = await request('/api/account/privacy-consent',{method:'PUT',token:'regular-token',body:{...payload,policyVersion:'prototype-2026-12-12-local-resume-reader'}});
+  assert.equal(rejected.status,409);
+  assert.equal(rejected.body.requiredPolicyVersion,match[1]);
+  assert.match(rejected.body.message,/current notice/);
 });

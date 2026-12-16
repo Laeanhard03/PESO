@@ -214,13 +214,17 @@ function toolError(message) {
   return { isError: true, content: [{ type: 'text', text: String(message).slice(0, 240) }] };
 }
 
-async function renderPdfPages(bytes, pageNumbers) {
+export async function renderPdfPages(bytes, pageNumbers) {
   if (!Array.isArray(pageNumbers) || pageNumbers.length < 1 ||
       pageNumbers.length > MAX_PAGES_PER_CALL ||
       pageNumbers.some((page) => !Number.isInteger(page) || page < 1 || page > MAX_PDF_PAGES)) {
     throw new Error('invalid_pdf_page_batch');
   }
 
+  // Explicit import makes the PDF worker a traced runtime dependency.
+  const pdfWorker = await import('pdfjs-dist/legacy/build/pdf.worker.mjs');
+  if (!pdfWorker.WorkerMessageHandler) throw new Error('pdf_worker_unavailable');
+  globalThis.pdfjsWorker = pdfWorker;
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   // PDF.js creates its own Path2D objects. Its canvas ABI must also own
   // the output context, even when npm installs two canvas versions.
@@ -686,6 +690,7 @@ function registerProfileTools(server, {
       pageCount: z.number().int().min(1).max(MAX_PAGES_PER_CALL).default(1),
     },
   }, async ({ jobId, documentId, pageStart, pageCount }) => {
+    let readStage = 'scope';
     try {
       const { capability, job } = await requireJob(jobId, 'read_documents');
       if (!capability.documentIds.includes(documentId)) throw new Error('document_not_in_scope');
@@ -711,6 +716,7 @@ function registerProfileTools(server, {
           }
         }
       }
+      readStage = 'gridfs';
       const bytes = await collectGridFsFile(bucket, file._id);
       if (bytes.length !== file.length) throw new Error('document_read_failed');
       const documentCategory = String(file.metadata?.category || '');
@@ -722,6 +728,7 @@ function registerProfileTools(server, {
         },
       });
       const content = [];
+      readStage = 'render';
       if (mimeType === 'application/pdf') {
         const pageNumbers = Array.from({ length: pageCount }, (_, index) => pageStart + index);
         const renderedPages = await pdfPageRenderer(bytes, pageNumbers);
@@ -732,6 +739,7 @@ function registerProfileTools(server, {
             renderedPages.some((item, i) => item.pageNumber !== pageStart + i || item.pageCount !== totalPages)) {
           throw new Error('pdf_page_batch_incomplete');
         }
+        readStage = 'normalize';
         const preparedPages = await prepareImages(renderedPages.map((item) => ({
           bytes: item.image,
           mimeType: 'image/jpeg',
@@ -740,6 +748,7 @@ function registerProfileTools(server, {
           const rendered = renderedPages[index];
           const pageNumber = pageNumbers[index];
           const prepared = preparedPages[index];
+          readStage = 'page_record';
           await reserveAndSavePageRead({
             jobs, job, capability, documentId, pageNumber,
             documentPageCount: rendered.pageCount, now,
@@ -809,11 +818,12 @@ function registerProfileTools(server, {
           mimeType: prepared.mimeType,
         });
       }
+      readStage = 'audit';
       await recordToolCall(job, 'jobkonek_read_profile_document_pages');
       return { content };
     } catch (error) {
       const readCode = String(error?.code || error?.message || '');
-      reportReadError(readCode);
+      reportReadError(readCode, readStage);
       if (['invalid_page_number', 'page_out_of_range', 'image_has_one_page'].includes(readCode)) {
         return toolError('The requested starting page does not exist. Start at page 1 and follow the pageCount returned by the reader.');
       }
@@ -1068,7 +1078,7 @@ function registerProfileTools(server, {
 
 // Operational diagnostics intentionally exclude applicant data, filenames,
  // document IDs, token values, model text and raw exception messages.
-export function safeMcpDiagnostic({ method, tool, jobId, auth, outcome, reason } = {}) {
+export function safeMcpDiagnostic({ method, tool, jobId, auth, outcome, reason, stage } = {}) {
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const safeMethods = ['initialize', 'notifications/initialized', 'tools/list', 'tools/call', 'ping'];
   const reasons = new Set([
@@ -1081,6 +1091,8 @@ export function safeMcpDiagnostic({ method, tool, jobId, auth, outcome, reason }
     'profile_page_transcript_write_conflict', 'profile_page_image_conversion_failed',
     'unreadable_document', 'pdf_page_limit', 'page_out_of_range', 'invalid_page_number',
     'ERR_MODULE_NOT_FOUND', 'MODULE_NOT_FOUND', 'ERR_DLOPEN_FAILED', 'profile_page_read_limit_or_job_closed',
+    'pdf_worker_unavailable', 'pdf_worker_setup_failed', 'pdf_canvas_unavailable', 'invalid_image_batch',
+    'document_too_large_or_unsupported', 'image_dimension_limit', 'normalized_image_size_limit',
     'invalid_token', 'mcp_request_failed', 'tool_rejected',
   ]);
   return {
@@ -1090,7 +1102,8 @@ export function safeMcpDiagnostic({ method, tool, jobId, auth, outcome, reason }
     jobId: typeof jobId === 'string' && uuid.test(jobId) ? jobId : undefined,
     auth: ['oauth', 'shared', 'none'].includes(auth) ? auth : 'none',
     outcome: ['request', 'accepted', 'rejected'].includes(outcome) ? outcome : 'rejected',
-    reason: reasons.has(reason) ? reason : reason ? 'tool_rejected' : undefined,
+    reason: reasons.has(reason) ? reason : /setting up fake worker failed/i.test(String(reason || '')) ? 'pdf_worker_setup_failed' : /canvas|Path2D|DOMMatrix/i.test(String(reason || '')) ? 'pdf_canvas_unavailable' : reason ? 'tool_rejected' : undefined,
+    stage: ['scope','gridfs','render','normalize','page_record','audit'].includes(stage) ? stage : undefined,
   };
 }
 
@@ -1131,9 +1144,9 @@ export function createJobkonekProfileMcpHandler({
       try { requestPrincipal = await oauthAccessTokenVerifier(suppliedBearer, req); } catch {}
     }
     const protocolMethod = String(req.body?.method || '');
-    const audit = (outcome, reason) => {
+    const audit = (outcome, reason, stage) => {
       try { diagnostic(safeMcpDiagnostic({ method: protocolMethod, tool: req.body?.params?.name,
-        jobId: req.body?.params?.arguments?.jobId, auth: requestAuthenticatedBySharedToken ? 'shared' : requestPrincipal ? 'oauth' : 'none', outcome, reason })); } catch {}
+        jobId: req.body?.params?.arguments?.jobId, auth: requestAuthenticatedBySharedToken ? 'shared' : requestPrincipal ? 'oauth' : 'none', outcome, reason, stage })); } catch {}
     };
     audit('request');
     const publicProtocolMethods = new Set([
@@ -1187,7 +1200,7 @@ export function createJobkonekProfileMcpHandler({
       db, bucket, bucketName, capabilitySecret, requestCapabilityToken,
       requestPrincipal, requestAuthenticatedBySharedToken,
       onDraftReady, now, imagePreparer, pdfPageRenderer,
-      reportReadError: reason => audit('rejected', reason),
+      reportReadError: (reason, stage) => audit('rejected', reason, stage),
     });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     // SDK 1.32.2 drops the top-level OAuth extension from registerTool.

@@ -63,6 +63,7 @@ import { installConcernRoutes, publicConcern } from './src/concerns.js';
 import { createProfileDocumentRouteHandlers } from './src/profile-document-routes.js';
 import { createSyntheticJobkonekProfileMcpHandler } from './src/jobkonek-profile-mcp-synthetic.js';
 import { createJobkonekMcpOAuthService } from './src/jobkonek-mcp-oauth.js';
+import { profileReaderRuntimeCheck } from './src/profile-reader-health.js';
 
 
 import {
@@ -1260,6 +1261,12 @@ app.post('/api/presence/heartbeat', requireAuth, requireMongo, async (req, res, 
 });
 
 app.get('/api/health', async (_req, res) => {
+  // Opt-in bounded smoke test, with no applicant or authentication data.
+  if (_req.query.profileReader === '1') {
+    res.set('Cache-Control', 'no-store');
+    const profileReader = await profileReaderRuntimeCheck();
+    return res.status(profileReader.ok ? 200 : 503).json({ profileReader });
+  }
   // Managed Gemini keys take precedence over the legacy environment key.
   // Never surface raw keys, account data, quota details, or counts publicly.
   let geminiConfigured = Boolean(currentLegacyGeminiKey());
@@ -2134,9 +2141,10 @@ app.post('/api/session/logout', requireAuth, requireMongo, async (req, res, next
 
 app.put('/api/account/privacy-consent', requireAuth, requireMongo, async (req, res, next) => {
   try {
-    const policyVersion = 'prototype-2026-12-12-local-resume-reader';
+    const policyVersion = 'prototype-2026-12-14-chatgpt-worker';
     if (req.body?.policyVersion !== policyVersion) {
-      return res.status(409).json({ ok: false, error: 'privacy_policy_version_mismatch', requiredPolicyVersion: policyVersion });
+      return res.status(409).json({ ok: false, error: 'privacy_policy_version_mismatch', requiredPolicyVersion: policyVersion,
+        message: 'The privacy notice has changed. Review and accept the current notice before continuing; your verified account and saved address are preserved.' });
     }
     if (req.body?.termsAccepted !== true || req.body?.privacyPolicyRead !== true ||
         req.body?.personalDataConsent !== true) {
