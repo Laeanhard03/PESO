@@ -71,7 +71,8 @@ test('each text/Office format yields a readable page image', async t => {
   ]) await t.test(name, async () => {
     assert.ok(matchesDocumentExtension(name, mime));
     assert.ok(artifactMimeMatchesBytes(bytes, mime));
-    const result = await render(name, bytes);
+    const result = await render(name, bytes, [1, 2, 3]);
+    assert.equal(result.pages.length, 1);
     assert.equal(result.pageCount, 1);
     assert.equal(result.pages[0].image.readUInt16BE(0), 0xffd8);
   });

@@ -255,11 +255,12 @@ export async function renderTextDocumentPages({ bytes, fileName, pageNumbers } =
     throw Object.assign(new Error('page_limit_reached'), { code: 'page_limit_reached' });
   }
 
+  if (pageNumbers.some(number => !Number.isInteger(number) || number < 1 || number > MAX_TEXT_PAGES) ||
+      pageNumbers[0] > pageCount) {
+    throw Object.assign(new Error('page_out_of_range'), { code: 'page_out_of_range' });
+  }
   const pages = [];
-  for (const pageNumber of pageNumbers) {
-    if (!Number.isInteger(pageNumber) || pageNumber < 1 || pageNumber > pageCount) {
-      throw Object.assign(new Error('page_out_of_range'), { code: 'page_out_of_range' });
-    }
+  for (const pageNumber of pageNumbers.filter(number => number <= pageCount)) {
     const canvas = createCanvas(PAGE_WIDTH, PAGE_HEIGHT);
     const context = canvas.getContext('2d');
     context.fillStyle = '#fff';

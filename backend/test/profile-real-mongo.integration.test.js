@@ -164,7 +164,7 @@ test('isolated real MongoDB/GridFS resume + NSRP MCP persistence and Go refresh'
   const call = (tool, args = {}) => client.callTool({
     name: 'jobkonek_' + tool, arguments: { jobId, ...args },
   });
-  const read = documentId => call('read_profile_document_pages', { documentId, pageStart: 1, pageCount: 1 });
+  const read = documentId => call('read_profile_document_pages', { documentId, pageStart: 1, pageCount: 3 });
   const tools = await client.listTools();
   assert.ok(tools.tools.some(tool => tool.name === 'jobkonek_save_profile_extraction_draft'));
   // Consent is required even for an authenticated admin.
@@ -186,6 +186,8 @@ test('isolated real MongoDB/GridFS resume + NSRP MCP persistence and Go refresh'
   for (const [index, documentId] of documentIds.entries()) {
     const response = await read(documentId);
     assert.ok(!response.isError, response.content[0].text);
+    assert.equal(response.content.filter(part => part.type === 'image').length, 1);
+    assert.equal(JSON.parse(response.content.find(part => part.type === 'text').text).pageCount, 1);
     assert.ok(response.content.find(part => part.type === 'image')?.data.length > 500);
     const recorded = await call('record_profile_document_page_transcript', {
       documentId, pageNumber: 1, transcript: lines[index],

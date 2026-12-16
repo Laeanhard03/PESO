@@ -915,13 +915,15 @@ for (const scanned of [false, true]) {
     } };
     await withMcpServer({ job, files, onDraftReady: persistHostedChatGptProfileDraft }, async client => {
       const call = (tool, args = {}) => client.callTool({ name: 'jobkonek_' + tool, arguments: { jobId: job.jobId, ...args } });
-      const read = documentId => call('read_profile_document_pages', { documentId, pageStart: 1, pageCount: 1 });
+      const read = documentId => call('read_profile_document_pages', { documentId, pageStart: 1, pageCount: 3 });
       assert.equal((await call('get_profile_job_context')).isError, undefined);
       assert.equal((await call('list_profile_documents')).isError, undefined);
       assert.equal((await read(documentIds[1])).isError, true);
       for (const [i, documentId] of documentIds.entries()) {
         const result = await read(documentId);
         assert.ok(!result.isError, result.content[0].text);
+        assert.equal(result.content.filter(part => part.type === 'image').length, 1);
+        assert.equal(JSON.parse(result.content.find(part => part.type === 'text').text).pageCount, 1);
         assert.ok(result.content.find(part => part.type === 'image')?.data.length > 500);
         assert.equal(job.progressStage, i ? 'reading_nsrp' : 'reading_resume');
         const transcript = await call('record_profile_document_page_transcript', { documentId, pageNumber: 1, transcript: lines[i] });
