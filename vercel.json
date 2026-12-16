@@ -6,10 +6,26 @@
   "outputDirectory": "build/web",
   "functions": {
     "api/index.mjs": {
-      "includeFiles": "backend/mini_ai_runtime/**",
+      "includeFiles": "backend/{mini_ai_runtime/**,node_modules/pdfjs-dist/standard_fonts/**,node_modules/pdfjs-dist/node_modules/@napi-rs/**}",
       "maxDuration": 300
+    },
+    "api/profile-document-recovery.mjs": {
+      "includeFiles": "backend/mini_ai_runtime/**",
+      "maxDuration": 300,
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "profile-document-recovery"
+        }
+      ]
     }
   },
+  "crons": [
+    {
+      "path": "/api/internal/ai-profile-jobs/dispatch",
+      "schedule": "17 0 * * *"
+    }
+  ],
   "rewrites": [
     {
       "source": "/.well-known/oauth-authorization-server",

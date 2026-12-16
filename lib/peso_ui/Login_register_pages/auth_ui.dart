@@ -248,22 +248,7 @@ class _AuthPageState extends State<AuthPage> with WidgetsBindingObserver {
       (payload['aiText'] ?? payload['data'] ?? '').toString().trim();
 
   String _mimeTypeForExtension(String extension) {
-    switch (extension.toLowerCase()) {
-      case 'jpg':
-      case 'jpeg':
-        return 'image/jpeg';
-      case 'png':
-        return 'image/png';
-      case 'webp':
-        return 'image/webp';
-      case 'bmp':
-        return 'image/bmp';
-      case 'gif':
-        return 'image/gif';
-      case 'pdf':
-      default:
-        return 'application/pdf';
-    }
+    return profileFileTypes[extension.toLowerCase()] ?? 'application/pdf';
   }
 
   String? _mimeTypeFromBytes(Uint8List bytes) {
@@ -358,8 +343,8 @@ class _AuthPageState extends State<AuthPage> with WidgetsBindingObserver {
     if (bytes.length > ProfileArtifactService.maxArtifactBytes) {
       return 'That file is too large. Choose a PDF or supported image under 20 MB.';
     }
-    if (_mimeTypeFromBytes(bytes) == null) {
-      return 'That file is not a supported PDF or image (it may be damaged). Choose a PDF, JPG, PNG, WebP, BMP, or GIF.';
+    if (profileFileMime(file.name, bytes) == null) {
+      return 'Choose a valid PDF, DOC, DOCX, TXT, RTF, JPG, PNG, WebP, BMP, GIF, HEIC or HEIF file.';
     }
     return null;
   }
@@ -374,7 +359,7 @@ class _AuthPageState extends State<AuthPage> with WidgetsBindingObserver {
     if (_selectedResumeType == 'upload') {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'],
+        allowedExtensions: profileFileTypes.keys.toList(),
         withData: true,
       );
       if (result == null || result.files.isEmpty) return;

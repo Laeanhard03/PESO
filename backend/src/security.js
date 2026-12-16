@@ -2,11 +2,18 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 
 export const ALLOWED_MIME_TYPES = new Set([
   'application/pdf',
+  'application/msword',
+  'application/rtf',
+  'text/rtf',
+  'text/plain',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'image/jpeg',
   'image/png',
   'image/webp',
   'image/bmp',
   'image/gif',
+  'image/heic',
+  'image/heif',
 ]);
 
 export const MAX_ARTIFACT_BYTES = 20 * 1024 * 1024;

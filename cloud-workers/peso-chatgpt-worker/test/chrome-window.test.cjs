@@ -249,3 +249,25 @@ test('reconnect creates a separate tab when every existing composer is occupied'
   assert.equal(workerPage.url(), 'https://chatgpt.com/');
   window.destroy();
 });
+test('only the approved JobKonek and Firebase authorization paths can open in the Sandbox', () => {
+  const firebase = 'capstone-4th-year-peso-ai.firebaseapp.com';
+  assert.ok(allowedUrl('https://peso-jobkonek.vercel.app/api/mcp/oauth/authorize?state=test'));
+  assert.ok(allowedUrl('https://' + firebase + '/__/auth/handler?authType=signInViaPopup'));
+  assert.ok(allowedUrl('https://' + firebase + '/__/auth/iframe'));
+  for (const url of [
+    'https://peso-jobkonek.vercel.app/api/admin/users', 'https://other.firebaseapp.com/__/auth/handler',
+    'https://' + firebase + '.invalid/__/auth/handler', 'https://' + firebase + '/unrelated',
+    'https://user@' + firebase + '/__/auth/handler', 'https://' + firebase + ':444/__/auth/handler',
+    'http://' + firebase + '/__/auth/handler',
+  ]) assert.equal(allowedUrl(url), false);
+});
+
+
+test('regional Google session callback remains narrowly scoped', () => {
+  assert.equal(allowedUrl('https://accounts.google.com.ph/accounts/SetSID'), true);
+  assert.equal(allowedUrl('https://accounts.google.com.ph/accounts/SetSID?test=1'), true);
+  assert.equal(allowedUrl('https://accounts.google.com.ph/other'), false);
+  assert.equal(allowedUrl('https://accounts.google.com.ph.evil.test/accounts/SetSID'), false);
+  assert.equal(allowedUrl('http://accounts.google.com.ph/accounts/SetSID'), false);
+  assert.equal(allowedUrl('https://user@accounts.google.com.ph/accounts/SetSID'), false);
+});

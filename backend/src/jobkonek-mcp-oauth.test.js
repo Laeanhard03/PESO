@@ -176,6 +176,10 @@ test('OAuth authorization requires the ChatGPT client, exact resource and PKCE b
   assert.equal(validResponse.statusCode, 200);
   assert.match(validResponse.body, /Connect PESO JobKonek/);
   assert.match(validResponse.body, /Read resume and NSRP files/);
+  assert.match(validResponse.body, /id="google-popup"[^>]*>Use a separate Google sign-in window/);
+  assert.ok(validResponse.body.includes('document.getElementById("google").addEventListener("click",async()=>{setBusy(true);errorBox.textContent="";try{await signInWithRedirect(auth,googleProvider())'));
+  assert.ok(validResponse.body.includes('popupButton.addEventListener("click"'));
+  assert.ok(validResponse.body.includes('await signInWithPopup(auth,provider)'));
   assert.match(validResponse.headers['Set-Cookie'], /HttpOnly/);
   assert.match(validResponse.headers['Set-Cookie'], /SameSite=Lax/);
 });

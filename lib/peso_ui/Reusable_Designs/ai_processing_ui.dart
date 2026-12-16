@@ -101,6 +101,7 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
   String? _errorMessage;
 
   int _readingStepIndex = 0;
+  String? _scanMessage;
 
   /// Display-only: which step of _processData is running (0 forms,
   /// 1 documents, 2 hosted profile scan, 3 opening the dashboard).
@@ -264,11 +265,20 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
               'Source input or documents must be saved before hosted extraction.',
             );
           }
-          final extracted = await services.extractProfile(
-            artifacts: extractionArtifacts,
-            rawText: safeEvidence,
-            persist: true,
-          );
+          final extracted = widget.services == null
+              ? await PesoAIEngine.generateProfile(
+                  processingConsent: widget.profileProcessingConsented,
+                  artifacts: extractionArtifacts,
+                  rawText: safeEvidence,
+                  onProgress: (message) {
+                    if (mounted) setState(() => _scanMessage = message);
+                  },
+                )
+              : await services.extractProfile(
+                  artifacts: extractionArtifacts,
+                  rawText: safeEvidence,
+                  persist: true,
+                );
           if (extracted.isEmpty) {
             throw const FormatException('No verified extraction available');
           }
@@ -288,6 +298,9 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
       if (!mounted) return;
       setState(() {
         _readingStepIndex = _readingSteps.length - 1;
+        _scanMessage = extractionUnavailable
+            ? 'Documents saved. Check your scan in your profile.'
+            : null;
         _stage = 3;
       });
       _progressController.duration = const Duration(milliseconds: 450);
@@ -534,7 +547,7 @@ class _AIProcessingScreenState extends State<AIProcessingScreen>
                           child: Text(
                             !widget.profileProcessingConsented && _stage >= 2
                                 ? 'Your forms stay in your account; no document data is sent for AI reading.'
-                                : _readingSteps[_readingStepIndex],
+                                : _scanMessage ?? _readingSteps[_readingStepIndex],
                             key: ValueKey<int>(_readingStepIndex),
                             textAlign: TextAlign.center,
                             style: PesoType.caption(context)

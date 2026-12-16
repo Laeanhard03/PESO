@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('Firebase verification sends use a persisted device-level throttle', () {
     final source = File('lib/peso_services/auth_service.dart')
-        .readAsStringSync();
+        .readAsStringSync().replaceAll('\r\n', '\n');
     final start = source.indexOf(
       'static Future<void> sendEmailVerification() async {',
     );
@@ -17,7 +17,7 @@ void main() {
     expect(end, greaterThan(start));
     final method = source.substring(start, end);
     final throttle = File('lib/peso_logic/email_verification_throttle.dart')
-        .readAsStringSync();
+        .readAsStringSync().replaceAll('\r\n', '\n');
 
     expect(method, contains('_verificationEmailThrottle.send('));
     expect(method, contains("error.code == 'too-many-requests'"));
@@ -29,7 +29,7 @@ void main() {
 
   test('resend UI is single-flight, cooldown-aware and does not show raw Firebase errors', () {
     final source = File('lib/peso_ui/Login_register_pages/auth_ui.dart')
-        .readAsStringSync();
+        .readAsStringSync().replaceAll('\r\n', '\n');
     final start = source.indexOf(
       'Future<void> _resendVerificationEmail({bool automatic = false}) async {',
     );
@@ -59,8 +59,8 @@ void main() {
 
   test('registration preserves the account and displays a safe rate-limit explanation', () {
     final source = File('lib/peso_ui/Login_register_pages/register_ui.dart')
-        .readAsStringSync();
-    final service = File('lib/peso_services/auth_service.dart').readAsStringSync();
+        .readAsStringSync().replaceAll('\r\n', '\n');
+    final service = File('lib/peso_services/auth_service.dart').readAsStringSync().replaceAll('\r\n', '\n');
     expect(service, contains("case 'too-many-requests':"));
     expect(
       source,
@@ -77,7 +77,7 @@ void main() {
 
   test('verified registration advances to residency and exposes setup failures there', () {
     final source = File('lib/peso_ui/Login_register_pages/auth_ui.dart')
-        .readAsStringSync();
+        .readAsStringSync().replaceAll('\r\n', '\n');
     final verificationStart = source.indexOf(
       'Future<void> _verifyAndContinue({',
     );

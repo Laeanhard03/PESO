@@ -17,6 +17,7 @@ const SECRET = 'profile-job-capability-secret-01234567890123456789';
 const SHARED = 'jobkonek-mcp-shared-bearer-token-0123456789';
 
 function fakeDb(job, files = []) {
+  if (!Object.hasOwn(job, 'processingConsentAt')) job.processingConsentAt = new Date();
   const setPath = (target, dottedPath, value) => {
     const parts = dottedPath.split('.');
     let cursor = target;
@@ -29,6 +30,7 @@ function fakeDb(job, files = []) {
   const getPath = (target, dottedPath) => dottedPath.split('.').reduce((value, part) => value?.[part], target);
   return {
     collection(name) {
+      if (name === 'users') return { findOne: async () => ({ uid: job.uid, profileDocumentProcessingConsentAt: new Date() }) };
       if (name === 'aiProfileProcessingJobs') {
         return {
           async findOne(query) {
@@ -44,6 +46,9 @@ function fakeDb(job, files = []) {
             return job;
           },
           async updateOne(filter, update) {
+            if (typeof filter.status === 'string' && filter.status !== job.status) return { matchedCount: 0 };
+            if (filter.saveToken && filter.saveToken !== job.saveToken) return { matchedCount: 0 };
+            if (filter.$or?.some(x => 'saveUntil' in x) && job.saveUntil > new Date()) return { matchedCount: 0 };
             for (const [key, value] of Object.entries(update.$set || {})) {
               setPath(job, key, value);
             }
@@ -67,6 +72,7 @@ function fakeDb(job, files = []) {
             return { toArray: async () => files };
           },
           async findOne(filter) {
+            if (!filter._id) return files.find(file => filter['metadata.category'].$in.includes(file.metadata.category));
             return files.find((file) =>
               String(file._id) === String(filter._id.$in?.[0] || filter._id) &&
               file.metadata?.ownerUid === filter['metadata.ownerUid']) || null;
@@ -820,3 +826,110 @@ test('worker-side HMAC capability remains private in an HTTP header and is check
     assert.equal(context.isError, true);
   });
 });
+
+// Exercise the HTTP MCP transport, page renderers, evidence checks, persistence
+// callback and Go executable. Only storage and the model's transcript are fixtures.
+for (const scanned of [false, true]) {
+  test('synthetic ' + (scanned ? 'scanned' : 'digital') + ' resume and NSRP reach one verified profile write', async t => {
+    const { createCanvas } = await import('@napi-rs/canvas');
+    const { PDFDocument } = await import('pdf-lib');
+    const { state, persistHostedChatGptProfileDraft } = await import('../server.js');
+    const previous = state.db;
+    t.after(() => { state.db = previous; });
+    const uid = 'synthetic-mcp-applicant';
+    const documentIds = ['64b000000000000000000001', '64b000000000000000000002'];
+    const job = { uid, _id: 'test-job', jobId: 'synthetic-review', status: 'processing', persist: true,
+      documentIds, pagesReadCount: 0, processingConsentAt: new Date() };
+    const lines = ['Skills: Microsoft Excel', 'Education: Senior High School'];
+    function scan(line) {
+      const page = createCanvas(960, 640);
+      const ctx = page.getContext('2d');
+      ctx.fillStyle = 'white';
+      ctx.fillRect(0, 0, page.width, page.height);
+      ctx.fillStyle = 'black';
+      ctx.font = '30px Arial';
+      ctx.fillText(line, 40, 140);
+      return page.toBuffer('image/png');
+    }
+    const pdf = await PDFDocument.create();
+    const page = pdf.addPage([480, 320]);
+    if (scanned) {
+      page.drawImage(await pdf.embedPng(scan('NSRP Form 1 - ' + lines[1])), { x: 0, y: 0, width: 480, height: 320 });
+    } else {
+      page.drawText('NSRP Form 1', { x: 24, y: 280 });
+      const education = pdf.getForm().createTextField('Education');
+      education.addToPage(page, { x: 24, y: 160, width: 420, height: 32 });
+      education.setText(lines[1]);
+      pdf.getForm().updateFieldAppearances();
+    }
+    function file(i, category, mimeType, name, bytes) {
+      return { _id: documentIds[i], length: bytes.length, bytes, contentType: mimeType,
+        metadata: { ownerUid: uid, category, mimeType, originalFileName: name } };
+    }
+    const files = [
+      scanned ? file(0, 'resume_upload', 'image/png', 'resume.png', scan(lines[0]))
+        : file(0, 'resume_upload', 'text/plain', 'resume.txt', Buffer.from(lines[0])),
+      file(1, 'nsrp_form', 'application/pdf', 'nsrp.pdf', Buffer.from(await pdf.save())),
+    ];
+    const owner = { uid, profileDocumentProcessingConsentAt: new Date(),
+      pesoFormData: { entries: [{ fieldKey: 'applicant.skills', value: 'Welding', verified: true, index: 74 }] } };
+    const storage = fakeDb(job, files);
+    let writes = 0;
+    state.db = { collection(name) {
+      if (name === 'users') return {
+        findOne: async filter => filter.uid === uid ? owner : null,
+        updateOne: async (filter, update) => {
+          assert.equal(filter.uid, uid);
+          assert.equal(filter.profileDocumentProcessingConsentAt.$type, 'date');
+          writes++;
+          Object.assign(owner, update.$set);
+          return { matchedCount: 1 };
+        },
+      };
+      if (name === 'jobPostings') return { find: () => ({
+        sort() { return this; }, limit() { return this; },
+        toArray: async () => [{ _id: 'test-role-1', title: 'Office clerk', category: 'walk_in_application', status: 'active' }],
+      }) };
+      return storage.collection(name);
+    } };
+    await withMcpServer({ job, files, onDraftReady: persistHostedChatGptProfileDraft }, async client => {
+      const call = (tool, args = {}) => client.callTool({ name: 'jobkonek_' + tool, arguments: { jobId: job.jobId, ...args } });
+      const read = documentId => call('read_profile_document_pages', { documentId, pageStart: 1, pageCount: 1 });
+      assert.equal((await call('get_profile_job_context')).isError, undefined);
+      assert.equal((await call('list_profile_documents')).isError, undefined);
+      assert.equal((await read(documentIds[1])).isError, true);
+      for (const [i, documentId] of documentIds.entries()) {
+        const result = await read(documentId);
+        assert.ok(!result.isError, result.content[0].text);
+        assert.ok(result.content.find(part => part.type === 'image')?.data.length > 500);
+        assert.equal(job.progressStage, i ? 'reading_nsrp' : 'reading_resume');
+        const transcript = await call('record_profile_document_page_transcript', { documentId, pageNumber: 1, transcript: lines[i] });
+        assert.ok(!transcript.isError, transcript.content[0].text);
+      }
+      const draft = { profile: { skills: ['Microsoft Excel'], education: ['Senior High School'] },
+        fieldEvidence: documentIds.map((documentId, i) => ({
+          field: i ? 'education' : 'skills', documentId, pageNumber: 1, quote: lines[i],
+        })) };
+      const invalid = structuredClone(draft);
+      invalid.fieldEvidence[0].quote = 'Unsupported welding qualification';
+      assert.equal((await call('save_profile_extraction_draft', invalid)).isError, true);
+      assert.equal(writes, 0);
+      const result = await call('save_profile_extraction_draft', draft);
+      assert.ok(!result.isError, result.content[0].text);
+      assert.equal(JSON.parse(result.content[0].text).persisted, true);
+      const again = await call('save_profile_extraction_draft', draft);
+      assert.equal(JSON.parse(again.content[0].text).duplicate, true);
+      assert.equal(writes, 1);
+      assert.equal(job.progressStage, 'completed');
+      assert.equal(job.mcpActivity.lastTool, 'jobkonek_save_profile_extraction_draft');
+      assert.equal(owner.pesoFormData.entries[0].value, 'Welding');
+      assert.equal(owner.pesoFormData.entries[0].index, 74);
+      assert.equal(owner.pesoFormData.applicantEssentials.education, 'Senior High School');
+      assert.ok(owner.profileExtractionConflicts.some(message => message.includes('NSRP skills')));
+      assert.deepEqual(owner.aiMatchingExtraction.skills, ['Microsoft Excel']);
+      assert.equal(owner.latestAiJobMatch.status, 'ready');
+      assert.equal(owner.latestAiJobMatch.results.length, 1);
+      assert.equal(owner.latestAiJobMatch.modelVersion, 'peso-mini-ai-v1');
+    });
+  });
+}

@@ -12,7 +12,8 @@ import { applicationDefault, cert, getApps, initializeApp } from 'firebase-admin
 import { getAuth } from 'firebase-admin/auth';
 import { GridFSBucket, MongoClient, ObjectId } from 'mongodb';
 import { verifyFirebaseIdToken } from './src/firebase-id-token.js';
-import { imageToPdf, pdfFileName } from './src/image-to-pdf.js';
+import { PROFILE_CATEGORIES, latestProfileFiles, reusableArtifact } from './src/profile-document-scope.js';
+import { matchesDocumentExtension } from './src/profile-document-converter.js';
 import { createGeminiKeyRotator, classifyGeminiFailure } from './src/gemini-key-rotator.js';
 import { createMongoGeminiKeyStore } from './src/gemini-key-store.js';
 import { createGeminiProvider } from './src/gemini-provider.js';
@@ -127,6 +128,110 @@ const PUBLIC_PDF_COMPLETION_INTERVAL_MS = 60 * 60 * 1000;
 // feed must not truncate them at a few hundred.
 const PUBLIC_JOB_FEED_LIMIT = 1000;
 
+export function mergeNsrpApplicantSuggestions(existingValue, profile, conflicts) {
+  const source = existingValue && typeof existingValue === 'object' && !Array.isArray(existingValue)
+    ? existingValue : {};
+  const form = { ...source };
+  const essentials = source.applicantEssentials && typeof source.applicantEssentials === 'object' &&
+    !Array.isArray(source.applicantEssentials) ? { ...source.applicantEssentials } : {};
+  const canonical = (value) => String(value || '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const joined = (items, maximum = 700) => Array.isArray(items)
+    ? [...new Set(items.map((item) => String(item || '').trim()).filter(Boolean))].join('; ').slice(0, maximum)
+    : '';
+  const educationHistory = joined(profile.education, 2500);
+  const educationText = educationHistory.toLowerCase();
+  const highestEducation = educationText.includes('postgraduate') || educationText.includes('master') || educationText.includes('doctorate')
+    ? 'Postgraduate'
+    : educationText.includes('college undergraduate') || educationText.includes('undergraduate')
+      ? 'College Undergraduate'
+      : educationText.includes('college graduate') || educationText.includes('bachelor')
+        ? 'College Graduate'
+        : educationText.includes('senior high') ? 'Senior High School'
+      : educationText.includes('junior high') ? 'Junior High School'
+        : educationText.includes('elementary') ? 'Elementary'
+          : educationText.includes('technical') || educationText.includes('vocational') || educationText.includes('tesda')
+            ? 'Technical / Vocational'
+            : '';
+  const proposed = {
+    education: highestEducation,
+    experience: joined(profile.employmentHistory) ? 'Has work experience' : '',
+    skillsStage: Array.isArray(profile.skills) && profile.skills.length ? 'Has skills or training to list' : '',
+    skills: joined(profile.skills),
+    preferredOccupation: String(profile.professionalTitle || '').trim().slice(0, 250),
+    educationHistory,
+    employmentHistory: joined(profile.employmentHistory, 2500),
+    certifications: joined(profile.certifications, 2500),
+  };
+  const labels = {
+    education: 'highest education', experience: 'work experience status', skillsStage: 'career readiness stage',
+    skills: 'skills', preferredOccupation: 'preferred occupation', educationHistory: 'education history',
+    employmentHistory: 'employment history', certifications: 'certifications',
+  };
+  const fieldKeys = {
+    education: 'applicant.highestEducation',
+    experience: 'applicant.experienceStatus',
+    skillsStage: 'applicant.skillsStage',
+    skills: 'applicant.skills',
+    preferredOccupation: 'applicant.preferredOccupation',
+    educationHistory: 'applicant.educationHistory',
+    employmentHistory: 'applicant.employmentHistory',
+    certifications: 'applicant.certifications',
+  };
+  const fieldLabels = {
+    education: 'Highest education attained',
+    experience: 'Work experience status',
+    skillsStage: 'Career readiness stage',
+    skills: 'Other skills acquired',
+    preferredOccupation: 'Preferred occupation',
+    educationHistory: 'Educational background (self-reported)',
+    employmentHistory: 'Employment history (self-reported)',
+    certifications: 'Certifications (self-reported)',
+  };
+  const entries = Array.isArray(source.entries)
+    ? source.entries.filter((entry) => entry && typeof entry === 'object').map((entry) => ({ ...entry })) : [];
+  for (const [field, suggestion] of Object.entries(proposed)) {
+    if (!suggestion) continue;
+    const key = fieldKeys[field];
+    const matchingEntries = entries.filter(entry => entry.fieldKey === key);
+    const existingEntry = matchingEntries.find(entry => String(entry.value ?? '').trim()) || matchingEntries[0];
+    if (matchingEntries.some(entry => entry.verified && !String(entry.value ?? '').trim())) {
+      conflicts.push('A verified NSRP field was left blank. Review the suggested ' + labels[field] + '.');
+      continue;
+    }
+    const current = String(essentials[field] || existingEntry?.value || '').trim();
+    const differingEntry = entries.some(entry => entry.fieldKey === key && String(entry.value ?? '').trim() &&
+      canonical(entry.value) !== canonical(suggestion));
+    if (differingEntry || (current && canonical(current) !== canonical(suggestion))) {
+      conflicts.push(`Existing NSRP ${labels[field]} was retained because the document suggests a different value. Review before changing it.`);
+    }
+    const value = current || suggestion;
+    essentials[field] = value;
+    if (existingEntry) {
+      for (const entry of entries) {
+        if (entry.fieldKey === key && !String(entry.value ?? '').trim() && !entry.verified) {
+          Object.assign(entry, { value, source: 'chatgpt_document_suggestion', verified: false });
+        }
+      }
+    } else {
+      entries.push({
+        index: entries.reduce((last, entry) => Math.max(last, Number(entry.index) || 0), 0) + 1,
+        type: 'applicant_essential',
+        fieldKey: key,
+        label: fieldLabels[field],
+        value,
+        source: 'chatgpt_document_suggestion',
+        verified: false,
+      });
+    }
+  }
+  form.applicantEssentials = essentials;
+  form.entries = entries;
+  form.documentType = String(source.documentType || 'NSRP Form 1');
+  form.aiSuggestionsUpdatedAt = new Date().toISOString();
+  return form;
+}
+
 function getPublicPdfIngestion() {
   if (!state.mongoConnected || !state.db) {
     throw Object.assign(new Error('MongoDB is not connected.'), {
@@ -135,8 +240,7 @@ function getPublicPdfIngestion() {
     });
   }
   if (!publicPdfIngestion) {
-    publicPdfIngestion = createPublicPdfIngestion({
-      db: state.db,
+    publicPdfIngestion = createPublicPdfIngestion({      db: state.db,
       extractPages: extractPdfPagesWithOcr,
       aiReader: createPublicPdfAiReader(),
       logger: {
@@ -1063,7 +1167,7 @@ function decodeArtifactBase64(body) {
   return bytes;
 }
 
-function artifactMimeMatchesBytes(bytes, mimeType) {
+export function artifactMimeMatchesBytes(bytes, mimeType) {
   switch (mimeType) {
     case 'application/pdf':
       return bytes.length >= 5 && bytes.subarray(0, 5).toString('ascii') === '%PDF-';
@@ -1078,6 +1182,24 @@ function artifactMimeMatchesBytes(bytes, mimeType) {
       return bytes.length >= 2 && bytes[0] === 0x42 && bytes[1] === 0x4d;
     case 'image/gif':
       return bytes.length >= 6 && ['GIF87a', 'GIF89a'].includes(bytes.subarray(0, 6).toString('ascii'));
+    case 'image/heic':
+    case 'image/heif': {
+      if (bytes.length < 16 || bytes.subarray(4, 8).toString('ascii') !== 'ftyp') return false;
+      const brands = bytes.subarray(8, Math.min(bytes.length, 40)).toString('ascii');
+      return /(heic|heix|hevc|hevx|mif1|msf1)/i.test(brands);
+    }
+    case 'application/vnd.openxmlformats-officedocument.wordprocessingml.document':
+      return bytes.length >= 4 && bytes.readUInt32LE(0) === 0x04034b50;
+    case 'application/msword':
+      return bytes.length >= 512 && bytes.subarray(0, 8).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]));
+    case 'application/rtf':
+    case 'text/rtf':
+      return /^\s*\{\\rtf/i.test(bytes.subarray(0, 32).toString('latin1'));
+    case 'text/plain': {
+      if (!bytes.length || /[\x00-\x08\x0b\x0e-\x1f]/.test(bytes.toString('latin1'))) return false;
+      const text = bytes.toString('utf8');
+      return Boolean(text.trim()) && !text.includes('\uFFFD') && !/^\s*(?:%PDF-|\{\\rtf|<!doctype|<html)/i.test(text);
+    }
     default:
       return false;
   }
@@ -3586,6 +3708,7 @@ app.post('/api/artifacts/upload-sessions/:sessionId/complete', requireAuth, requ
         'metadata.ownerUid': req.user.uid,
       });
       if (completedFile) {
+        await scheduleProfileDocumentReprocess(req.user.uid, completedFile.metadata?.category);
         return res.json({ ok: true, artifact: artifactFromGridFs(completedFile), reused: true });
       }
     }
@@ -3601,21 +3724,20 @@ app.post('/api/artifacts/upload-sessions/:sessionId/complete', requireAuth, requ
     if (bytes.length !== session.sizeBytes) {
       return res.status(409).json({ ok: false, error: 'artifact_upload_size_mismatch' });
     }
-    if (!artifactMimeMatchesBytes(bytes, session.mimeType)) {
+    if (!artifactMimeMatchesBytes(bytes, session.mimeType) ||
+        (PROFILE_CATEGORIES.includes(session.category) && !matchesDocumentExtension(session.fileName, session.mimeType))) {
       return res.status(415).json({ ok: false, error: 'artifact_file_type_mismatch' });
     }
     const contentSha256 = crypto.createHash('sha256').update(bytes).digest('hex');
     if (session.category !== 'profile_photo') {
-      const existing = await files.findOne({
-        'metadata.ownerUid': req.user.uid,
-        'metadata.category': session.category,
-        'metadata.contentSha256': contentSha256,
-      });
-      if (existing && existing.length === bytes.length) {
+      const existing = await reusableArtifact(files,
+        req.user.uid, session.category, contentSha256, bytes.length);
+      if (existing) {
         await sessions.updateOne({ _id: sessionId, ownerUid: req.user.uid }, {
           $set: { completedArtifactId: String(existing._id), completedAt: new Date() },
         });
         await chunksCollection.deleteMany({ sessionId, ownerUid: req.user.uid });
+        await scheduleProfileDocumentReprocess(req.user.uid, session.category);
         return res.json({ ok: true, artifact: artifactFromGridFs(existing), reused: true });
       }
     }
@@ -3629,13 +3751,16 @@ app.post('/api/artifacts/upload-sessions/:sessionId/complete', requireAuth, requ
           message: 'Choose a valid PNG or JPEG profile picture under 3 MB.' });
       }
     }
-    const upload = state.bucket.openUploadStream(session.fileName, {
-      contentType: session.mimeType,
+    // Preserve the original bytes and hash. Convert only inside the scoped MCP read.
+    const storedMimeType = session.mimeType;
+    const storedFileName = session.fileName;
+    const upload = state.bucket.openUploadStream(storedFileName, {
+      contentType: storedMimeType,
       metadata: {
         ownerUid: req.user.uid,
         category: session.category,
-        originalFileName: session.fileName,
-        mimeType: session.mimeType,
+        originalFileName: storedFileName,
+        mimeType: storedMimeType,
         contentSha256,
       },
     });
@@ -3664,6 +3789,7 @@ app.post('/api/artifacts/upload-sessions/:sessionId/complete', requireAuth, requ
       $set: { completedArtifactId: String(uploadedId), completedAt: new Date() },
     });
     await chunksCollection.deleteMany({ sessionId, ownerUid: req.user.uid });
+    await scheduleProfileDocumentReprocess(req.user.uid, session.category);
     return res.status(201).json({ ok: true, artifact: artifactFromGridFs(file) });
   } catch (error) {
     if (uploadedId && state.bucket) {
@@ -3702,39 +3828,25 @@ app.post('/api/artifacts', requireAuth, requireMongo, async (req, res, next) => 
   try {
     const body = req.body || {};
     const category = String(body.category || 'document');
-    let mimeType = String(body.mimeType || '').toLowerCase();
+    const mimeType = String(body.mimeType || '').toLowerCase();
     if (!isAllowedMimeType(mimeType)) {
       return res.status(415).json({ ok: false, error: 'unsupported_file_type' });
     }
-    let bytes = decodeArtifactBase64(body);
-    if (!artifactMimeMatchesBytes(bytes, mimeType)) {
+    const bytes = decodeArtifactBase64(body);
+    if (!artifactMimeMatchesBytes(bytes, mimeType) ||
+        (PROFILE_CATEGORIES.includes(category) && !matchesDocumentExtension(body.fileName, mimeType))) {
       return res.status(415).json({ ok: false, error: 'artifact_file_type_mismatch' });
     }
-    let uploadFileName = body.fileName;
-    // An uploaded resume photo is stored as a one-page PDF, so the
-    // applicant and PESO always see the uploaded resume as a PDF.
-    if (category === 'resume_upload' && mimeType.startsWith('image/')) {
-      try {
-        bytes = await imageToPdf(bytes);
-        mimeType = 'application/pdf';
-        uploadFileName = pdfFileName(body.fileName);
-      } catch (error) {
-        console.warn('[ARTIFACTS] Resume image could not be converted to PDF:', error?.message || error);
-        return res.status(415).json({ ok: false, error: 'invalid_resume_image',
-          message: 'This picture could not be read. Upload a clear JPG, PNG, WebP, BMP, GIF or PDF resume.' });
-      }
-    }
+    const uploadFileName = body.fileName;
     const contentSha256 = crypto.createHash('sha256').update(bytes).digest('hex');
     // A retry after a lost HTTP acknowledgement must not duplicate an already
-    // saved applicant's private resume/NSRP PDF. The content hash is computed
+    // saved applicant's private resume or NSRP file. The content hash is computed
     // on trusted server bytes; it is never used to identify a different owner.
     if (category !== 'profile_photo') {
-      const existing = await state.db.collection(BUCKET_NAME + '.files').findOne({
-        'metadata.ownerUid': req.user.uid,
-        'metadata.category': category,
-        'metadata.contentSha256': contentSha256,
-      });
-      if (existing && existing.length === bytes.length) {
+      const existing = await reusableArtifact(state.db.collection(BUCKET_NAME + '.files'),
+        req.user.uid, category, contentSha256, bytes.length);
+      if (existing) {
+        await scheduleProfileDocumentReprocess(req.user.uid, category);
         return res.json({ ok: true, artifact: artifactFromGridFs(existing),
           reused: true });
       }
@@ -3782,6 +3894,7 @@ app.post('/api/artifacts', requireAuth, requireMongo, async (req, res, next) => 
         },
       });
     }
+    await scheduleProfileDocumentReprocess(req.user.uid, category);
     return res.status(201).json({ ok: true, artifact: artifactFromGridFs(file) });
   } catch (error) {
     if (uploadedId && state.bucket) {
@@ -3912,6 +4025,22 @@ export async function persistHostedChatGptProfileDraft({ job, draft }) {
   const previousProfile = existing.aiProfile && typeof existing.aiProfile === 'object' &&
     !Array.isArray(existing.aiProfile) ? existing.aiProfile : {};
   const conflicts = Array.isArray(draft.conflicts) ? [...draft.conflicts] : [];
+  const currentDocumentIds = Array.isArray(job.documentIds) ? job.documentIds.map(String) : [];
+  const changed = async () => {
+    if (!job.persist || !currentDocumentIds.length) return false;
+    const latest = await latestProfileFiles(state.db, uid);
+    return latest.length !== currentDocumentIds.length ||
+      latest.some((file, index) => String(file._id) !== currentDocumentIds[index]);
+  };
+  const stale = () => ({
+    saved: false, jobMatching: { status: 'not_saved_documents_changed' },
+    conflicts: ['Your uploaded documents changed. Review the latest scan instead.'],
+  });
+  if (await changed()) return stale();
+  if (job.jobId && existing.lastProfileExtractionJobId === job.jobId) {
+    return { saved: true, profile: existing.aiProfile, aiMatchingExtraction: existing.aiMatchingExtraction,
+      jobMatching: { status: existing.latestAiJobMatch?.status }, conflicts: existing.profileExtractionConflicts || [] };
+  }
   const canonical = (value) => String(value || '').toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
   const singleValue = (field, label) => {
@@ -3943,7 +4072,15 @@ export async function persistHostedChatGptProfileDraft({ job, draft }) {
     .join(' ')
     .trim() || String(existing.displayName || '').trim();
 
+  for (const field of ['firstName', 'middleName', 'lastName', 'address', 'city', 'dateOfBirth',
+    'sex', 'religion', 'placeOfBirth', 'height', 'civilStatus']) {
+    profile[field] = singleValue(field, field);
+  }
   profile.fullName = singleValue('fullName', 'name') || accountName.slice(0, 250);
+  if (accountName && canonical(profile.fullName) !== canonical(accountName)) {
+    conflicts.push('Your account name was retained. Review the name on the uploaded document.');
+    profile.fullName = accountName;
+  }
   profile.professionalTitle = singleValue('professionalTitle', 'professional title');
   profile.phoneNumber = singleValue('phoneNumber', 'phone number');
   profile.bilingualBio = singleValue('bilingualBio', 'profile summary');
@@ -3984,6 +4121,13 @@ export async function persistHostedChatGptProfileDraft({ job, draft }) {
     ...(Array.isArray(draft.fieldEvidence) ? draft.fieldEvidence.map((item) => String(item.quote || '').trim()) : []),
   ].filter(Boolean).join('\n\n');
   const latestVerification = verifyProfileFacts(draft.profile, evidenceText);
+  // NSRP essentials also feed the matcher. Only promote facts grounded in the
+  // submitted evidence, never unverified values from the review draft.
+  const title = String(draft.profile.professionalTitle || '').trim();
+  const pesoFormData = mergeNsrpApplicantSuggestions(existing.pesoFormData, {
+    ...latestVerification,
+    professionalTitle: canonical(title) && canonical(evidenceText).includes(canonical(title)) ? title : '',
+  }, conflicts);
   const previousVerification = existing.aiMatchingExtraction &&
     ['verified', 'needs_review'].includes(existing.aiMatchingExtraction.status)
     ? existing.aiMatchingExtraction : {};
@@ -4053,7 +4197,7 @@ export async function persistHostedChatGptProfileDraft({ job, draft }) {
     const documents = await state.db.collection('jobPostings').find({ status: 'active' })
       .sort({ createdAt: -1 }).limit(PUBLIC_JOB_FEED_LIMIT).toArray();
     const matching = await evaluateProfileAgainstJobs({
-      profile: { ...existing, aiProfile: profile, aiMatchingExtraction },
+      profile: { ...existing, pesoFormData, aiProfile: profile, aiMatchingExtraction },
       jobs: documents,
     });
     jobMatching = {
@@ -4082,11 +4226,19 @@ export async function persistHostedChatGptProfileDraft({ job, draft }) {
       ? { updatedAt: existing.updatedAt }
       : { updatedAt: { $exists: false } }),
   };
+  if (await changed()) return stale();
+  if (job.jobId) {
+    writeFilter.lastProfileExtractionJobId = { $ne: job.jobId };
+    writeFilter.profileDocumentProcessingConsentAt = { $type: 'date' };
+  }
   const updated = await users.updateOne(
     writeFilter,
     {
       $set: {
         aiProfile: profile,
+        pesoFormData,
+        profileExtractionConflicts: [...new Set(conflicts)].slice(0, 30),
+        ...(job.jobId ? { lastProfileExtractionJobId: job.jobId } : {}),
         aiMatchingExtraction,
         aiExtractionStatus: 'completed',
         aiExtractionErrorCode: null,
@@ -4110,7 +4262,7 @@ export async function persistHostedChatGptProfileDraft({ job, draft }) {
     };
   }
 
-  return { saved: true, jobMatching, sourceReading, aiMatchingExtraction, conflicts };
+  return { saved: true, profile, jobMatching, sourceReading, aiMatchingExtraction, conflicts };
 }
 const mcpOAuthService = createJobkonekMcpOAuthService({
   env: process.env,
@@ -4143,7 +4295,45 @@ const profileDocumentHandlers = createProfileDocumentRouteHandlers({
   env: process.env,
   mcpOAuthService,
   onDraftReady: persistHostedChatGptProfileDraft,
+  scheduleBackground: (promise) => {
+    try { waitUntil(promise); } catch { promise.catch(() => {}); }
+  },
+  stopWorkerWhenIdle: async () => {
+    const workerUrl = String(process.env.PESO_CHATGPT_WORKER_URL || '').replace(/\/$/, '');
+    const workerSecret = String(process.env.PESO_CHATGPT_WORKER_SERVICE_SECRET || '');    if (!workerUrl || workerSecret.length < 32) return { stopped: false, reason: 'worker_not_configured' };
+    try {
+      const response = await fetch(workerUrl + '/api/idle-stop', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + workerSecret,
+          Accept: 'application/json',
+          ...(process.env.PESO_CHATGPT_WORKER_VERCEL_BYPASS
+            ? { 'x-vercel-protection-bypass': process.env.PESO_CHATGPT_WORKER_VERCEL_BYPASS } : {}),
+        },
+        signal: AbortSignal.timeout(15_000),
+      });
+      const result = await response.json().catch(() => ({}));
+      return response.ok ? result : { stopped: false, reason: 'worker_idle_stop_unavailable' };
+    } catch {
+      return { stopped: false, reason: 'worker_idle_stop_unavailable' };
+    }
+  },
 });
+
+export async function recoverProfileJobs() {
+  await ensureMongoForRequest();
+  return profileDocumentHandlers.recover();
+}
+
+async function scheduleProfileDocumentReprocess(uid, category) {
+  if (!PROFILE_CATEGORIES.includes(category)) return;
+  try {
+    // Wait only for durable admission, never for Sandbox readiness.
+    await profileDocumentHandlers.enqueueForUser({ uid: String(uid) });
+  } catch (error) {
+    logSafeError('[PROFILE DOCUMENTS] Automatic reprocessing could not be queued', error);
+  }
+}
 
 const handleMcpOAuth = (handler) => async (req, res, next) => {
   try {
@@ -4167,6 +4357,7 @@ app.post('/api/mcp/oauth/revoke', express.urlencoded({ extended: false, limit: '
 
 app.post('/api/ai/profile/jobs', requireAuth, requireMongo, profileDocumentHandlers.create);
 app.get('/api/ai/profile/jobs/:jobId', requireAuth, requireMongo, profileDocumentHandlers.status);
+app.get('/api/internal/ai-profile-jobs/dispatch', requireMongo, profileDocumentHandlers.dispatch);
 app.all('/api/mcp/jobkonek-profile', (req, res, next) => {
   if (syntheticProfileMcpHandler) return syntheticProfileMcpHandler(req, res);
   return requireMongo(req, res, () => profileDocumentHandlers.mcp(req, res, next));

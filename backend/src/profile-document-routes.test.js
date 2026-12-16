@@ -91,7 +91,7 @@ test('profile job route verifies ownership, category, MIME and file size before 
   await handlers.create({
     user: { uid: 'user-a' },
     body: {
-      artifactIds: [String(id)],
+      artifactIds: [String(id)], profileProcessingConsent: true,
       rawText: 'Skills: Excel' + String.fromCharCode(10) +
         'Email: hidden@example.com' + String.fromCharCode(10) +
         'Education: Senior High School',
@@ -159,4 +159,93 @@ test('MCP route fails closed when shared server secrets are absent', async () =>
   assert.equal(response.statusCode, 503);
   assert.equal(response.payload.error, 'profile_mcp_not_configured');
   assert.equal(called, false);
+});
+
+test('auto-queue requires recorded consent and follows replacements on both sides in resume-first order', async () => {
+  let consent = null;
+  const order = [];
+  const files = [];
+  const upload = (category, ownerUid = 'user-a') => {
+    const file = { _id: new ObjectId(), length: 80, metadata: { ownerUid, category, mimeType:'application/pdf' } };
+    files.unshift(file);
+    return String(file._id);
+  };
+  const db = { collection(name) {
+    if (name === 'users') return {
+      findOne: async () => ({profileDocumentProcessingConsentAt:consent}),
+      updateOne: async (query, update) => {
+        assert.equal(query.uid,'user-a');
+        consent = update.$set.profileDocumentProcessingConsentAt;
+        order.push('consent');
+        return {matchedCount:1};
+      },
+    };
+    assert.equal(name,'profileArtifacts.files');
+    const matching = filter => files.filter(f => f.metadata.ownerUid === filter['metadata.ownerUid'] &&
+      filter['metadata.category'].$in.includes(f.metadata.category));
+    return {
+      findOne:async (filter,opts) => { assert.equal(opts.sort.uploadDate,-1); return matching(filter)[0]; },
+      find:filter => ({toArray:async () => matching(filter).filter(f => filter._id.$in.some(id => id.equals(f._id)))}),
+    };
+  }};
+  const handlers = createProfileDocumentRouteHandlers({
+    getDb:()=>db,getBucket:()=>({}),env:{PESO_JOBKONEK_MCP_JOB_SECRET:JOB_SECRET},
+    onDraftReady:async()=>({}),dispatchJob:null,
+    createJob:async opts => { assert.ok(consent); order.push(opts.documentIds); return {jobId:'job'}; },
+  });
+  const resume = upload('resume_upload'), nsrp = upload('nsrp_form');
+  const user = {uid:'user-a'};
+  assert.equal(await handlers.enqueueForUser(user),null);
+  const req = {user,body:{artifactIds:[nsrp,resume,resume]}};
+  const res = responseRecorder();
+  await handlers.create(req,res);
+  assert.equal(res.statusCode,403);
+  req.body.profileProcessingConsent = true;
+  await handlers.create(req,res);
+  assert.equal(res.statusCode,202);
+  const second = upload('resume_upload');
+  upload('nsrp_form','other-user');
+  await handlers.enqueueForUser(user);
+  const revised = upload('nsrp_form');
+  await handlers.enqueueForUser(user);
+  assert.deepEqual(order,['consent',[resume,nsrp],[second,nsrp],[second,revised]]);
+  await handlers.create(req,res);
+  assert.equal(res.statusCode,409);
+});
+
+test('cron authentication is mandatory even if the scheduler is misconfigured', async () => {
+  for (const secret of ['', 'x'.repeat(32)]) {
+    const handlers = createProfileDocumentRouteHandlers({getDb:()=>assert.fail(),getBucket:()=>({}),
+      env:{CRON_SECRET:secret},onDraftReady:async()=>({})});
+    const res = responseRecorder();
+    await handlers.dispatch({headers:{authorization:'Bearer bad'}},res);
+    assert.equal(res.statusCode,401);
+  }
+});
+
+test('recovery takes the admission lock and rechecks for a job before stopping the worker', async () => {
+  let locked = false, stops = 0, newArrival = false;
+  const db = { collection(name) {
+    if (name === 'profileWorkerLocks') return {
+      async updateOne() { locked = true; return { matchedCount: 1 }; },
+      async deleteOne() { locked = false; },
+    };
+    assert.equal(name, 'aiProfileProcessingJobs');
+    return { async countDocuments() { return locked && newArrival ? 1 : 0; } };
+  } };
+  const handlers = createProfileDocumentRouteHandlers({
+    getDb: () => db, getBucket: () => ({}), onDraftReady: async () => ({}),
+    env: { CRON_SECRET: JOB_SECRET }, dispatchDueJobs: async () => ({ scanned: 0 }),
+    stopWorkerWhenIdle: async () => { assert.ok(locked); stops++; return { stopped: true }; },
+  });
+  const req = { headers: { authorization: 'Bearer ' + JOB_SECRET } };
+  const res = responseRecorder();
+  newArrival = true;
+  await handlers.dispatch(req, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(stops, 0);
+  newArrival = false;
+  await handlers.dispatch(req, res);
+  assert.equal(stops, 1);
+  assert.equal(locked, false);
 });

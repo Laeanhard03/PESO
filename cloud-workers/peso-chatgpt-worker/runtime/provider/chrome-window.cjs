@@ -9,7 +9,20 @@ const CHROME = String(process.env.PESO_CHROME_EXECUTABLE || 'google-chrome-stabl
 const ALLOWED_HOSTS = new Set(['chatgpt.com','www.chatgpt.com','auth.openai.com','auth0.openai.com','accounts.google.com','google.com','appleid.apple.com','microsoftonline.com','login.microsoftonline.com']);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 function allowedUrl(raw) {
-  try { const url = new URL(raw); return url.protocol === 'https:' && (ALLOWED_HOSTS.has(url.hostname) || url.hostname.endsWith('.google.com') || url.hostname.endsWith('.auth0.com') || url.hostname.endsWith('.openai.com')); }
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'https:' || url.username || url.password || url.port) return false;
+    // Only this project's connector and its Firebase Auth endpoints participate
+    // in operator sign-in. Never grant arbitrary Vercel or Firebase tenants.
+    // Google regional account session callback used after successful verification.
+    if (url.hostname === 'accounts.google.com.ph') return url.pathname === '/accounts/SetSID';
+    if (url.hostname === 'peso-jobkonek.vercel.app') {
+      return /^\/api\/mcp\/oauth\/(?:authorize|approve)\/?$/.test(url.pathname);
+    }
+    if (url.hostname === 'capstone-4th-year-peso-ai.firebaseapp.com') {
+      return /^\/__\/auth\/(?:handler|iframe)\/?$/.test(url.pathname);
+    }
+    return (ALLOWED_HOSTS.has(url.hostname) || url.hostname.endsWith('.google.com') || url.hostname.endsWith('.auth0.com') || url.hostname.endsWith('.openai.com')); }
   catch { return false; }
 }
 class ChromeWebContents {

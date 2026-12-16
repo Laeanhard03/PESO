@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createOrReuseProfileJob, getProfileJobForUser } from './profile-document-jobs.js';
+import { createOrReuseProfileJob, getProfileJobForUser, dispatchDueProfileJobs, dispatchProfileJobById } from './profile-document-jobs.js';
 
 const CAPABILITY_SECRET = 'profile-job-capability-secret-01234567890123456789';
 const SERVICE_SECRET = 'worker-service-secret-012345678901234567890123';
@@ -15,16 +15,23 @@ function fakeDb() {
       if (key === '$or') return value.some((part) => matches(record, part));
       if (key === '_id') return String(record._id) === String(value);
       if (value && typeof value === 'object' && !(value instanceof Date)) {
+        if ('$ne' in value) return record[key] !== value.$ne;
+        if ('$gt' in value) return record[key] > value.$gt;
         if ('$exists' in value) return (record[key] !== undefined) === value.$exists;
         if ('$lte' in value) return record[key] instanceof Date && record[key] <= value.$lte;
         if ('$lt' in value) return typeof record[key] === 'number' && record[key] < value.$lt;
         if ('$in' in value) return value.$in.includes(record[key]);
       }
       if (value instanceof Date) return record[key] instanceof Date && record[key].getTime() === value.getTime();
-      return record[key] === value;
+      return value === null ? record[key] == null : record[key] === value;
     });
   }
   const jobs = {
+    find(filter) {
+      const rows = records.filter(item => matches(item, filter));
+      return { sort() { return this; }, limit(n) { this.n = n; return this; },
+        async toArray() { return clone(rows.slice(0, this.n)); } };
+    },
     async createIndex() { return 'test-index'; },
     async findOne(filter) {
       return clone(records.find((record) => matches(record, filter)) || null);
@@ -47,130 +54,135 @@ function fakeDb() {
       return { matchedCount: 1 };
     },
   };
+  let lock;
+  const locks = {
+    async updateOne(filter, update) {
+      if (lock && lock.until > filter.until.$lte) throw Object.assign(new Error(), { code: 11000 });
+      lock = update.$set;
+      return { matchedCount: 1 };
+    },
+    async deleteOne(filter) { if (lock?.token === filter.token) lock = null; },
+  };
   return {
     records,
     collection(name) {
+      if (name === 'profileWorkerLocks') return locks;
+      if (name === 'users') return { findOne: async () => ({ profileDocumentProcessingConsentAt: new Date() }) };
       assert.equal(name, 'aiProfileProcessingJobs');
       return jobs;
     },
   };
 }
 
-test('profile jobs fail closed to a queued state when the hosted worker is not configured', async () => {
+function fixture() {
   const db = fakeDb();
-  const job = await createOrReuseProfileJob({
-    db,
-    uid: 'user-a',
-    supplementalText: 'Skills: Excel',
-    capabilitySecret: CAPABILITY_SECRET,
-    workerUrl: '',
-    workerServiceSecret: '',
-    now: () => 1_800_000_000_000,
-  });
-  assert.equal(job.status, 'queued');
-  assert.equal(db.records.length, 1);
-  assert.equal(db.records[0].safeErrorCode, 'worker_not_configured');
-});
-
-test('native-MCP profile jobs dispatch only the request ID and instructions and reuse duplicate requests', async () => {
-  const db = fakeDb();
+  let time = 1_800_000_000_000;
   const calls = [];
-  const fetchImpl = async (url, options) => {
-    calls.push({ url, options });
-    return new Response(JSON.stringify({ status: 'queued', jobId: 'job-a' }), {
-      status: 202,
-      headers: { 'content-type': 'application/json' },
-    });
+  const options = {
+    db, uid: 'user-a', supplementalText: 'Skills: Microsoft Excel',
+    documentIds: ['document-a'], persist: false, processingConsentAt: new Date(time),
+    workerUrl: 'https://worker.example/', workerServiceSecret: SERVICE_SECRET,
+    workerProtectionBypass: 'test-bypass', capabilitySecret: CAPABILITY_SECRET, now: () => time,
+    fetchImpl: async (url, request) => {
+      calls.push({url, request});
+      if (!request.body) return Response.json({status:'unknown'});
+      return Response.json({jobId: JSON.parse(request.body).jobId, status: 'queued'}, {status: 202});
+    },
   };
-  const args = {
-    db,
-    uid: 'user-a',
-    documentIds: ['document-a'],
-    supplementalText: 'NSRP employment status: employed',
-    persist: false,
-    capabilitySecret: CAPABILITY_SECRET,
-    workerUrl: 'https://worker.example/',
-    workerServiceSecret: SERVICE_SECRET,
-    workerProtectionBypass: 'worker-preview-bypass-test-secret-0123456789',
-    mcpExecutionMode: 'native_account_mcp',
-    fetchImpl,
-    now: () => 1_800_000_000_000,
-  };
-  const first = await createOrReuseProfileJob(args);
-  const second = await createOrReuseProfileJob(args);
+  return { db, options, calls, advance: ms => { time += ms; } };
+}
 
-  assert.equal(first.jobId, second.jobId);
-  assert.equal(first.status, 'processing');
+test('persist first, close frontend, then concurrent dispatchers submit one opaque job', async () => {
+  const { db, options, calls } = fixture();
+  const [a, b] = await Promise.all([createOrReuseProfileJob(options), createOrReuseProfileJob(options)]);
+  assert.equal(a.status, 'queued');
+  assert.equal(a.jobId, b.jobId);
+  assert.equal(db.records.length, 1);
+  assert.equal(calls.length, 0);
+  await Promise.all([dispatchDueProfileJobs(options), dispatchDueProfileJobs(options),
+    dispatchProfileJobById({...options, jobId:a.jobId})]);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].url, 'https://worker.example/api/jobs');
-  assert.equal(calls[0].options.headers.Authorization, 'Bearer ' + SERVICE_SECRET);
-  assert.equal(calls[0].options.headers['x-vercel-protection-bypass'], 'worker-preview-bypass-test-secret-0123456789');
-  const payload = JSON.parse(calls[0].options.body);
-  assert.equal(payload.jobId, first.jobId);
-  assert.equal(Object.hasOwn(payload, 'capabilityToken'), false);
-  assert.match(payload.instructions, /@JobKonek/);
+  assert.equal(db.records[0].dispatchAttempts, 1);
+  const { request, url } = calls[0];
+  assert.equal(url, 'https://worker.example/api/jobs');
+  assert.equal(request.headers.Authorization, 'Bearer ' + SERVICE_SECRET);
+  assert.equal(request.headers['x-vercel-protection-bypass'], 'test-bypass');
+  const payload = JSON.parse(request.body);
+  assert.deepEqual(Object.keys(payload).sort(), ['instructions','jobId']);
+  assert.equal(payload.jobId, a.jobId);
+  assert.match(payload.instructions, /PESO JobKonek Cloud Worker/);
   assert.match(payload.instructions, /jobkonek_read_profile_document_pages/);
   assert.match(payload.instructions, /Go Mini-AI input schema/);
+  assert.doesNotMatch(request.body, /Microsoft Excel|document-a|user-a/);
+  assert.equal((await getProfileJobForUser({...options, jobId:a.jobId})).status, 'processing');
+  assert.equal(calls.length, 1);
 });
 
-test('profile jobs never send applicant file capabilities to the worker', async () => {
-  const db = fakeDb();
-  let posted;
-  await createOrReuseProfileJob({
-    db,
-    uid: 'user-legacy',
-    documentIds: ['document-legacy'],
-    supplementalText: 'Synthetic NSRP facts.',
-    capabilitySecret: CAPABILITY_SECRET,
-    workerUrl: 'https://worker.example',
-    workerServiceSecret: SERVICE_SECRET,
-    mcpExecutionMode: 'worker_side_legacy',
-    fetchImpl: async (_url, options) => {
-      posted = JSON.parse(options.body);
-      return new Response(JSON.stringify({ status: 'queued' }), { status: 202 });
-    },
-    now: () => 1_800_000_000_000,
-  });
-  assert.equal(Object.hasOwn(posted, 'capabilityToken'), false);
-  assert.match(posted.instructions, /visually read the page images/i);
+test('lost ACK and expired lease recover without a poll or a second job ID', async () => {
+  const { options, db, calls, advance } = fixture();
+  const job = await createOrReuseProfileJob(options);
+  await dispatchDueProfileJobs({...options, fetchImpl:async () => { throw new Error('timeout'); }});
+  assert.equal(db.records[0].safeErrorCode, 'worker_unavailable');
+  advance(61000);
+  await dispatchDueProfileJobs(options);
+  advance(16*60_000);
+  await dispatchDueProfileJobs(options);
+  assert.deepEqual(calls.map(c => JSON.parse(c.request.body).jobId), [job.jobId,job.jobId]);
+  assert.equal(db.records[0].dispatchAttempts, 3);
 });
 
-test('concurrent duplicate profile requests claim and dispatch one worker job', async () => {
-  const db = fakeDb();
-  let dispatches = 0;
-  const args = {
-    db,
-    uid: 'user-a',
-    documentIds: ['doc-concurrent'],
-    supplementalText: 'Skills: Excel',
-    capabilitySecret: CAPABILITY_SECRET,
-    workerUrl: 'https://worker.example',
-    workerServiceSecret: SERVICE_SECRET,
-    workerProtectionBypass: 'worker-preview-bypass-test-secret-0123456789',
-    fetchImpl: async (_url, options) => {
-      dispatches++;
-      const payload = JSON.parse(options.body);
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      return new Response(JSON.stringify({ status: 'queued', jobId: payload.jobId }), {
-        status: 202,
-        headers: { 'content-type': 'application/json' },
-      });
-    },
-  };
-  const [first, second] = await Promise.all([
-    createOrReuseProfileJob(args),
-    createOrReuseProfileJob(args),
-  ]);
-  assert.equal(first.jobId, second.jobId);
-  assert.equal(db.records.length, 1);
-  assert.equal(dispatches, 1);
-  assert.equal(db.records[0].dispatchAttempts, 1);
+test('retry backoff, missing configuration and bounded exhaustion', async () => {
+  const { options, db, advance } = fixture();
+  await createOrReuseProfileJob(options);
+  await dispatchDueProfileJobs({...options,workerUrl:''});
+  assert.equal(db.records[0].safeErrorCode, 'worker_not_configured');
+  assert.equal((await dispatchDueProfileJobs(options)).scanned, 0);
+  for (let i=0; i<10; i++) {
+    advance(700_000);
+    await dispatchDueProfileJobs({...options,fetchImpl:async () => Response.json({}, {status:503})});
+  }
+  assert.equal(db.records[0].dispatchAttempts,8);
+  assert.equal(db.records[0].safeErrorCode,'dispatch_retry_limit');
+  assert.equal(db.records[0].status,'failed');
 });
+
+test('auth pauses until an explicit retry and completion without a save fails', async () => {
+  const { options, db, advance } = fixture();
+  const { jobId } = await createOrReuseProfileJob(options);
+  await dispatchDueProfileJobs({...options,fetchImpl:async () => Response.json({error:'chatgpt_login_required'}, {status:503})});
+  advance(900_000);
+  assert.equal((await dispatchDueProfileJobs(options)).scanned,0);
+  assert.equal((await getProfileJobForUser({...options,jobId})).status,'needs_authentication');
+  const fresh = await createOrReuseProfileJob({...options,retryAuthentication:true});
+  assert.notEqual(fresh.jobId, jobId);
+  await dispatchProfileJobById({...options,jobId:fresh.jobId});
+  await dispatchDueProfileJobs({...options,fetchImpl:async () => Response.json({jobId:fresh.jobId,status:'completed'})});
+  assert.equal(db.records[0].safeErrorCode,'mcp_tools_not_confirmed');
+  assert.equal(db.records[0].status,'failed');
+  db.records[0].pageTranscriptRecorded = {previous:true};
+  const retry = await createOrReuseProfileJob(options);
+  assert.notEqual(retry.jobId, jobId);
+  assert.deepEqual(db.records[0].pageTranscriptRecorded,{});
+});
+
+test('fast MCP save beats a delayed worker acknowledgement', async () => {
+  const { options, db } = fixture();
+  await createOrReuseProfileJob(options);
+  await dispatchDueProfileJobs({...options,fetchImpl:async () => {
+    assert.equal(db.records[0].status,'processing');
+    db.records[0].status='draft_ready';
+    db.records[0].progressStage='completed';
+    return Response.json({jobId:db.records[0].jobId,status:'queued'});
+  }});
+  assert.equal(db.records[0].status,'draft_ready');
+  assert.equal(db.records[0].progressStage,'completed');
+});
+
 test('profile job status cannot be read using another Firebase UID', async () => {
   const db = fakeDb();
   const job = await createOrReuseProfileJob({
     db,
-    uid: 'user-a',
+    uid: 'user-a', processingConsentAt: new Date(),
     supplementalText: 'Education: Senior High School',
     capabilitySecret: CAPABILITY_SECRET,
     workerUrl: '',
@@ -215,153 +227,72 @@ test('profile job status exposes bounded MCP execution evidence without document
   assert.doesNotMatch(JSON.stringify(result), /private-unexpected-value|must not be returned/);
 });
 
-test('worker result completed without the MCP save is marked failed instead of hanging', async () => {
-  const db = fakeDb();
-  let time = 1_800_000_000_000;
-  const capabilitySecret = CAPABILITY_SECRET;
-  const workerServiceSecret = SERVICE_SECRET;
-  const workerProtectionBypass = 'worker-preview-bypass-test-secret-0123456789';
-  const workerUrl = 'https://worker.example';
-  const initial = await createOrReuseProfileJob({
-    db,
-    uid: 'user-a',
-    supplementalText: 'Education: Senior High School',
-    capabilitySecret,
-    workerUrl,
-    workerServiceSecret,
-    workerProtectionBypass,
-    fetchImpl: async (url) => {
-      assert.equal(url, workerUrl + '/api/jobs');
-      return new Response(JSON.stringify({ status: 'queued', jobId: 'job-a' }), {
-        status: 202,
-        headers: { 'content-type': 'application/json' },
-      });
-    },
-    now: () => time,
-  });
-  assert.equal(initial.status, 'processing');
-  time += 12_000;
-
-  const reconciled = await getProfileJobForUser({
-    db,
-    uid: 'user-a',
-    jobId: initial.jobId,
-    capabilitySecret,
-    workerUrl,
-    workerServiceSecret,
-    workerProtectionBypass,
-    fetchImpl: async (url, options) => {
-      assert.ok(url.includes('/api/jobs-status?jobId='));
-      assert.equal(options.headers.Authorization, 'Bearer ' + workerServiceSecret);
-      assert.equal(options.headers['x-vercel-protection-bypass'], workerProtectionBypass);
-      return new Response(JSON.stringify({ status: 'completed', jobId: initial.jobId }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      });
-    },
-    now: () => time,
-  });
-
-  assert.equal(reconciled.status, 'failed');
-  assert.equal(reconciled.error, 'profile_draft_missing');
-});
-test('retrying the same failed profile scan creates a fresh worker job ID', async () => {
-  const db = fakeDb();
-  let dispatches = 0;
-  const args = {
-    db,
-    uid: 'user-a',
-    supplementalText: 'Skills: Excel',
-    capabilitySecret: CAPABILITY_SECRET,
-    workerUrl: 'https://worker.example',
-    workerServiceSecret: SERVICE_SECRET,
-    workerProtectionBypass: 'worker-preview-bypass-test-secret-0123456789',
-    fetchImpl: async (_url, options) => {
-      dispatches++;
-      const body = JSON.parse(options.body);
-      return new Response(JSON.stringify({ status: 'queued', jobId: body.jobId }), {
-        status: 202,
-        headers: { 'content-type': 'application/json' },
-      });
-    },
-  };
-  const first = await createOrReuseProfileJob(args);
-  db.records[0].status = 'failed';
-  db.records[0].safeErrorCode = 'worker_job_failed';
-  db.records[0].failedAt = new Date();
-
-  const second = await createOrReuseProfileJob(args);
-  assert.notEqual(second.jobId, first.jobId);
-  assert.equal(second.status, 'processing');
+test('automatic admission and retry share the latest stored pair and keep queued evidence', async () => {
+  const { options, db } = fixture();
+  const pair = { ...options, persist: true, documentIds: ['resume', 'nsrp'] };
+  const upload = await createOrReuseProfileJob({ ...pair, supplementalText: '' });
+  const retry = await createOrReuseProfileJob(pair);
+  assert.equal(upload.jobId, retry.jobId);
   assert.equal(db.records.length, 1);
-  assert.equal(dispatches, 2);
-  assert.equal(db.records[0].safeErrorCode, null);
+  assert.equal(db.records[0].supplementalText, options.supplementalText);
+  const replacement = await createOrReuseProfileJob({ ...pair, documentIds: ['resume', 'new-nsrp'] });
+  assert.notEqual(upload.jobId, replacement.jobId);
 });
 
-
-test('surfaces a ChatGPT login requirement as a recoverable profile-job state', async () => {
-  const db = fakeDb();
-  const job = await createOrReuseProfileJob({
-    db,
-    uid: 'user-auth',
-    supplementalText: 'Skills: Excel',
-    capabilitySecret: CAPABILITY_SECRET,
-    workerUrl: 'https://worker.example',
-    workerServiceSecret: SERVICE_SECRET,
-    workerProtectionBypass: 'worker-preview-bypass-test-secret-0123456789',
-    fetchImpl: async () => new Response(JSON.stringify({ error: 'chatgpt_login_required', retryable: true }), {
-      status: 503,
-      headers: { 'content-type': 'application/json' },
-    }),
+test('explicit retry restarts an unsaved persistent draft, but passive admission does not', async () => {
+  const { options, db } = fixture();
+  const pair = { ...options, persist: true, documentIds: ['resume', 'nsrp'] };
+  const first = await createOrReuseProfileJob(pair);
+  Object.assign(db.records[0], {
+    status: 'draft_ready', progressStage: 'action_required',
+    completionResult: { saved: false }, extractionDraft: { profile: {} },
+    pageTranscriptRecorded: { old: true }, saveToken: 'old-claim',
   });
-  assert.equal(job.status, 'needs_authentication');
-  assert.equal(job.retryable, true);
-  assert.equal(job.error, 'chatgpt_login_required');
-  assert.equal(db.records[0].status, 'queued');
-  assert.equal(db.records[0].safeErrorCode, 'chatgpt_login_required');
+  assert.equal((await createOrReuseProfileJob(pair)).jobId, first.jobId);
+  const retry = await createOrReuseProfileJob({ ...pair, retryAuthentication: true });
+  assert.notEqual(retry.jobId, first.jobId);
+  assert.equal(retry.status, 'queued');
+  assert.equal(db.records.length, 1);
+  assert.equal(db.records[0].completionResult, null);
+  assert.equal(db.records[0].saveToken, null);
+  assert.deepEqual(db.records[0].pageTranscriptRecorded, {});
+  assert.equal(await getProfileJobForUser({ ...pair, jobId: first.jobId }), null);
+  Object.assign(db.records[0], { status: 'draft_ready', completionResult: { saved: true } });
+  assert.equal((await createOrReuseProfileJob({ ...pair, retryAuthentication: true })).jobId, retry.jobId);
 });
 
-test('reconciles an expired ChatGPT session back to a recoverable queued state', async () => {
-  const db = fakeDb();
-  let time = 1_800_000_100_000;
-  const initial = await createOrReuseProfileJob({
-    db,
-    uid: 'user-auth-reconcile',
-    supplementalText: 'Education: Senior High School',
-    capabilitySecret: CAPABILITY_SECRET,
-    workerUrl: 'https://worker.example',
-    workerServiceSecret: SERVICE_SECRET,
-    workerProtectionBypass: 'worker-preview-bypass-test-secret-0123456789',
-    fetchImpl: async (_url, options) => {
-      assert.match(options.headers.Authorization, /^Bearer /);
-      return new Response(JSON.stringify({ status: 'queued' }), { status: 202 });
-    },
-    now: () => time,
+test('explicit retry does not rerun an accepted nonpersistent review draft', async () => {
+  const { options, db } = fixture();
+  const first = await createOrReuseProfileJob(options);
+  Object.assign(db.records[0], {
+    status: 'draft_ready', completionResult: { saved: false },
+    extractionDraft: { profile: {} },
   });
-  assert.equal(initial.status, 'processing');
-  time += 12_000;
-  const reconciled = await getProfileJobForUser({
-    db,
-    uid: 'user-auth-reconcile',
-    jobId: initial.jobId,
-    capabilitySecret: CAPABILITY_SECRET,
-    workerUrl: 'https://worker.example',
-    workerServiceSecret: SERVICE_SECRET,
-    workerProtectionBypass: 'worker-preview-bypass-test-secret-0123456789',
-    fetchImpl: async (url) => {
-      assert.ok(url.includes('/api/jobs-status?jobId='));
-      return new Response(JSON.stringify({
-        status: 'needs_authentication',
-        errorCode: 'chatgpt_login_required',
-      }), { status: 200 });
-    },
-    now: () => time,
-  });
-  assert.equal(reconciled.status, 'needs_authentication');
-  assert.equal(reconciled.retryable, true);
-  assert.equal(reconciled.error, 'chatgpt_login_required');
-  assert.equal(db.records[0].status, 'queued');
-  assert.equal(db.records[0].safeErrorCode, 'chatgpt_login_required');
-  assert.equal(db.records[0].workerLeaseUntil, null);
-  assert.ok(db.records[0].nextDispatchAt instanceof Date);
+  assert.equal((await createOrReuseProfileJob({ ...options, retryAuthentication: true })).jobId, first.jobId);
+});
+
+test('completed chat response with no audited tools is distinguished from an unfinished MCP save', async () => {
+  for (const count of [0, 3]) {
+    const { options, db } = fixture();
+    const { jobId } = await createOrReuseProfileJob(options);
+    await dispatchProfileJobById({ ...options, jobId });
+    db.records[0].mcpActivity = { toolCallCount: count };
+    await dispatchDueProfileJobs({ ...options, fetchImpl: async () =>
+      Response.json({ jobId, status: 'completed', completionObserved: true }) });
+    assert.equal(db.records[0].status, 'failed');
+    assert.equal(db.records[0].safeErrorCode, count ? 'mcp_draft_not_saved' : 'mcp_tools_not_confirmed');
+  }
+});
+
+test('duplicate completed acknowledgement does not terminate an in-flight MCP save', async () => {
+  const { options, db } = fixture();
+  const { jobId } = await createOrReuseProfileJob(options);
+  await dispatchProfileJobById({ ...options, jobId, fetchImpl: async () => {
+    db.records[0].progressStage = 'updating_profile';
+    db.records[0].mcpActivity = { toolCallCount: 5 };
+    return Response.json({ jobId, status: 'completed' });
+  } });
+  assert.equal(db.records[0].status, 'processing');
+  assert.equal(db.records[0].progressStage, 'updating_profile');
+  assert.equal(db.records[0].dispatchClaimToken, null);
 });

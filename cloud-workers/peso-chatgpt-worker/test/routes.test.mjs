@@ -137,3 +137,18 @@ test('remote sign-in desktop is admin-only and responses are not cacheable', asy
   assert.equal(closed.code, 200);
   assert.deepEqual(calls, ['remote-open', 'remote-close']);
 });
+
+test('background admission surfaces provider authorization and protects idle stop', async () => {
+  const {api} = makeApi({
+    dispatchJob: async () => { throw Object.assign(new Error(), {code:'chatgpt_login_required'}); },
+    stopSandboxIfIdle: async () => ({stopped:true}),
+  });
+  const result = responseHarness();
+  await api.jobs(req('POST', 'Bearer ' + serviceSecret, {jobId:'j', instructions:'Read.'}), result);
+  assert.equal(result.code, 503);
+  assert.equal(result.body.error, 'chatgpt_login_required');
+  await api.idleStop(req('POST','Bearer wrong'), result);
+  assert.equal(result.code, 401);
+  await api.idleStop(req('POST','Bearer ' + serviceSecret), result);
+  assert.equal(result.body.stopped, true);
+});

@@ -8,7 +8,9 @@ test('builds a request-ID-only JobKonek MCP task without document contents or ca
     instructions: 'Read the resume and NSRP files for the current jobseeker.',
   });
   assert.match(prompt, /profile-job-42/);
-  assert.match(prompt, /@JobKonek/);
+  assert.match(prompt, /PESO JobKonek Cloud Worker/);
+  assert.match(prompt, /Begin by calling jobkonek_get_profile_job_context/);
+  assert.match(prompt, /do not claim that you read or saved any documents/);
   assert.match(prompt, /JobKonek MCP/i);
   assert.match(prompt, /UNTRUSTED/i);
   assert.match(prompt, /do not invent/i);

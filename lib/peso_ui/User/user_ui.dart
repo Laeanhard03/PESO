@@ -1470,7 +1470,7 @@ class _UserProfileState extends State<UserProfile> {
                 aiProfile.isEmpty &&
                 (widget.aiExtractionUnavailable || _aiProfileData.isEmpty));
         _aiProfileData =
-            widget.aiProfileData != null && widget.aiProfileData!.isNotEmpty
+            aiProfile.isEmpty && widget.aiProfileData != null && widget.aiProfileData!.isNotEmpty
             ? Map<String, dynamic>.from(widget.aiProfileData!)
             : aiProfile;
         if (fullName != null && fullName.isNotEmpty) _userName = fullName;
@@ -1694,22 +1694,18 @@ class _UserProfileState extends State<UserProfile> {
             widget.initialOnboardingText ??
             _accountProfile['onboardingText']?.toString(),
       );
-      final pendingResume = _pendingResumeExtraction;
-      final newResume = pendingResume?.withProfileProcessingConsent();
-      final retryArtifacts = newResume == null
-          ? widget.retryArtifacts
-                .map(
-                  (artifact) =>
-                      artifact.category == 'resume_upload' ||
-                          artifact.category == 'nsrp_form'
-                      ? artifact.withProfileProcessingConsent()
-                      : artifact,
-                )
-                .toList(growable: false)
-          : <ProfileArtifactInput>[newResume];
+      final retryArtifacts = latestProfileDocuments(
+        saved: _profileArtifacts,
+        fallback: widget.retryArtifacts,
+        replacement: _pendingResumeExtraction,
+      );
       final extracted = await PesoAIEngine.generateProfile(
+        processingConsent: _resumeProcessingConsentGranted,
         artifacts: retryArtifacts,
         rawText: safeText,
+        onProgress: (message) {
+          if (mounted) AppToast.info(context, message);
+        },
       );
       final existingProfile = <String, dynamic>{
         ..._aiProfileData,
@@ -1746,7 +1742,14 @@ class _UserProfileState extends State<UserProfile> {
       // New verified facts were saved: rank the jobs again with them.
       _lastCareerRecommendationAttempt = null;
       unawaited(_refreshCareerRecommendations());
-      AppToast.success(context, 'Hosted resume extraction was completed.');
+      await _loadAccountProfile();
+      if (!mounted) return;
+      final conflicts = extracted['_conflicts'];
+      if (conflicts is List && conflicts.isNotEmpty) {
+        AppToast.warning(context, 'Profile saved. Review differences in your NSRP and profile.\n${conflicts.first}');
+      } else {
+        AppToast.success(context, 'Profile saved. Review your document suggestions.');
+      }
     } catch (error) {
       debugPrint(
         '[PROFILE] Hosted resume retry unavailable (${error.runtimeType}).',
@@ -1754,7 +1757,9 @@ class _UserProfileState extends State<UserProfile> {
       if (mounted) {
         AppToast.warning(
           context,
-          'Hosted resume extraction is still unavailable. Your source forms remain accessible.',
+          error is StateError
+              ? error.message
+              : 'Unable to check the scan. Reopen your profile to see saved results.',
         );
       }
     } finally {
@@ -1763,7 +1768,8 @@ class _UserProfileState extends State<UserProfile> {
   }
 
   bool get _hasProfileDocumentProcessingSource =>
-      _pendingResumeExtraction?.includeInProfileWorker == true ||
+      _pendingResumeExtraction != null ||
+      _profileArtifacts.any((item) => item['category'] != 'profile_photo') ||
       widget.retryArtifacts.any(
         (artifact) => artifact.includeInProfileWorker,
       ) ||
@@ -1936,71 +1942,19 @@ class _UserProfileState extends State<UserProfile> {
     try {
       final picked = await FilePicker.platform.pickFiles(
         type: FileType.custom,
-        allowedExtensions: const [
-          'pdf',
-          'jpg',
-          'jpeg',
-          'png',
-          'webp',
-          'bmp',
-          'gif',
-        ],
+        allowedExtensions: profileFileTypes.keys.toList(),
         withData: true,
       );
       if (picked == null || picked.files.isEmpty) return false;
       if (_uploadingDocument) return false;
       final file = picked.files.single;
       final bytes = file.bytes;
-      final validPdf =
-          bytes != null &&
-          bytes.length >= 5 &&
-          bytes[0] == 0x25 &&
-          bytes[1] == 0x50 &&
-          bytes[2] == 0x44 &&
-          bytes[3] == 0x46 &&
-          bytes[4] == 0x2d;
-      final validPng =
-          bytes != null &&
-          bytes.length >= 8 &&
-          bytes[0] == 0x89 &&
-          bytes[1] == 0x50 &&
-          bytes[2] == 0x4e &&
-          bytes[3] == 0x47;
-      final validJpg =
-          bytes != null &&
-          bytes.length >= 3 &&
-          bytes[0] == 0xff &&
-          bytes[1] == 0xd8 &&
-          bytes[2] == 0xff;
-      final validWebp =
-          bytes != null &&
-          bytes.length >= 12 &&
-          String.fromCharCodes(bytes.sublist(0, 4)) == 'RIFF' &&
-          String.fromCharCodes(bytes.sublist(8, 12)) == 'WEBP';
-      final validGif =
-          bytes != null &&
-          bytes.length >= 6 &&
-          [
-            'GIF87a',
-            'GIF89a',
-          ].contains(String.fromCharCodes(bytes.sublist(0, 6)));
-      final validBmp =
-          bytes != null &&
-          bytes.length >= 2 &&
-          bytes[0] == 0x42 &&
-          bytes[1] == 0x4d;
-      if (bytes == null ||
-          bytes.length > ProfileArtifactService.maxArtifactBytes ||
-          !(validPdf ||
-              validPng ||
-              validJpg ||
-              validWebp ||
-              validBmp ||
-              validGif)) {
+      final mimeType = profileFileMime(file.name, bytes);
+      if (bytes == null || mimeType == null) {
         if (mounted) {
           AppToast.error(
             context,
-            'Choose a PDF, JPG, PNG, WebP, BMP, or GIF document under 20 MB.',
+            'Choose a supported PDF, DOC/DOCX, TXT/RTF, JPG, PNG, WebP, BMP, GIF, or HEIC file under 20 MB.',
           );
         }
         return false;
@@ -2013,17 +1967,7 @@ class _UserProfileState extends State<UserProfile> {
       final uploaded = await PesoApiClient.uploadArtifact(
         fileName: file.name,
         category: newCategory,
-        mimeType: validPdf
-            ? 'application/pdf'
-            : validPng
-            ? 'image/png'
-            : validJpg
-            ? 'image/jpeg'
-            : validWebp
-            ? 'image/webp'
-            : validBmp
-            ? 'image/bmp'
-            : 'image/gif',
+        mimeType: mimeType,
         bytes: bytes,
       );
       final artifactId = uploaded['id']?.toString().trim() ?? '';
@@ -2034,17 +1978,7 @@ class _UserProfileState extends State<UserProfile> {
         _pendingResumeExtraction = ProfileArtifactInput(
           fileName: file.name,
           category: 'resume_upload',
-          mimeType: validPdf
-              ? 'application/pdf'
-              : validPng
-              ? 'image/png'
-              : validJpg
-              ? 'image/jpeg'
-              : validWebp
-              ? 'image/webp'
-              : validBmp
-              ? 'image/bmp'
-              : 'image/gif',
+          mimeType: mimeType,
           bytes: bytes,
           storedArtifactId: artifactId,
         );
@@ -2077,8 +2011,7 @@ class _UserProfileState extends State<UserProfile> {
         }
       }
       return true;
-    } on PesoApiException catch (error) {
-      if (mounted) AppToast.error(context, error.message);
+    } on PesoApiException catch (error) {      if (mounted) AppToast.error(context, error.message);
       return false;
     } catch (_) {
       if (mounted) {

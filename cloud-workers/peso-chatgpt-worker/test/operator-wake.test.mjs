@@ -116,7 +116,7 @@ test('concurrent manager wake checks coalesce into one named Sandbox resume/boot
   };
   const manager = createSandboxManager({
     Sandbox: {
-      async getOrCreate(options) {
+      async get(options) {
         sandboxCalls++;
         await options.onResume(sandbox);
         return sandbox;

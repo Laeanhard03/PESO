@@ -20,8 +20,8 @@ test('opens an admin remote desktop with a one-time high-entropy credential and 
     thinkingEnabled: false, busy: false, ready: false, queueDepth: 0,
   };
   const manager = createSandboxManager({
-    Sandbox: { async getOrCreate(options) {
-      await options.onCreate(sandbox);
+    Sandbox: { async get(options) {
+      await options.onResume(sandbox);
       return sandbox;
     } },
     Drive: { async getOrCreate() { return { name: 'profile-drive' }; } },

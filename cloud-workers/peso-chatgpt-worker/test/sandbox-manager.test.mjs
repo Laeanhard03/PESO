@@ -16,42 +16,52 @@ const readyFetch = async () => ({ ok: true, status: 200, async json() {
 } });
 const noOpBootstrap = async () => {};
 
-test('creates one persistent named Sandbox and stores Chrome user data in its snapshot filesystem', async () => {
-  const calls = { sandbox: [], fresh: 0, resume: 0 };
-  const sandbox = fakeSandbox();
-  const Sandbox = { async getOrCreate(options) {
-    calls.sandbox.push(options);
-    await options.onCreate(sandbox);
-    return sandbox;
-  } };
+test('concurrent cold callers resume only the named sandbox and retain one snapshot', async () => {
+  const calls = [];
+  const updates = [];
+  const sandbox = { ...fakeSandbox(), update: async opts => updates.push(opts) };
   const manager = createSandboxManager({
-    Sandbox,
-    env: { WORKER_CONTROL_SECRET: secret, WORKER_SANDBOX_NAME: 'peso-chatgpt', WORKER_PROFILE_DRIVE: 'legacy-drive-setting-is-ignored' },
-    fetchImpl: readyFetch,
-    bootstrapFresh: async (_instance, options) => { calls.fresh++; calls.freshOptions = options; },
-    bootstrapResume: async () => { calls.resume++; },
-    sleep: async () => {},
+    Sandbox: { async get(options) { calls.push(options); return sandbox; } },
+    env: { WORKER_CONTROL_SECRET: secret }, fetchImpl: readyFetch,
+    bootstrapFresh: assert.fail, bootstrapResume: noOpBootstrap,
   });
-  const result = await manager.ensureWorkerReady();
-  assert.equal(calls.sandbox.length, 1);
-  assert.equal(calls.sandbox[0].name, 'peso-chatgpt');
-  assert.equal(calls.sandbox[0].region, 'sin1');
-  assert.equal(calls.sandbox[0].persistent, true);
-  assert.deepEqual(calls.sandbox[0].ports, [3099, 6080]);
-  assert.equal(calls.sandbox[0].mounts, undefined);
-  assert.equal(calls.sandbox[0].snapshotExpiration, 604800000);
-  assert.deepEqual(calls.sandbox[0].keepLastSnapshots, { count: 1, expiration: 604800000, deleteEvicted: true });
-  assert.equal(manager.config.profileStorage, 'sandbox-snapshot');
-  assert.equal(calls.fresh, 1);
-  assert.equal(Object.hasOwn(calls.freshOptions, 'jobkonekMcpUrl'), false);
-  assert.equal(calls.resume, 0);
-  assert.equal(result.status.ready, true);
+  await Promise.all([manager.ensureWorkerReady(), manager.ensureWorkerReady()]);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].name, 'peso-chatgpt-worker');
+  assert.equal(calls[0].resume, true);
+  assert.equal(calls[0].onCreate, undefined);
+  assert.deepEqual(updates, [{ snapshotExpiration: 0,
+    keepLastSnapshots: { count: 1, expiration: 0, deleteEvicted: true } }]);
+});
+
+test('passive status and idle checks never resume, and busy or uncertain workers are preserved', async () => {
+  let state = 'stopped', depth = 1, stops = 0;
+  const sandbox = { ...fakeSandbox(), currentSession: () => ({status: state}), stop: async () => stops++ };
+  const manager = createSandboxManager({
+    Sandbox: { async get(options) { assert.equal(options.resume, false); return sandbox; } },
+    env: { WORKER_CONTROL_SECRET: secret }, bootstrapFresh: assert.fail, bootstrapResume: assert.fail,
+    fetchImpl: async url => Response.json(url.endsWith('/health') ?
+      { ready: true, busy: false, queueDepth: depth } : { jobId:'j', status:'running' }),
+  });
+  assert.equal((await manager.getJobStatus('j')).workerAvailable, false);
+  assert.equal((await manager.stopSandboxIfIdle()).stopped, false);
+  state = 'running';
+  assert.equal((await manager.getJobStatus('j')).status, 'running');
+  assert.equal((await manager.stopSandboxIfIdle()).stopped, false);
+  depth = 0;
+  sandbox.runCommand = async () => ({ exitCode: 1 });
+  assert.equal((await manager.stopSandboxIfIdle()).reason, 'operator_session_active');
+  sandbox.runCommand = async () => { throw new Error('unavailable'); };
+  assert.equal((await manager.stopSandboxIfIdle()).stopped, false);
+  sandbox.runCommand = async () => ({ exitCode: 0 });
+  assert.equal((await manager.stopSandboxIfIdle()).stopped, true);
+  assert.equal(stops, 1);
 });
 
 test('restarts provider processes after an existing Sandbox resumes', async () => {
   const calls = { resume: 0 };
   const sandbox = fakeSandbox();
-  const Sandbox = { async getOrCreate(options) {
+  const Sandbox = { async get(options) {
     await options.onResume(sandbox);
     return sandbox;
   } };
@@ -71,7 +81,7 @@ test('restarts provider processes after an existing Sandbox resumes', async () =
 test('dispatches only after the hosted ChatGPT session is ready and forwards the scoped job', async () => {
   const sandbox = fakeSandbox();
   const seen = [];
-  const Sandbox = { async getOrCreate(options) { await options.onCreate(sandbox); return sandbox; } };
+  const Sandbox = { async get(options) { return sandbox; } };
   const fetchImpl = async (url, init = {}) => {
     seen.push({ url: String(url), init });
     if (String(url).endsWith('/health')) {
@@ -104,7 +114,7 @@ test('does not dispatch when ChatGPT is logged out or Thinking is unavailable', 
   const sandbox = fakeSandbox();
   let jobPosted = false;
   const manager = createSandboxManager({
-    Sandbox: { async getOrCreate(options) { await options.onCreate(sandbox); return sandbox; } },
+    Sandbox: { async get(options) { return sandbox; } },
     env: { WORKER_CONTROL_SECRET: secret },
     fetchImpl: async (url) => {
       if (String(url).endsWith('/health')) {
@@ -124,4 +134,21 @@ test('does not dispatch when ChatGPT is logged out or Thinking is unavailable', 
     jobId: 'profile-2', instructions: 'Read.'
   }), /not ready/i);
   assert.equal(jobPosted, false);
+});
+
+test('retention policy rejection does not prevent recovery of the existing browser', async () => {
+  let resumes = 0;
+  const manager = createSandboxManager({
+    Sandbox: { async get({ name, resume, onResume }) {
+      assert.equal(name, 'peso-chatgpt-worker');
+      assert.equal(resume, true);
+      const instance = { ...fakeSandbox(), update: async () => { throw new Error('retention unavailable'); } };
+      await onResume(instance);
+      return instance;
+    } },
+    env: { WORKER_CONTROL_SECRET: secret }, fetchImpl: readyFetch,
+    bootstrapFresh: assert.fail, bootstrapResume: async () => { resumes++; },
+  });
+  await manager.ensureWorkerReady();
+  assert.equal(resumes, 1);
 });

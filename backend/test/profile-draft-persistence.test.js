@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { persistHostedChatGptProfileDraft, state } from '../server.js';
 
-function makeDatabase({ updatedAt, matchedCount = 1 } = {}) {
+function makeDatabase({ updatedAt, matchedCount = 1, replaced = false } = {}) {
   const writes = [];
   const existing = {
     uid: 'profile-owner-a',
@@ -33,6 +33,14 @@ function makeDatabase({ updatedAt, matchedCount = 1 } = {}) {
 
   const db = {
     collection(name) {
+      if (name === 'profileArtifacts.files') {
+        return { async findOne(filter, { sort }) {
+          assert.equal(filter['metadata.ownerUid'], existing.uid);
+          assert.deepEqual(sort, { uploadDate: -1, _id: -1 });
+          return filter['metadata.category'].$in.includes('resume_upload')
+            ? { _id: replaced ? '64b000000000000000000003' : '64b000000000000000000001' } : null;
+        } };
+      }
       if (name === 'users') {
         return {
           async findOne(filter) {
@@ -170,4 +178,30 @@ test('stale profile version returns a reviewable draft without saving or attachi
   } finally {
     state.db = previousDb;
   }
+});
+
+test('replaced artifact prevents an outdated profile and match write', async t => {
+  const previous = state.db;
+  t.after(() => { state.db = previous; });
+  const fixture = makeDatabase({ replaced: true });
+  state.db = fixture.db;
+  const result = await persistHostedChatGptProfileDraft({
+    job: { uid: fixture.existing.uid, persist: true, documentIds: ['64b000000000000000000001'] }, draft,
+  });
+  assert.equal(result.saved, false);
+  assert.equal(result.jobMatching.status, 'not_saved_documents_changed');
+  assert.deepEqual(fixture.writes, []);
+});
+
+test('unsupported draft claims cannot enter Go through the NSRP form', async t => {
+  const previous = state.db;
+  t.after(() => { state.db = previous; });
+  const fixture = makeDatabase();
+  state.db = fixture.db;
+  await persistHostedChatGptProfileDraft({
+    job: { uid: fixture.existing.uid, persist: true, documentIds: ['64b000000000000000000001'] },
+    draft: { ...draft, profile: { skills: ['Quantum optics'], professionalTitle: 'Surgeon' } },
+  });
+  assert.equal(fixture.existing.pesoFormData.applicantEssentials.skills, undefined);
+  assert.equal(fixture.existing.pesoFormData.applicantEssentials.preferredOccupation, undefined);
 });

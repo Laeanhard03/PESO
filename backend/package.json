@@ -18,15 +18,20 @@
     "@modelcontextprotocol/sdk": "1.32.2",
     "@napi-rs/canvas": "1.0.11",
     "@vercel/functions": "^4.0.0",
+    "@vercel/queue": "0.12.0",
     "dotenv": "^16.6.1",
     "express": "^5.1.0",
     "firebase-admin": "13.10.0",
+    "heic-convert": "2.1.0",
+    "mammoth": "1.13.1",
     "mongodb": "7.10.0",
     "nodemailer": "^10.2.1",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "4.10.38",
     "tesseract.js": "7.0.0",
-    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+    "word-extractor": "1.0.4",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+    "yauzl": "3.4.0"
   },
   "overrides": {
     "jwks-rsa": "3.2.0",

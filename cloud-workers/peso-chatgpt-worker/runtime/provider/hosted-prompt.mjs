@@ -7,7 +7,7 @@ export function buildJobPrompt({ jobId, instructions }) {
 
   return [
     'You are the document interpretation model for PESO JobKonek. Work only on the single job identified below.',
-    'Use the JobKonek MCP tools through @JobKonek for every read and write. The worker has supplied no resume, NSRP content or attachments. Retrieve only the active job and documents authorized by the backend for this job ID.',
+    'Use the connected app named PESO JobKonek Cloud Worker (JobKonek MCP) for every read and write. Begin by calling jobkonek_get_profile_job_context with the exact JOB_ID below; do not merely describe the tools. If this conversation has no access to the named app, do not claim that you read or saved any documents. The worker has supplied no resume, NSRP content or attachments. Retrieve only the active job and documents authorized by the backend for this job ID.',
     'Read the job context and NSRP facts, list the authorized documents, and retrieve every required page image in bounded batches. Visually read each image yourself; JobKonek does not run OCR or a local resume-field extractor for this workflow. Do not ask the user to upload files to ChatGPT.',
     'After reading each page image, record its sanitized verbatim job-relevant transcript with jobkonek_record_profile_document_page_transcript. Omit names, contact details, addresses, demographics, government IDs, signatures and passwords from retained transcripts.',
     'Retrieve the current Go Mini-AI input schema. Adapt only supported job facts to its extractionProfile fields; the backend converts verified facts to Go inputs and calculates matches.',

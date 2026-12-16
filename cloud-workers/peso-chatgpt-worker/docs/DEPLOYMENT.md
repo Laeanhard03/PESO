@@ -2,31 +2,34 @@
 
 **Status:** Native JobKonek OAuth/MCP support is implemented. The persistent worker sandbox and ChatGPT account connector exist; a fresh end-to-end resume/NSRP extraction still needs verification against the deployed build.
 
-This project is the hosted execution side of the no-OpenAI-API ChatGPT document-reading design. It reuses the existing authenticated Electron ChatGPT browser bridge, but it does not copy a local browser profile, cookie, ChatGPT credential, or bridge key.
+This project is the hosted execution side of the no-OpenAI-API ChatGPT document-reading design. It reuses the existing authenticated ChatGPT browser bridge, but it does not copy a local browser profile, cookie, ChatGPT credential, or bridge key.
 
 ## Architecture
 
 - **Project 1 — JobKonek:** Existing Flutter website/backend, MongoDB/GridFS, Firebase authentication, Go Mini-AI, and its implemented JobKonek MCP endpoint at /api/mcp/jobkonek-profile, plus authenticated profile-job create/status routes.
-- **Project 2 — peso-chatgpt-worker:** This project. Vercel Functions authenticate JobKonek service requests and create/resume the named Sandbox.
-- **Vercel Sandbox:** Runs Xvfb + Electron + the existing ChatGPT web controller. The named persistent Sandbox filesystem holds the new remote ChatGPT browser profile and is retained in its automatic snapshot. No Vercel Drive is used.
-- **ChatGPT:** Runs through the owner-authorized ChatGPT website session in Electron. It is not called with an OpenAI API key.
+- **Project 2 — peso-chatgpt-worker:** This project. Vercel Functions authenticate JobKonek service requests and resume the existing named Sandbox.
+- **Vercel Sandbox:** Runs Xvfb + Chrome + the existing ChatGPT web controller. The named persistent Sandbox filesystem holds the new remote ChatGPT browser profile and is retained in its automatic snapshot. No Vercel Drive is used.
+- **ChatGPT:** Runs through the owner-authorized ChatGPT website session in Chrome. It is not called with an OpenAI API key.
 - **JobKonek MCP:** The worker's ChatGPT account must have the JobKonek custom MCP server at `https://JOBKONEK_API_HOST/api/mcp/jobkonek-profile`, configured with OAuth and authorized by an active PESO administrator account. OAuth uses authorization code + PKCE and the `profile:process` scope. Each tool call must name an active JobKonek profile job; the backend resolves its owner and exact document list from MongoDB before reading anything. ChatGPT receives page images and reads them directly; this profile flow does not use OCR or a local resume-field extractor.
 
 ## Request flow
 
-1. A jobseeker uploads a resume/NSRP/certificates through Flutter or the website. JobKonek stores the originals in the user's private GridFS records and creates a durable job in the JobKonek database.
-2. Flutter calls the Firebase-authenticated /api/ai/profile/jobs endpoint; JobKonek validates document ownership/category/MIME/size and stores a durable MongoDB job. It dispatches only the job ID and instructions to this worker; documents are retrieved through the account-authorized native MCP connector.
-3. The worker creates/resumes the named Sandbox, restarts Xvfb/Electron after every session start and checks health.
-4. The ChatGPT session reads the job's documents through JobKonek MCP tools, in bounded page/image batches.
-5. ChatGPT submits a structured extraction draft with field-level source evidence and conflicts through the JobKonek MCP tool.
-6. JobKonek validates and stores the draft under the matching user. Confirmed profile data is not silently overwritten.
-7. Go Mini-AI reads the validated/confirmed profile data and adapts matching/career recommendations.
+1. JobKonek stores original applicant files in private GridFS. A persisted scan requires recorded consent. A preview authorizes one scan only. Replacements use the newest owner-scoped resume followed by the newest NSRP Form 1.
+2. The app returns a durable MongoDB job ID before contacting the worker. A background dispatch sends only that ID and instructions. Status requests are passive.
+3. The worker resumes the existing named Sandbox and starts the browser services in its configured profile. A missing or expired browser snapshot may require the owner to sign in again.
+4. ChatGPT reads the page images through MCP and returns job-relevant transcripts and citations. The backend validates the pages, citations, current documents, consent and owner before committing the profile and Go results together.
+5. Verify the job's page reads, transcript calls, accepted draft, saved flag and persisted owner profile. The fixed Preview smoke fixture has persistence disabled.
 
-The JobKonek database remains the source of truth for the durable queue and user records. The worker gateway's in-memory map is only a session-local transport/status convenience.
+## Recovery and operator checks
+
+- Configure the encrypted production CRON_SECRET on the app. Its daily Cron scan is a fallback. The profile-document-recovery Queue uses delayed, coalesced messages and MongoDB dispatcher leases. Confirm queue delivery and Cron authorization on the selected Vercel team before rollout.
+- Use the existing protected worker Preview for operator sign-in. Verify the connector in the Sandbox profile, then close the viewer. If Google redirects fail, check the project-specific Firebase Auth handler and iframe paths in the browser navigation policy. Do not log OAuth URLs, credentials or the viewer response.
+- The worker requests retention of one non-expiring snapshot. Check the actual policy after resume. A sandbox_retention_update_failed event requires operator review.
+- When no active work remains, the dispatcher calls the service-authenticated /api/idle-stop endpoint. It checks passive health and the viewer marker before stopping the Sandbox. Test an idle stop followed by a new synthetic request.
 
 ## Vercel project setup
 
-Create a separate Vercel project from the existing GitHub repository:
+Use the existing worker project and its linked Sandbox.
 
 - Repository: `Laeanhard03/PESO`
 - Project name: `peso-chatgpt-worker`

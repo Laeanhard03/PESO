@@ -160,8 +160,12 @@ export function createSyntheticWorkerSmokeHandler({
                 worker: last,
               });
             }
-            return send(res, 200, {
-              ok: true,
+            // This fixture runs without persistence. A browser reply by
+            // itself cannot attest to a tool call or a saved profile.
+            return send(res, 502, {
+              ok: false,
+              error: 'synthetic_profile_save_unverified',
+              profileSaveVerified: false,
               syntheticOnly: true,
               completionObserved: last.completionObserved,
               jobId: job.jobId,

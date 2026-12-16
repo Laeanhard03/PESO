@@ -183,7 +183,7 @@ test('native account-side MCP mode sends only job ID and instructions and never 
     assert.equal(prompts.length, 1);
     assert.match(prompts[0], /JOB_ID: native-mcp-synthetic-1/);
     assert.match(prompts[0], /TASK_INSTRUCTIONS_JSON:/);
-    assert.match(prompts[0], /@JobKonek/);
+    assert.match(prompts[0], /PESO JobKonek Cloud Worker/);
     assert.doesNotMatch(prompts[0], /synthetic-resume-private-canary|REDACTED_MCP_EVIDENCE_JSON|base64|data:image/i);
 
     const capRejected = await fetch(base + '/v1/jobs', {

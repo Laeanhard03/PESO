@@ -48,6 +48,7 @@ function syntheticState(now) {
     documentIds: [SYNTHETIC_DOCUMENT_ID],
     supplementalText: 'Education: Synthetic Senior High School\nTraining: TESDA Cookery NC II\nSkills: Microsoft Excel',
     persist: false,
+    processingConsentAt: new Date(now()),
     status: 'processing',
     expiresAt: new Date(now() + 60 * 60 * 1000),
     pagesReadCount: 0,
@@ -70,6 +71,7 @@ function syntheticState(now) {
 
   const db = {
     collection(name) {
+      if (name === 'users') return { findOne: async ({ uid }) => uid === job.uid ? { uid } : null };
       if (name === 'aiProfileProcessingJobs') {
         return {
           async findOne(filter = {}) {
@@ -88,6 +90,7 @@ function syntheticState(now) {
             if (filter.expiresAt?.$gt && job.expiresAt.getTime() <= new Date(filter.expiresAt.$gt).getTime()) return { matchedCount: 0 };
             if (Array.isArray(filter.$or)) {
               const any = filter.$or.some((condition) => {
+                if ('saveUntil' in condition) return !job.saveUntil || (condition.saveUntil?.$lte >= job.saveUntil);
                 if (condition.pagesReadCount?.$exists === false) return job.pagesReadCount == null;
                 if (Number.isFinite(condition.pagesReadCount?.$lt)) return Number(job.pagesReadCount || 0) < condition.pagesReadCount.$lt;
                 return false;

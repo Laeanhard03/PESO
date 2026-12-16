@@ -18,7 +18,7 @@ const env = {
   PESO_CHATGPT_WORKER_VERCEL_BYPASS: 'worker-preview-bypass-secret-for-tests-012345',
 };
 
-test('synthetic worker smoke verifies protected native ChatGPT dispatch and observed completion', async () => {
+test('synthetic worker smoke distinguishes a browser reply from an accepted profile save', async () => {
   const calls = [];
   const handler = createSyntheticWorkerSmokeHandler({
     env,
@@ -42,8 +42,10 @@ test('synthetic worker smoke verifies protected native ChatGPT dispatch and obse
   });
   const res = recorder();
   await handler({ method: 'GET' }, res);
-  assert.equal(res.statusCode, 200);
-  assert.equal(res.payload.ok, true);
+  assert.equal(res.statusCode, 502);
+  assert.equal(res.payload.ok, false);
+  assert.equal(res.payload.profileSaveVerified, false);
+  assert.equal(res.payload.error, 'synthetic_profile_save_unverified');
   assert.equal(res.payload.syntheticOnly, true);
   assert.equal(res.payload.completionObserved, true);
   assert.equal(res.payload.worker.completionObserved, true);
@@ -108,7 +110,7 @@ test('synthetic dispatch timeout is bounded and surfaced without raw error text'
     });
     const res = recorder();
     await handler({ method: 'GET' }, res);
-    assert.equal(res.statusCode, 200);
+    assert.equal(res.statusCode, 502);
     assert.deepEqual(timeouts, [5000, 25000, 4000]);
   } finally {
     AbortSignal.timeout = originalTimeout;

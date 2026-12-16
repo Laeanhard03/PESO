@@ -1,5 +1,5 @@
 'use strict';
-const { BrowserWindow, session } = require('./chrome-window.cjs');
+const { BrowserWindow, session, allowedUrl } = require('./chrome-window.cjs');
 const { ensureThinkingMode } = require('./thinking-mode.cjs');
 const { extractChatGPTMessages } = require('./message-extraction.cjs');
 const { composerIsReady } = require('./composer-readiness.cjs');
@@ -8,16 +8,9 @@ const { insertTextInChunks } = require('./text-insertion.cjs');
 const { prepareComposer, clearGeneratedComposerDraft, submitComposerText } = require('./composer-actions.cjs');
 const CHATGPT_URL = 'https://chatgpt.com/';
 const PARTITION = 'persist:peso-jobkonek-chatgpt';
-const ALLOWED_HOSTS = new Set(['chatgpt.com','www.chatgpt.com','auth.openai.com','auth0.openai.com','accounts.google.com','appleid.apple.com','microsoftonline.com','login.microsoftonline.com']);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const normalize = (value) => String(value || '').replace(/\s+/g, ' ').trim();
 
-function allowedUrl(raw) {
-  try {
-    const url = new URL(raw);
-    return url.protocol === 'https:' && (ALLOWED_HOSTS.has(url.hostname) || url.hostname.endsWith('.auth0.com') || url.hostname.endsWith('.openai.com'));
-  } catch { return false; }
-}
 function inspectChatGPTPage(isComposerReady) {
   const visible = (el) => {
     if (!el) return false;

@@ -11,6 +11,7 @@ void main() {
     var requestRawText = '';
 
     final extracted = await PesoAIEngine.generateProfile(
+      processingConsent: true,
       artifacts: [
         ProfileArtifactInput(
           fileName: 'resume.png',
@@ -69,6 +70,7 @@ void main() {
     var dispatched = false;
     await expectLater(
       PesoAIEngine.generateProfile(
+        processingConsent: true,
         artifacts: [
           ProfileArtifactInput(
             fileName: 'resume.pdf',
@@ -86,5 +88,52 @@ void main() {
       throwsA(isA<StateError>()),
     );
     expect(dispatched, isFalse);
+  });
+
+  test('reject short HEIC or HEIF headers without reading out of bounds', () {
+    final header = Uint8List.fromList([0, 0, 0, 16, ...'ftypheic'.codeUnits, 0, 0, 0, 0]);
+    for (var length = 0; length < 16; length++) {
+      expect(profileFileMime('scan.heic', header.sublist(0, length)), isNull);
+    }
+    expect(profileFileMime('scan.HEIC', header), 'image/heic');
+    expect(profileFileMime('scan.heif', Uint8List(16)), isNull);
+  });
+
+  test('replacement keeps the other latest document and deduplicates IDs', () {
+    final saved = [
+      for (final category in ['resume_upload', 'nsrp_form'])
+        for (final version in [1, 3, 2])
+          {'id': '$category-$version', 'category': category, 'uploadedAt': version},
+    ];
+    ProfileArtifactInput replacement(String kind) => ProfileArtifactInput(
+      fileName: 'replacement.pdf', category: kind, mimeType: 'application/pdf',
+      bytes: Uint8List(0), storedArtifactId: 'new',
+    );
+    for (final kind in ['resume_upload', 'nsrp_form']) {
+      final result = latestProfileDocuments(saved: saved,
+        fallback: [replacement(kind)], replacement: replacement(kind));
+      expect(result.map((e) => e.storedArtifactId), kind == 'resume_upload'
+        ? ['new', 'nsrp_form-3'] : ['resume_upload-3', 'new']);
+    }
+  });
+
+  test('raw text also requires explicit consent', () async {
+    var dispatched = false;
+    await expectLater(PesoAIEngine.generateProfile(
+      artifacts: const [], rawText: 'Synthetic evidence',
+      createJob: ({required rawText, required artifactIds, required persist}) async {
+        dispatched = true;
+        return <String, dynamic>{};
+      },
+    ), throwsStateError);
+    expect(dispatched, isFalse);
+  });
+
+  test('a review draft without a persisted result is not a saved profile', () async {
+    await expectLater(PesoAIEngine.generateProfile(
+      processingConsent: true, artifacts: const [], rawText: 'Synthetic evidence',
+      createJob: ({required rawText, required artifactIds, required persist}) async =>
+        {'job': {'jobId': 'test', 'status': 'draft_ready', 'saved': false, 'profile': {}}},
+    ), throwsA(isA<StateError>().having((e) => e.message, 'message', contains('not saved'))));
   });
 }

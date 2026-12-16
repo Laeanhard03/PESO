@@ -29,6 +29,8 @@ void main() {
   ) async {
     await openConsent(tester);
     expect(find.textContaining('RA 10173'), findsWidgets);
+    expect(find.textContaining('For this preview'), findsOneWidget);
+    expect(find.textContaining('when either is replaced'), findsOneWidget);
     expect(find.textContaining('height or civil status'), findsOneWidget);
     expect(
       find.textContaining('page images are shown to ChatGPT'),
@@ -97,6 +99,8 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
 
+    expect(find.textContaining('For this preview'), findsNothing);
+    expect(find.textContaining('when either is replaced'), findsOneWidget);
     expect(
       find.textContaining(
         'saves extracted resume details to your profile for job recommendations',

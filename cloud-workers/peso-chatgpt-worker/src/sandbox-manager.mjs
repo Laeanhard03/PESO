@@ -2,8 +2,6 @@ import { randomBytes } from 'node:crypto';
 import { getHostedRuntimeConfig } from './runtime-config.mjs';
 
 const DEFAULT_REGION = 'sin1';
-const DEFAULT_BOOTSTRAP_PORTS = Object.freeze([3099, 6080]);
-const DEFAULT_TIMEOUT_MS = 45 * 60 * 1000;
 const DEFAULT_HEALTH_ATTEMPTS = 30;
 const DEFAULT_HEALTH_DELAY_MS = 1_000;
 const REMOTE_DESKTOP_USERNAME = 'jobkonek-admin';
@@ -97,7 +95,7 @@ export function createSandboxManager({
   healthAttempts = DEFAULT_HEALTH_ATTEMPTS,
   healthDelayMs = DEFAULT_HEALTH_DELAY_MS,
 } = {}) {
-  if (!Sandbox || typeof Sandbox.getOrCreate !== 'function') {
+  if (!Sandbox || typeof Sandbox.get !== 'function') {
     throw new TypeError('The Vercel Sandbox SDK is required.');
   }
   if (typeof fetchImpl !== 'function') throw new TypeError('fetchImpl is required.');
@@ -115,11 +113,12 @@ export function createSandboxManager({
   if (!sandboxName || !region) throw new TypeError('Worker Sandbox name and region are required.');
 
   let managerFlight = null;
+  const dispatchFlights = new Map();
   let activeSandbox = null;
   let lastReadyStatus = null;
   let lastWorkerUrl = null;
 
-async function waitForProcess(sandbox) {
+  async function waitForProcess(sandbox) {
     const waitStartedAt = Date.now();
     console.info(JSON.stringify({ event: 'sandbox_process_health_wait_started', sandboxName, attempts: healthAttempts }));
     const workerUrl = sandbox.domain(runtime.port);
@@ -250,42 +249,46 @@ async function waitForProcess(sandbox) {
     if (managerFlight) return managerFlight;
 
     managerFlight = (async () => {
-      const getOrCreateStartedAt = Date.now();
-      console.info(JSON.stringify({ event: 'sandbox_get_or_create_started', sandboxName, region }));
-      const sandbox = await Sandbox.getOrCreate({
+      const started = Date.now();
+      // A missing worker is an operator issue. Never provision a substitute
+      // with a blank browser profile or select another ChatGPT account.
+      const sandbox = await Sandbox.get({
         name: sandboxName,
-        image: 'vercel/sandbox/universal',
-        region,
-        resources: { vcpus: 2 },
-        timeout: DEFAULT_TIMEOUT_MS,
-        persistent: true,
-        snapshotExpiration: 604800000,
-        keepLastSnapshots: { count: 1, expiration: 604800000, deleteEvicted: true },
-        ports: [...DEFAULT_BOOTSTRAP_PORTS],
         resume: true,
-        onCreate: async (instance) => bootstrapFresh(instance, {
-          controlSecret,
-          profileDir: runtime.profileDir,
-          userDataDir: runtime.userDataDir,
-          host: runtime.host,
-          port: runtime.port,
-          display: runtime.display,
-        }),
         onResume: async (instance) => {
           const resumeStartedAt = Date.now();
           console.info(JSON.stringify({ event: 'sandbox_on_resume_started' }));
-          await bootstrapResume(instance, {
+          const options = {
             controlSecret,
             profileDir: runtime.profileDir,
             userDataDir: runtime.userDataDir,
             host: runtime.host,
             port: runtime.port,
             display: runtime.display,
-          });
+          };
+          try {
+            await bootstrapResume(instance, options);
+          } catch (error) {
+            if (![error.code, error.message].includes('chatgpt_worker_snapshot_missing_chrome')) throw error;
+            await bootstrapFresh(instance, options);
+          }
           console.info(JSON.stringify({ event: 'sandbox_on_resume_completed', elapsedMs: Date.now() - resumeStartedAt }));
         },
       });
-      console.info(JSON.stringify({ event: 'sandbox_get_or_create_completed', elapsedMs: Date.now() - getOrCreateStartedAt }));
+      // Apply retention to the existing worker, including its next stopped session.
+      if (typeof sandbox.update === 'function' && (sandbox.snapshotExpiration !== 0 ||
+          sandbox.keepLastSnapshots?.count !== 1 || sandbox.keepLastSnapshots?.expiration !== 0)) {
+        try {
+          await sandbox.update({
+            snapshotExpiration: 0,
+            keepLastSnapshots: { count: 1, expiration: 0, deleteEvicted: true },
+          });
+        } catch {
+          // An unsupported retention policy must not disable a healthy worker.
+          console.warn(JSON.stringify({ event: 'sandbox_retention_update_failed' }));
+        }
+      }
+      console.info(JSON.stringify({ event: 'sandbox_retrieved', elapsedMs: Date.now() - started }));
 
       return waitForProcess(sandbox);
     })();
@@ -313,7 +316,7 @@ async function waitForProcess(sandbox) {
     return requireOk(response, 'Hosted ChatGPT worker control action failed');
   }
 
-  async function dispatchJob({ jobId, instructions } = {}) {
+  async function runDispatchJob({ jobId, instructions } = {}) {
     const normalizedJobId = String(jobId || '').trim();
     const normalizedInstructions = String(instructions || '').trim();
     if (!normalizedJobId || !normalizedInstructions) {
@@ -346,10 +349,26 @@ async function waitForProcess(sandbox) {
     return payload;
   }
 
+  async function dispatchJob({ jobId, instructions } = {}) {
+    const normalizedJobId = String(jobId || '').trim();
+    if (!normalizedJobId) throw new TypeError('jobId is required.');
+    if (dispatchFlights.has(normalizedJobId)) return dispatchFlights.get(normalizedJobId);
+    const flight = runDispatchJob({ jobId: normalizedJobId, instructions });
+    dispatchFlights.set(normalizedJobId, flight);
+    try { return await flight; }
+    finally {
+      if (dispatchFlights.get(normalizedJobId) === flight) dispatchFlights.delete(normalizedJobId);
+    }
+  }
+
   async function getJobStatus(jobId) {
     const normalizedJobId = String(jobId || "").trim();
     if (!/^[A-Za-z0-9._-]{1,128}$/.test(normalizedJobId)) throw new TypeError("jobId is invalid.");
-    const { workerUrl } = await ensureSandboxRunning();
+    // Only inspect the existing session. A new function instance may have
+    // no process-local state. Never run a Sandbox command from a status read.
+    const running = await passiveSession();
+    if (!running) return { jobId: normalizedJobId, status: 'unknown', workerAvailable: false };
+    const workerUrl = running.domain(runtime.port);
     const baseUrl = workerUrl.endsWith("/") ? workerUrl.slice(0, -1) : workerUrl;
     const response = await fetchImpl(baseUrl + "/v1/jobs/" + encodeURIComponent(normalizedJobId), {
       method: "GET",
@@ -364,6 +383,47 @@ async function waitForProcess(sandbox) {
       throw error;
     }
     return payload;
+  }
+
+  async function passiveSession() {
+    const sandbox = await Sandbox.get({ name: sandboxName, resume: false });
+    try {
+      return sandbox.currentSession().status === 'running' ? sandbox : null;
+    } catch { return null; }
+  }
+
+  async function stopSandboxIfIdle() {
+    if (managerFlight || dispatchFlights.size) return { stopped: false, reason: 'worker_has_activity' };
+    const sandbox = await passiveSession();
+    if (!sandbox) return { stopped: false, reason: 'sandbox_not_running' };
+    const workerUrl = sandbox.domain(runtime.port);
+    let health;
+    try {
+      const response = await fetchImpl(workerUrl.replace(/\/$/, '') + '/health', {
+        method: 'GET',
+        headers: { Accept: 'application/json', Authorization: 'Bearer ' + controlSecret },
+        signal: AbortSignal.timeout(5_000),
+      });
+      if (!response.ok) return { stopped: false, reason: 'worker_health_unavailable' };
+      health = await parseJson(response);
+    } catch { return { stopped: false, reason: 'worker_health_unavailable' }; }
+    if (health?.queueDepth !== 0 || health?.busy === true || health?.ready !== true) {
+      return { stopped: false, reason: 'worker_has_activity' };
+    }
+    // A viewer can belong to another function while the composer is idle.
+    try {
+      const check = await sandbox.runCommand({
+        cmd: 'test', args: ['!', '-s', '/dev/shm/peso-chatgpt-websockify.pid'],
+      });
+      if (check.exitCode !== 0) return { stopped: false, reason: 'operator_session_active' };
+    } catch { return { stopped: false, reason: 'operator_session_unknown' }; }
+    await sandbox.stop();
+    if (activeSandbox) {
+      activeSandbox = null;
+      lastWorkerUrl = null;
+      lastReadyStatus = null;
+    }
+    return { stopped: true, reason: 'idle' };
   }
   async function openRemoteDesktopSession() {
     const { sandbox, workerUrl } = await ensureSandboxRunning();
@@ -432,6 +492,7 @@ async function waitForProcess(sandbox) {
     ensureWorkerReady,
     dispatchJob,
     getJobStatus,
+    stopSandboxIfIdle,
     openRemoteDesktopSession,
     closeRemoteDesktopSession,
     getLastStatus: () => lastReadyStatus,
@@ -439,6 +500,7 @@ async function waitForProcess(sandbox) {
     config: Object.freeze({
       sandboxName,
       profileStorage: 'sandbox-snapshot',
+      snapshotRetention: 'indefinite; keep one latest snapshot',
       region,
       profileDir: runtime.profileDir,
       workerPort: runtime.port,

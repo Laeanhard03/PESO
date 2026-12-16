@@ -384,6 +384,7 @@ class PesoApiClient {
     required String rawText,
     required List<String> artifactIds,
     bool persist = true,
+    bool profileProcessingConsent = false,
   }) => _request(
     'POST',
     '/api/ai/profile/jobs',
@@ -391,6 +392,7 @@ class PesoApiClient {
       'rawText': rawText,
       'artifactIds': artifactIds,
       'persist': persist,
+      'profileProcessingConsent': profileProcessingConsent,
     },
     timeout: const Duration(seconds: 60),
   );
@@ -472,7 +474,7 @@ class PesoApiClient {
       throw const PesoApiException(
         statusCode: 413,
         code: 'artifact_size_limit',
-        message: 'Choose a non-empty PDF/JPG/PNG file no larger than 20 MB.',
+        message: 'Choose a supported PDF, Office document, text file, or image under 20 MB.',
       );
     }
 
@@ -1320,9 +1322,14 @@ class PesoApiClient {
 
   static Future<Map<String, dynamic>> adminListFacebookJobs({
     String status = 'all',
+    String search = '',
   }) => _request(
     'GET',
-    '/api/admin/facebook/jobs?status=${Uri.encodeQueryComponent(status)}',
+    '/api/admin/facebook/jobs',
+    query: <String, String>{
+      'status': status.trim(),
+      if (search.trim().isNotEmpty) 'q': search.trim(),
+    },
     timeout: const Duration(seconds: 30),
   );
 
@@ -1605,8 +1612,7 @@ class PesoApiClient {
   }) => _request(
     'PATCH',
     '/api/admin/users/${Uri.encodeComponent(uid)}/status',
-    body: <String, dynamic>{'disabled': disabled},
-  );
+    body: <String, dynamic>{'disabled': disabled},  );
 
   static Future<Map<String, dynamic>> adminPromoteUser(String uid) => _request(
     'PATCH',

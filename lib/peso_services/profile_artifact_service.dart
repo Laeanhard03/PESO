@@ -150,11 +150,18 @@ class ProfileArtifactService {
 
   static bool _isAllowedMimeType(String mimeType) => const {
     'application/pdf',
+    'application/msword',
+    'application/rtf',
+    'text/rtf',
+    'text/plain',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     'image/jpeg',
     'image/png',
     'image/webp',
     'image/bmp',
     'image/gif',
+    'image/heic',
+    'image/heif',
   }.contains(mimeType.toLowerCase());
 
   static String _safeFileName(String value) {

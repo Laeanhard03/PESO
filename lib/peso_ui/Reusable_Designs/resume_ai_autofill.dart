@@ -113,6 +113,7 @@ Future<ResumeAutofillResult> readResumeForNsrpAutofill(
     } else {
       extracted = hostedProfileReader == null
           ? await PesoAIEngine.generateProfile(
+              processingConsent: true,
               artifacts: prepared,
               rawText: rawText,
               persist: false,
@@ -180,7 +181,9 @@ Future<ResumeAutofillResult?> readSavedResumeForNsrpAutofill(
 
   candidates.sort((left, right) => timestamp(right).compareTo(timestamp(left)));
 
-  const supportedMimeTypes = <String>{
+  final supportedMimeTypes = <String>{
+    ...profileFileTypes.values,
+    'text/rtf',
     'application/pdf',
     'image/jpeg',
     'image/png',
@@ -201,15 +204,7 @@ Future<ResumeAutofillResult?> readSavedResumeForNsrpAutofill(
     var mimeType = record['mimeType']?.toString().trim().toLowerCase() ?? '';
     if (!supportedMimeTypes.contains(mimeType)) {
       final extension = fileName.split('.').last.toLowerCase();
-      mimeType = switch (extension) {
-        'pdf' => 'application/pdf',
-        'jpg' || 'jpeg' => 'image/jpeg',
-        'png' => 'image/png',
-        'webp' => 'image/webp',
-        'bmp' => 'image/bmp',
-        'gif' => 'image/gif',
-        _ => '',
-      };
+      mimeType = profileFileTypes[extension] ?? '';
     }
     if (!supportedMimeTypes.contains(mimeType)) continue;
 
@@ -265,40 +260,33 @@ class _ResumeProcessingConsentDialog extends StatelessWidget {
               const SizedBox(height: 12),
               point(
                 Icons.description_outlined,
-                'Your selected resume and NSRP documents are stored in your '
-                'private PESO account and their page images are shown to '
-                'ChatGPT through JobKonek’s hosted worker and private document '
-                'tools. This sends the full page image for processing; visible '
-                'personal details may be present. The worker is instructed not '
-                'to return government ID numbers. Review all suggestions before '
-                'saving.',
+                'Your resume document may already be stored in your private '
+                'PESO account. JobKonek stores new uploads there too. Resume '
+                'and NSRP page images are shown to ChatGPT through JobKonek. '
+                'This sends the full page image for processing, including visible '
+                'personal details. The worker is instructed not to return government ID numbers.',
               ),
               point(
                 Icons.lock_outline_rounded,
-                'If your resume states your birthday, place of birth, sex, '
-                'religion, height or civil status, these are also filled in. '
-                'They are sensitive personal information under RA 10173 and '
-                'are taken only when written on the resume, never guessed.',
+                'If shown on the page, your birth date, place of birth, sex, '
+                'religion, height or civil status may appear as editable suggestions. '
+                'These details are excluded from job matching.',
               ),
               point(
                 Icons.edit_note_rounded,
                 profileWillBeSaved
-                    ? 'The resume document may already be stored in your PESO '
-                          'documents. This profile retry saves extracted resume '
-                          'details to your profile for job recommendations. '
-                          'NSRP form suggestions are separate and are not '
-                          'submitted automatically; review and save them yourself.'
-                    : 'The resume document may already be stored in your PESO '
-                          'documents. Extracted suggestions are not saved to '
-                          'your NSRP form or profile yet. Review and correct '
-                          'each suggestion before saving.',
+                    ? 'JobKonek saves extracted resume details to your profile for job recommendations. '
+                      'NSRP form suggestions are separate and are not submitted automatically. '
+                      'Review saved suggestions and any differences before submitting your form.'
+                    : 'For this preview, suggestions are not saved to your NSRP form or profile. '
+                      'You can review and edit them before saving your profile.',
               ),
               point(
                 Icons.shield_outlined,
-                'JobKonek does not use OCR for this workflow. ChatGPT may '
-                'misread scans or unusual layouts, and ID numbers (TIN, SSS, '
-                'PhilHealth and similar) are excluded from saved extraction '
-                'results. You can say no and fill in the form yourself.',
+                'Once you save your profile with processing enabled, JobKonek '
+                'automatically reads your latest resume and NSRP when either is '
+                'replaced and refreshes your job matches. ChatGPT can make mistakes. '
+                'You can decline and fill in the form yourself.',
               ),
             ],
           ),

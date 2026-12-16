@@ -104,12 +104,12 @@ export function createWorkerApi({ manager, env = process.env } = {}) {
       }
 
       try {
-        const accepted = await manager.dispatchJob({ jobId, instructions });
+        // The app already returned the Mongo job ID. Wait only for gateway
+        // admission so authentication failures reach the durable dispatcher.
+        // The Sandbox processes the admitted job in the background.
+        const admitted = await manager.dispatchJob({ jobId, instructions });
         return send(res, 202, {
-          ok: true,
-          jobId,
-          status: String(accepted?.status || 'queued'),
-          duplicate: accepted?.duplicate === true,
+          ok: true, jobId, status: admitted.status, duplicate: admitted.duplicate === true,
         });
       } catch (error) {
         const code = String(error?.code || '');
@@ -119,6 +119,19 @@ export function createWorkerApi({ manager, env = process.env } = {}) {
           return send(res, 503, { error: code, retryable: true });
         }
         return send(res, 503, { error: 'job_dispatch_failed', retryable: true });
+      }
+    },
+
+    async idleStop(req, res) {
+      if (req.method !== 'POST') return methodNotAllowed(res, 'POST');
+      if (!authorized(req, env, 'WORKER_SERVICE_SECRET')) {
+        return send(res, 401, { error: 'unauthorized' });
+      }
+      try {
+        const result = await manager.stopSandboxIfIdle();
+        return send(res, 200, { ok: true, ...result });
+      } catch {
+        return send(res, 503, { error: 'worker_idle_stop_failed', retryable: true });
       }
     },
 

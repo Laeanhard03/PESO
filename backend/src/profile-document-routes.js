@@ -1,27 +1,29 @@
 import { ObjectId } from 'mongodb';
+import { timingSafeEqual } from 'node:crypto';
 import { MAX_ARTIFACT_BYTES, isAllowedMimeType } from './security.js';
 import {
   createJobkonekProfileMcpHandler,
 } from './jobkonek-profile-mcp.js';
 import {
   createOrReuseProfileJob,
+  dispatchDueProfileJobs,
+  dispatchProfileJobById,
   getProfileJobForUser,
+  withWorkerLock,
 } from './profile-document-jobs.js';
 
-const PROFILE_DOCUMENT_CATEGORIES = Object.freeze([
-  'resume_upload',
-  'resume_pdf',
-  'resume',
-  'legacy_resume',
-  'nsrp_form',
-  'nsrp_pdf',
-  'nsrp',
-  'peso_form',
-  'employment_form',
-  'legacy_nsrp_form',
-]);
+import {
+  ACTIVE_OWNER, PROFILE_CATEGORIES as PROFILE_DOCUMENT_CATEGORIES,
+  latestProfileFiles, hasProcessingConsent,
+} from './profile-document-scope.js';
+
 const MAX_DOCUMENTS = 8;
 const MAX_SUPPLEMENTAL_TEXT = 120_000;
+
+function supportedFile(file) {
+  return isAllowedMimeType(file.metadata?.mimeType || file.contentType) &&
+    Number.isSafeInteger(file.length) && file.length > 0 && file.length <= MAX_ARTIFACT_BYTES;
+}
 
 function send(res, status, payload) {
   if (typeof res.setHeader === 'function') {
@@ -73,6 +75,10 @@ export function createProfileDocumentRouteHandlers({
   fetchImpl = globalThis.fetch,
   createJob = createOrReuseProfileJob,
   getJob = getProfileJobForUser,
+  dispatchJob = dispatchProfileJobById,
+  dispatchDueJobs = dispatchDueProfileJobs,
+  stopWorkerWhenIdle = null,
+  scheduleBackground = (promise) => { void promise.catch(() => {}); },
   createMcpHandler = createJobkonekProfileMcpHandler,
   mcpOAuthService,
   onDraftReady,
@@ -84,6 +90,29 @@ export function createProfileDocumentRouteHandlers({
     throw new TypeError('A profile-draft completion callback is required.');
   }
 
+  function scheduleJobDispatch(db, uid, jobId) {
+    if (!jobId || typeof dispatchJob !== 'function') return;
+    // The monitor has an independent lifetime even if this invocation ends.
+    if (env.VERCEL_ENV === 'production') {
+      const monitor = import('./profile-recovery-queue.js').then(m => m.scheduleRecovery())
+        .catch(() => console.warn('[profile-jobs] queue publish failed, daily scan remains enabled'));
+      scheduleBackground(monitor);
+    }
+    const pending = Promise.resolve().then(() => dispatchJob({
+      db,
+      uid,
+      jobId,
+      capabilitySecret: env.PESO_JOBKONEK_MCP_JOB_SECRET,
+      workerUrl: env.PESO_CHATGPT_WORKER_URL,
+      workerServiceSecret: env.PESO_CHATGPT_WORKER_SERVICE_SECRET,
+      workerProtectionBypass: env.PESO_CHATGPT_WORKER_VERCEL_BYPASS,
+      fetchImpl,
+      now,
+    }));
+    const observed = pending.catch(() => console.warn('[profile-jobs] dispatch deferred to recovery'));
+    try { scheduleBackground(observed); } catch { /* The durable job is already queued. */ }
+  }
+
   async function create(req, res, next) {
     try {
       const uid = String(req.user?.uid || '').trim();
@@ -91,7 +120,7 @@ export function createProfileDocumentRouteHandlers({
 
       const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body)
         ? req.body : {};
-      const documentIds = normalizedIds(body.artifactIds);
+      let documentIds = normalizedIds(body.artifactIds);
       const supplementalText = sanitizeSupplementalProfileEvidence(body.rawText);
       const persist = body.persist !== false;
 
@@ -134,19 +163,31 @@ export function createProfileDocumentRouteHandlers({
         return send(res, 503, { error: 'profile_worker_not_configured' });
       }
 
+      if (persist && documentIds.length) {
+        const latest = await latestProfileFiles(db, uid);
+        if (!latest.length || documentIds.some(id => !latest.some(file => String(file._id) === id))) {
+          return send(res, 409, { error: 'documents_changed' });
+        }
+        if (!latest.every(supportedFile)) return send(res, 415, { error: 'unsupported_profile_document_type' });
+        documentIds = latest.map(file => String(file._id));
+      }
+      const processingConsentAt = new Date(now());
+      if (body.profileProcessingConsent === true && persist) {
+        const consent = await db.collection('users').updateOne({ uid, ...ACTIVE_OWNER }, {
+          $set: { profileDocumentProcessingConsentAt: processingConsentAt,
+            profileDocumentProcessingConsentVersion: '2026-12' },
+        });
+        if (!consent.matchedCount) return send(res, 403, { error: 'profile_owner_unavailable' });
+      } else if (body.profileProcessingConsent !== true && !(await hasProcessingConsent(db, uid))) {
+        return send(res, 403, { error: 'processing_consent_required' });
+      }
+      // Preview consent authorizes only this job, never automatic future processing.
       const job = await createJob({
-        db,
-        uid,
-        documentIds,
-        supplementalText,
-        persist,
+        db, uid, documentIds, supplementalText, persist, processingConsentAt, retryAuthentication: true,
         capabilitySecret: env.PESO_JOBKONEK_MCP_JOB_SECRET,
-        workerUrl: env.PESO_CHATGPT_WORKER_URL,
-        workerServiceSecret: env.PESO_CHATGPT_WORKER_SERVICE_SECRET,
-        workerProtectionBypass: env.PESO_CHATGPT_WORKER_VERCEL_BYPASS,
-        fetchImpl,
-        now,
+        workerProtectionBypass: env.PESO_CHATGPT_WORKER_VERCEL_BYPASS, now,
       });
+      scheduleJobDispatch(db, uid, job?.jobId);
       return send(res, 202, { job });
     } catch (error) {
       if (typeof next === 'function') return next(error);
@@ -181,6 +222,60 @@ export function createProfileDocumentRouteHandlers({
     }
   }
 
+  async function enqueueForUser({ uid }) {
+    const db = getDb();
+    if (!uid || !db || !(await hasProcessingConsent(db, uid))) return null;
+    const files = await latestProfileFiles(db, uid);
+    if (!files.length || !files.every(supportedFile)) return null;
+    const job = await createJob({
+      db, uid, documentIds: files.map(file => String(file._id)),
+      processingConsentAt: new Date(now()), persist: true,
+      capabilitySecret: env.PESO_JOBKONEK_MCP_JOB_SECRET, now,
+    });
+    scheduleJobDispatch(db, uid, job?.jobId);
+    return job;
+  }
+
+  async function recover() {
+    const db = getDb();
+    if (!db) throw new Error('mongodb_not_ready');
+    const result = await dispatchDueJobs({
+      db, capabilitySecret: env.PESO_JOBKONEK_MCP_JOB_SECRET,
+      workerUrl: env.PESO_CHATGPT_WORKER_URL,
+      workerServiceSecret: env.PESO_CHATGPT_WORKER_SERVICE_SECRET,
+      workerProtectionBypass: env.PESO_CHATGPT_WORKER_VERCEL_BYPASS, fetchImpl, now,
+    });
+    const activeCount = () => db.collection('aiProfileProcessingJobs').countDocuments({
+      expiresAt: { $gt: new Date(now()) },
+      $or: [{ status: 'processing' }, { status: 'queued', safeErrorCode: { $ne: 'chatgpt_login_required' } }],
+    });
+    const activeWork = await activeCount();
+    const idleStop = !activeWork && stopWorkerWhenIdle
+      ? await withWorkerLock(db, now, async () => await activeCount() ? null : stopWorkerWhenIdle())
+      : null;
+    return { result, activeWork, idleStop };
+  }
+
+  async function dispatch(req, res, next) {
+    try {
+      const configured = String(env.CRON_SECRET || '');
+      const bearer = /^Bearer\s+([^\s]+)$/i.exec(String(req.headers?.authorization || ''))?.[1] || '';
+      const left = Buffer.from(bearer);
+      const right = Buffer.from(configured);
+      const authorized = configured.length >= 32 && left.length === right.length && timingSafeEqual(left, right);
+      if (!authorized) return send(res, 401, { error: 'unauthorized' });
+      const result = await recover();
+      if (result.activeWork && env.VERCEL_ENV === 'production') {
+        const { scheduleRecovery } = await import('./profile-recovery-queue.js');
+        await scheduleRecovery();
+      }
+      return send(res, 200, result);
+    } catch (error) {
+      if (typeof next === 'function') return next(error);
+      return send(res, 503, { error: 'profile_job_dispatch_failed' });
+    }
+  }
+
   async function mcp(req, res, next) {
     try {
       const sharedToken = String(env.JOBKONEK_MCP_SHARED_TOKEN || '');
@@ -207,7 +302,7 @@ export function createProfileDocumentRouteHandlers({
     }
   }
 
-  return Object.freeze({ create, status, mcp });
+  return Object.freeze({ create, status, dispatch, recover, enqueueForUser, mcp });
 }
 
 export const PROFILE_DOCUMENT_CATEGORIES_FOR_AI = PROFILE_DOCUMENT_CATEGORIES;

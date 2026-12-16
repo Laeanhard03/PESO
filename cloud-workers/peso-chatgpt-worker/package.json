@@ -1,15 +1,21 @@
 {
-    "dependencies":  {
-                         "@vercel/sandbox":  "4.0.0"
-                     },
-    "name":  "peso-jobkonek-chatgpt-sandbox-worker",
-    "private":  true,
-    "type":  "module",
-    "engines":  {
-                    "node":  "\u003e=22"
-                },
-    "scripts":  {
-                    "check":  "node --check src/auth.mjs \u0026\u0026 node --check src/worker-gateway.mjs \u0026\u0026 node --check src/hosted-prompt.mjs \u0026\u0026 node --check src/runtime-config.mjs \u0026\u0026 node --check src/routes.mjs \u0026\u0026 node --check src/sandbox-manager.mjs \u0026\u0026 node --check src/sandbox-bootstrap.mjs \u0026\u0026 node --check src/operator-wake.mjs \u0026\u0026 node --check src/operator-remote-desktop.mjs \u0026\u0026 node --check api/operator-wake.mjs \u0026\u0026 node --check api/operator-remote-login.mjs \u0026\u0026 node --check api/operator-remote-login-close.mjs \u0026\u0026 node --check src/worker-runtime.mjs \u0026\u0026 node --check api/health.mjs \u0026\u0026 node --check api/wake.mjs \u0026\u0026 node --check api/jobs.mjs \u0026\u0026 node --check api/jobs-status.mjs \u0026\u0026 node --check api/remote-login.mjs \u0026\u0026 node --check api/remote-login-close.mjs \u0026\u0026 node --check runtime/provider/main.cjs \u0026\u0026 node --check runtime/provider/hosted-controller.cjs \u0026\u0026 node --check runtime/provider/chrome-window.cjs \u0026\u0026 node --check runtime/provider/runtime-config.mjs \u0026\u0026 node --check src/jobkonek-mcp-client.mjs \u0026\u0026 node --check runtime/provider/jobkonek-mcp-client.mjs \u0026\u0026 node --check runtime/provider/worker-gateway.mjs",
-                    "test":  "node --test"
-                }
+  "dependencies": {
+    "@vercel/functions": "4.0.0",
+    "@vercel/sandbox": "4.0.0"
+  },
+  "name": "peso-jobkonek-chatgpt-sandbox-worker",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "check": "node --check src/auth.mjs && node --check src/worker-gateway.mjs && node --check src/hosted-prompt.mjs && node --check src/runtime-config.mjs && node --check src/routes.mjs && node --check src/sandbox-manager.mjs && node --check src/sandbox-bootstrap.mjs && node --check src/operator-wake.mjs && node --check src/operator-remote-desktop.mjs && node --check api/operator-wake.mjs && node --check api/operator-remote-login.mjs && node --check api/operator-remote-login-close.mjs && node --check src/worker-runtime.mjs && node --check api/health.mjs && node --check api/wake.mjs && node --check api/jobs.mjs && node --check api/jobs-status.mjs && node --check api/idle-stop.mjs && node --check api/remote-login.mjs && node --check api/remote-login-close.mjs && node --check runtime/provider/main.cjs && node --check runtime/provider/hosted-controller.cjs && node --check runtime/provider/chrome-window.cjs && node --check runtime/provider/runtime-config.mjs && node --check src/jobkonek-mcp-client.mjs && node --check runtime/provider/jobkonek-mcp-client.mjs && node --check runtime/provider/worker-gateway.mjs",
+    "test": "node --test"
+  },
+  "overrides": {
+    "@vercel/cli-config@0.3.1": {
+      "zod": "4.6.7"
+    }
+  }
 }

@@ -7,6 +7,10 @@
                     "sin1"
                 ],
     "functions":  {
+                    "api/jobs.mjs":  {
+                                        "maxDuration":  300,
+                                        "includeFiles":  "runtime/provider/**"
+                                    },
                       "api/*.mjs":  {
                                         "maxDuration":  60,
                                         "includeFiles":  "runtime/provider/**"

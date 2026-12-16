@@ -30,13 +30,23 @@ class PesoAIEngine {
     required List<ProfileArtifactInput> artifacts,
     String? rawText,
     bool persist = true,
+    bool processingConsent = false,
+    void Function(String)? onProgress,
     @visibleForTesting ProfileJobCreateRequest? createJob,
     @visibleForTesting ProfileJobStatusRequest? getJob,
   }) async {
+    if (!processingConsent) {
+      throw StateError('Please confirm permission to read your documents first.');
+    }
     final supplementalText = rawText?.trim() ?? '';
     final processingArtifacts = artifacts
         .where((item) => item.canBeProcessedByProfileWorker)
-        .toList();
+        .toList()
+      ..sort((left, right) {
+        final leftRank = left.category == 'resume_upload' ? 0 : 1;
+        final rightRank = right.category == 'resume_upload' ? 0 : 1;
+        return leftRank - rightRank;
+      });
 
     if (supplementalText.isEmpty && processingArtifacts.isEmpty) {
       throw StateError(
@@ -69,17 +79,21 @@ class PesoAIEngine {
           'The uploaded document has no secure JobKonek storage reference.',
         );
       }
-      documentIds.add(storedId);
+      if (!documentIds.contains(storedId)) documentIds.add(storedId);
     }
 
     debugPrint(
       '[PESO AI] Queuing hosted ChatGPT profile scan (${documentIds.length} stored document(s)).',
     );
-    final created = await (createJob ?? PesoApiClient.createProfileJob)(
-      rawText: supplementalText,
-      artifactIds: documentIds,
-      persist: persist,
-    );
+    final creator = createJob;
+    final created = creator != null
+        ? await creator(rawText: supplementalText, artifactIds: documentIds, persist: persist)
+        : await PesoApiClient.createProfileJob(
+            rawText: supplementalText,
+            artifactIds: documentIds,
+            persist: persist,
+            profileProcessingConsent: processingConsent,
+          );
     var job = created['job'] is Map
         ? Map<String, dynamic>.from(created['job'] as Map)
         : <String, dynamic>{};
@@ -104,8 +118,26 @@ class PesoAIEngine {
 
     final stopwatch = Stopwatch()..start();
     var pollIndex = 0;
+    String? lastStage;
     while (stopwatch.elapsed < _jobTimeout) {
+      final stage = job['progressStage']?.toString() ?? job['status']?.toString();
+      if (stage != lastStage) {
+        lastStage = stage;
+        final message = const <String, String>{
+          'queued': 'Scan queued. You can close JobKonek and return later.',
+          'starting_worker': 'Starting the document reader…',
+          'reading_resume': 'Reading your resume…',
+          'reading_nsrp': 'Reading NSRP Form 1…',
+          'validating': 'Checking sources and evidence…',
+          'updating_profile': 'Updating your profile and job matches…',
+          'action_required': 'Your scan needs attention.',
+        }[stage];
+        if (message != null) onProgress?.call(message);
+      }
       if (job['status'] == 'draft_ready') {
+        if (persist && job['saved'] != true) {
+          throw StateError('Profile not saved. Review your latest documents and retry the scan.');
+        }
         final rawProfile = job['profile'];
         if (rawProfile is! Map) {
           throw StateError('ChatGPT returned an invalid profile extraction.');
@@ -142,13 +174,19 @@ class PesoAIEngine {
       if (job['status'] == 'failed') {
         final failureCode =
             job['error']?.toString() ?? 'profile_extraction_failed';
+        if (failureCode == 'mcp_tools_not_confirmed') {
+          throw StateError('The document reader replied without verified JobKonek MCP access. Your original documents are safe; retry after the connected app is available to the worker.');
+        }
+        if (failureCode == 'mcp_draft_not_saved') {
+          throw StateError('The document reader did not save its extraction. Your original documents are safe; retry the scan.');
+        }
         throw StateError(
           'ChatGPT profile extraction failed ($failureCode). Your original documents remain available.',
         );
       }
 
       final errorCode = job['error']?.toString() ?? '';
-      if (actionableWorkerErrors.contains(errorCode)) {
+      if (job['status'] == 'needs_authentication' || actionableWorkerErrors.contains(errorCode)) {
         throw StateError(
           'The hosted ChatGPT worker needs configuration or reauthorization. Your documents remain safely stored.',
         );

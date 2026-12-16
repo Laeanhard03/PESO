@@ -7,7 +7,7 @@ void main() {
     'login exposes no admin keyword and uses authenticated role routing',
     () {
       final loginSource = File('lib/peso_ui/Login_register_pages/login_ui.dart')
-          .readAsStringSync();
+          .readAsStringSync().replaceAll('\r\n', '\n');
 
       expect(loginSource, isNot(contains('Admin Keyword')));
       expect(loginSource, isNot(contains('shouldOpenAdminAuthenticationGate')));
@@ -19,7 +19,7 @@ void main() {
 
   test('email/password sign-in cannot continue before email verification', () {
     final loginSource = File('lib/peso_ui/Login_register_pages/login_ui.dart')
-        .readAsStringSync();
+        .readAsStringSync().replaceAll('\r\n', '\n');
     final loginStart = loginSource.indexOf('Future<void> _loginUser() async {');
     final googleStart = loginSource.indexOf(
       'Future<void> _loginWithGoogle() async {',
@@ -39,12 +39,12 @@ void main() {
 
   test('new applicants remain signed in after registration and can explicitly switch to login', () {
     final authService = File('lib/peso_services/auth_service.dart')
-        .readAsStringSync();
+        .readAsStringSync().replaceAll('\r\n', '\n');
     final registerSource = File(
       'lib/peso_ui/Login_register_pages/register_ui.dart',
-    ).readAsStringSync();
+    ).readAsStringSync().replaceAll('\r\n', '\n');
     final authPageSource = File('lib/peso_ui/Login_register_pages/auth_ui.dart')
-        .readAsStringSync();
+        .readAsStringSync().replaceAll('\r\n', '\n');
 
     expect(authService, contains('_auth.createUserWithEmailAndPassword('));
     expect(registerSource, contains('AuthService.registerWithEmail('));
