@@ -6,9 +6,14 @@ import 'peso_theme.dart';
 /// checks something, so the job seeker can see that it is really working.
 /// Call [close] when done (safe to call more than once).
 class PesoLoadingLine {
-  PesoLoadingLine._(this._entry);
+  PesoLoadingLine._(this._entry, this._setMessage);
 
   final OverlayEntry? _entry;
+  final void Function(String)? _setMessage;
+
+  void updateMessage(String message) {
+    if (!_closed) _setMessage?.call(message);
+  }
   bool _closed = false;
 
   static PesoLoadingLine show(
@@ -17,18 +22,24 @@ class PesoLoadingLine {
     String message = '',
   }) {
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
-    if (overlay == null) return PesoLoadingLine._(null);
+    if (overlay == null) return PesoLoadingLine._(null, null);
+    var currentMessage = message;
     final entry = OverlayEntry(
-      builder: (_) => PesoLoadingLineCard(title: title, message: message),
+      builder: (_) => PesoLoadingLineCard(title: title, message: currentMessage),
     );
     overlay.insert(entry);
-    return PesoLoadingLine._(entry);
+    return PesoLoadingLine._(entry, (next) {
+      currentMessage = next;
+      entry.markNeedsBuild();
+    });
   }
 
   void close() {
     if (_closed) return;
     _closed = true;
-    if (_entry?.mounted == true) _entry!.remove();
+    // Remove even if the operation completes before the first overlay frame.
+    _entry?.remove();
+    _entry?.dispose();
   }
 }
 

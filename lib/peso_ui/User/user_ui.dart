@@ -156,6 +156,7 @@ class _UserProfileState extends State<UserProfile> {
   bool _shareNsrpProfile = false;
   bool _aiUnavailable = false;
   bool _retryingAi = false;
+  PesoLoadingLine? _profileUpdateLoading;
   bool _regeneratingNsrp = false;
   // True while the resume builder or NSRP form page is open, so a double tap
   // on "Create resume" / "Edit NSRP" cannot open the same page twice.
@@ -1682,8 +1683,16 @@ class _UserProfileState extends State<UserProfile> {
 
   Future<void> _retryAiExtraction() async {
     if (_retryingAi) return;
-    if (!await _ensureResumeProcessingConsent()) return;
+    if (!await _ensureResumeProcessingConsent() || !mounted || _retryingAi) return;
+    final requestUid = _dashboardSessionUid;
+    if (!_sameSignedInApplicant(requestUid)) return;
     setState(() => _retryingAi = true);
+    final loading = PesoLoadingLine.show(
+      context,
+      title: 'Updating your profile',
+      message: 'Preparing your documents and connecting to JobKonek...',
+    );
+    _profileUpdateLoading = loading;
     try {
       final safeText = buildOnboardingAiEvidence(
         resumeData: _resumeReadingDeclined
@@ -1704,9 +1713,11 @@ class _UserProfileState extends State<UserProfile> {
         artifacts: retryArtifacts,
         rawText: safeText,
         onProgress: (message) {
-          if (mounted) AppToast.info(context, message);
+          if (_sameSignedInApplicant(requestUid)) loading.updateMessage(message);
         },
       );
+      if (!_sameSignedInApplicant(requestUid)) return;
+      loading.updateMessage('Refreshing your saved profile and job matches...');
       final existingProfile = <String, dynamic>{
         ..._aiProfileData,
         'professionalTitle': _titleController.text.trim().isNotEmpty
@@ -1743,7 +1754,8 @@ class _UserProfileState extends State<UserProfile> {
       _lastCareerRecommendationAttempt = null;
       unawaited(_refreshCareerRecommendations());
       await _loadAccountProfile();
-      if (!mounted) return;
+      if (!_sameSignedInApplicant(requestUid)) return;
+      loading.close();
       final conflicts = extracted['_conflicts'];
       if (conflicts is List && conflicts.isNotEmpty) {
         AppToast.warning(context, 'Profile saved. Review differences in your NSRP and profile.\n${conflicts.first}');
@@ -1754,7 +1766,8 @@ class _UserProfileState extends State<UserProfile> {
       debugPrint(
         '[PROFILE] Hosted resume retry unavailable (${error.runtimeType}).',
       );
-      if (mounted) {
+      loading.close();
+      if (_sameSignedInApplicant(requestUid)) {
         AppToast.warning(
           context,
           error is StateError
@@ -1763,6 +1776,8 @@ class _UserProfileState extends State<UserProfile> {
         );
       }
     } finally {
+      loading.close();
+      if (identical(_profileUpdateLoading, loading)) _profileUpdateLoading = null;
       if (mounted) setState(() => _retryingAi = false);
     }
   }
@@ -2196,6 +2211,7 @@ class _UserProfileState extends State<UserProfile> {
 
   @override
   void dispose() {
+    _profileUpdateLoading?.close();
     _presence.stop();
     _authStateSubscription?.cancel();
     _jobExpiryTimer?.cancel();

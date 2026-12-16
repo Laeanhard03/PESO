@@ -105,4 +105,44 @@ void main() {
     await tester.pump();
     expect(find.byKey(const Key('peso-loading-line')), findsNothing);
   });
+
+  testWidgets('loading line updates progress and dismisses once', (tester) async {
+    late PesoLoadingLine loading;
+    var taps = 0;
+    await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) =>
+      TextButton(onPressed: () {
+        taps++;
+        loading = PesoLoadingLine.show(context, title: 'Updating your profile',
+          message: 'Reading your resume');
+      }, child: const Text('go')))));
+    await tester.tap(find.text('go'));
+    await tester.pump();
+    expect(find.text('Reading your resume'), findsOneWidget);
+    loading.updateMessage('Updating your profile and job matches');
+    await tester.pump();
+    expect(find.text('Updating your profile and job matches'), findsOneWidget);
+    expect(find.text('Reading your resume'), findsNothing);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pump();
+    expect(taps, 1);
+    loading.close();
+    loading.updateMessage('Ignored');
+    loading.close();
+    await tester.pump();
+    expect(find.byKey(const Key('peso-loading-line')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('loading line closed before its first frame never gets stuck', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) =>
+      TextButton(onPressed: () {
+        final loading = PesoLoadingLine.show(context, title: 'Fast operation');
+        loading.close();
+        loading.close();
+      }, child: const Text('fast')))));
+    await tester.tap(find.text('fast'));
+    await tester.pump();
+    expect(find.byKey(const Key('peso-loading-line')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

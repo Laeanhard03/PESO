@@ -23,6 +23,7 @@ if [[ -z "${VERCEL_ENV:-}" && -n "${PESO_API_BASE_URL:-}" ]]; then
   DART_DEFINES+=(--dart-define="PESO_API_BASE_URL=${PESO_API_BASE_URL%/}")
 fi
 
+flutter test --no-pub test/required_setup_dialog_test.dart --reporter expanded
 flutter build web --release "${DART_DEFINES[@]}"
 
 # Bundle the existing NSRP form and resume editor inside the Flutter website.
