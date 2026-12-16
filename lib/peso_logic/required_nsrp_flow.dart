@@ -1,3 +1,5 @@
+typedef SavedResumeReadResult = ({bool canProceed, Map<String, dynamic>? autofill});
+
 typedef RequiredNsrpEditor = Future<void> Function({
   Map<String, dynamic>? aiAutofill,
 });
@@ -6,9 +8,10 @@ typedef RequiredNsrpEditor = Future<void> Function({
 /// that document already exists. The hosted profile worker flow owns its consent and errors.
 Future<void> openRequiredNsrpForm({
   required bool resumeAlreadySaved,
-  required Future<Map<String, dynamic>?> Function() readSavedResume,
+  required Future<SavedResumeReadResult> Function() readSavedResume,
   required RequiredNsrpEditor editForm,
 }) async {
-  final suggestions = resumeAlreadySaved ? await readSavedResume() : null;
-  await editForm(aiAutofill: suggestions);
+  final result = resumeAlreadySaved ? await readSavedResume() : (canProceed: true, autofill: null);
+  if (!result.canProceed) return;
+  await editForm(aiAutofill: result.autofill);
 }

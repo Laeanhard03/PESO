@@ -458,6 +458,9 @@ async function savePageTranscript({ jobs, job, capability, documentId, pageNumbe
   }
   const safeText = sanitizeProfilePageEvidenceText(transcript);
   const existing = String(evidence[key] || '');
+  // Preserve the first recorded evidence, including an empty transcript.
+  // Return canonical text so repeated model calls do not loop or overwrite it.
+  if (job.pageTranscriptRecorded?.[key] === true) return { text: existing, alreadyRecorded: true };
   if (existing && existing !== safeText) throw new Error('profile_page_transcript_already_recorded');
   const result = await jobs.updateOne({
     _id: job._id,
@@ -465,6 +468,7 @@ async function savePageTranscript({ jobs, job, capability, documentId, pageNumbe
     uid: capability.uid,
     status: { $in: ['queued', 'processing'] },
     ['pageEvidence.' + key]: existing,
+    ['pageTranscriptRecorded.' + key]: { $ne: true },
   }, {
     $set: {
       ['pageEvidence.' + key]: safeText,
@@ -475,10 +479,10 @@ async function savePageTranscript({ jobs, job, capability, documentId, pageNumbe
   if (!result.matchedCount) {
     const latest = await jobs.findOne({ _id: job._id, uid: capability.uid });
     const latestText = String(latest?.pageEvidence?.[key] || '');
-    if (latest?.pageTranscriptRecorded?.[key] === true && latestText === safeText) return safeText;
+    if (latest?.jobId === job.jobId && latest?.pageTranscriptRecorded?.[key] === true) return { text: latestText, alreadyRecorded: true };
     throw new Error('profile_page_transcript_write_conflict');
   }
-  return safeText;
+  return { text: safeText, alreadyRecorded: false };
 }
 function registerProfileTools(server, {
   db,
@@ -847,7 +851,7 @@ function registerProfileTools(server, {
   }, async ({ jobId, documentId, pageNumber, transcript }) => {
     try {
       const { capability, job } = await requireJob(jobId, 'read_documents');
-      const safeText = await savePageTranscript({
+      const recorded = await savePageTranscript({
         jobs, job, capability, documentId, pageNumber, transcript, now,
       });
       await recordToolCall(job, 'jobkonek_record_profile_document_page_transcript');
@@ -860,7 +864,10 @@ function registerProfileTools(server, {
             documentId,
             pageNumber,
             status: 'transcript_recorded',
-            retainedCharacters: safeText.length,
+            retainedCharacters: recorded.text.length,
+            alreadyRecorded: recorded.alreadyRecorded,
+            retainedTranscript: recorded.text,
+            instruction: 'Use this exact retained transcript for evidence quotes. Do not record this page again.',
           }),
         }],
       };

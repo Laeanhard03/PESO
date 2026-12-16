@@ -11,9 +11,7 @@ void main() {
       resumeAlreadySaved: true,
       readSavedResume: () async {
         readCalls++;
-        return {
-          'education': ['Bachelor of Science in Information Systems'],
-        };
+        return (canProceed: true, autofill: {'education': ['Bachelor of Science in Information Systems']});
       },
       editForm: ({aiAutofill}) async {
         receivedAutofill = aiAutofill;
@@ -34,9 +32,7 @@ void main() {
       resumeAlreadySaved: false,
       readSavedResume: () async {
         readCalls++;
-        return {
-          'education': ['Should not be read'],
-        };
+        return (canProceed: true, autofill: {'education': ['Should not be read']});
       },
       editForm: ({aiAutofill}) async {
         receivedAutofill = aiAutofill;
@@ -46,4 +42,13 @@ void main() {
     expect(readCalls, 0);
     expect(receivedAutofill, isNull);
   });
+
+  test('failed extraction does not open NSRP without explicit manual choice', () async {
+    var opened = false;
+    await openRequiredNsrpForm(resumeAlreadySaved: true,
+      readSavedResume: () async => (canProceed: false, autofill: null),
+      editForm: ({aiAutofill}) async { opened = true; });
+    expect(opened, isFalse);
+  });
+
 }

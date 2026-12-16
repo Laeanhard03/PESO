@@ -314,6 +314,12 @@ test('MCP sends image pages to ChatGPT and stores only its sanitized transcripti
     assert.match(transcript.content.find((item) => item.type === 'text').text, /transcript_recorded/);
     assert.equal(job.pageEvidence[documentId + '_1'], 'Skills: Microsoft Excel and customer service experience');
     assert.equal(job.pageTranscriptRecorded[documentId + '_1'], true);
+    const repeat = await client.callTool({name:'jobkonek_record_profile_document_page_transcript',arguments:{jobId:'job-image',documentId,pageNumber:1,transcript:'Skills: Changed wording'}});
+    assert.ok(!repeat.isError,repeat.content[0].text);
+    const canonical = JSON.parse(repeat.content[0].text);
+    assert.equal(canonical.alreadyRecorded,true);
+    assert.equal(canonical.retainedTranscript,'Skills: Microsoft Excel and customer service experience');
+    assert.equal(job.pageEvidence[documentId + '_1'],canonical.retainedTranscript);
 
     const saved = await client.callTool({
       name: 'jobkonek_save_profile_extraction_draft',

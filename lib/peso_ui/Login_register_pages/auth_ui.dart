@@ -480,6 +480,7 @@ class _AuthPageState extends State<AuthPage> with WidgetsBindingObserver {
       source: 'resume_builder',
       profileWillBeSaved: true,
     );
+    if (!mounted || !read.canProceed) return;
     // Declined consent: the resume text is not processed for suggestions later either.
     final aiResumeText = read.consented ? resumeText : '';
     navigator.pushReplacement(
@@ -566,7 +567,7 @@ class _AuthPageState extends State<AuthPage> with WidgetsBindingObserver {
         ];
       },
     );
-    if (!mounted) return;
+    if (!mounted || !read.canProceed) return;
     // Declined consent: the file remains saved, but is excluded from extraction.
     final storedResume = uploadedArtifactId.isEmpty
         ? uploaded

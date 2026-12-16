@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -292,5 +293,53 @@ void main() {
     expect(calls, 0);
     expect(result?.consented, isFalse);
     expect(result?.autofill, isNull);
+  });
+
+  testWidgets('slow extraction remains open after forty seconds and failure requires explicit choice', (tester) async {
+    final pending = Completer<Map<String, dynamic>>();
+    ResumeAutofillResult? result;
+    await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) => TextButton(
+      onPressed: () async {
+        result = await readResumeForNsrpAutofill(context, rawText: 'Skills: Excel', source: 'resume_builder',
+          hostedProfileReader: ({required artifacts, required rawText, required persist}) => pending.future);
+      }, child: const Text('read slow')))));
+    await tester.tap(find.text('read slow'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('resume-processing-consent-allow')));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 41));
+    expect(find.byKey(const Key('resume-reading-progress')), findsOneWidget);
+    expect(result, isNull);
+    pending.completeError(StateError('test terminal failure'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('resume-reading-failure')), findsOneWidget);
+    expect(result, isNull);
+    await tester.tap(find.text('Stay here and retry'));
+    await tester.pumpAndSettle();
+    expect(result?.canProceed, isFalse);
+  });
+
+  testWidgets('failed extraction may continue manually only when explicitly selected', (tester) async {
+    final pending = Completer<Map<String, dynamic>>();
+    ResumeAutofillResult? result;
+    await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) => TextButton(
+      onPressed: () async {
+        result = await readResumeForNsrpAutofill(context, rawText: 'Skills: Excel', source: 'resume_builder',
+          hostedProfileReader: ({required artifacts, required rawText, required persist}) => pending.future);
+      }, child: const Text('read slow')))));
+    await tester.tap(find.text('read slow'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('resume-processing-consent-allow')));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 41));
+    expect(find.byKey(const Key('resume-reading-progress')), findsOneWidget);
+    expect(result, isNull);
+    pending.completeError(StateError('test terminal failure'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('resume-reading-failure')), findsOneWidget);
+    expect(result, isNull);
+    await tester.tap(find.text('Continue manually'));
+    await tester.pumpAndSettle();
+    expect(result?.canProceed, isTrue);
   });
 }

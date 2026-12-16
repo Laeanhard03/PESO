@@ -14,6 +14,7 @@ function fakeDb() {
       if (key === '$and') return value.every((part) => matches(record, part));
       if (key === '$or') return value.some((part) => matches(record, part));
       if (key === '_id') return String(record._id) === String(value);
+      if (key.includes('.')) { const actual = key.split('.').reduce((v, k) => v?.[k], record); return value instanceof Date ? actual instanceof Date && actual.getTime() === value.getTime() : value === null ? actual == null : actual === value; }
       if (value && typeof value === 'object' && !(value instanceof Date)) {
         if ('$ne' in value) return record[key] !== value.$ne;
         if ('$gt' in value) return record[key] > value.$gt;
@@ -156,7 +157,11 @@ test('auth pauses until an explicit retry and completion without a save fails', 
   const fresh = await createOrReuseProfileJob({...options,retryAuthentication:true});
   assert.notEqual(fresh.jobId, jobId);
   await dispatchProfileJobById({...options,jobId:fresh.jobId});
-  await dispatchDueProfileJobs({...options,fetchImpl:async () => Response.json({jobId:fresh.jobId,status:'completed'})});
+  const terminal = {...options,fetchImpl:async () => Response.json({jobId:fresh.jobId,status:'completed'})};
+  await dispatchDueProfileJobs(terminal);
+  assert.equal(db.records[0].status,'processing');
+  advance(181_000);
+  await dispatchDueProfileJobs(terminal);
   assert.equal(db.records[0].safeErrorCode,'mcp_tools_not_confirmed');
   assert.equal(db.records[0].status,'failed');
   db.records[0].pageTranscriptRecorded = {previous:true};
@@ -273,12 +278,15 @@ test('explicit retry does not rerun an accepted nonpersistent review draft', asy
 
 test('completed chat response with no audited tools is distinguished from an unfinished MCP save', async () => {
   for (const count of [0, 3]) {
-    const { options, db } = fixture();
+    const { options, db, advance } = fixture();
     const { jobId } = await createOrReuseProfileJob(options);
     await dispatchProfileJobById({ ...options, jobId });
     db.records[0].mcpActivity = { toolCallCount: count };
-    await dispatchDueProfileJobs({ ...options, fetchImpl: async () =>
-      Response.json({ jobId, status: 'completed', completionObserved: true }) });
+    const terminal = { ...options, fetchImpl: async () => Response.json({ jobId, status: 'completed', completionObserved: true }) };
+    await dispatchDueProfileJobs(terminal);
+    assert.equal(db.records[0].status, 'processing');
+    advance(181_000);
+    await dispatchDueProfileJobs(terminal);
     assert.equal(db.records[0].status, 'failed');
     assert.equal(db.records[0].safeErrorCode, count ? 'mcp_draft_not_saved' : 'mcp_tools_not_confirmed');
   }
@@ -295,4 +303,32 @@ test('duplicate completed acknowledgement does not terminate an in-flight MCP sa
   assert.equal(db.records[0].status, 'processing');
   assert.equal(db.records[0].progressStage, 'updating_profile');
   assert.equal(db.records[0].dispatchClaimToken, null);
+});
+
+test('late MCP tool activity after browser completion extends the grace and a verified save wins', async () => {
+  const { options, db, advance } = fixture();
+  const { jobId } = await createOrReuseProfileJob(options);
+  await dispatchProfileJobById({ ...options, jobId });
+  const terminal = { ...options, fetchImpl: async () => Response.json({jobId,status:'completed'}) };
+  await dispatchDueProfileJobs(terminal);
+  advance(170_000);
+  db.records[0].mcpActivity = {toolCallCount: 7,lastToolAt:new Date(options.now())};
+  advance(20_000);
+  await dispatchDueProfileJobs(terminal);
+  assert.equal(db.records[0].status,'processing');
+  Object.assign(db.records[0],{status:'draft_ready',progressStage:'completed',completionResult:{saved:false},extractionDraft:{profile:{skills:['Excel']}}});
+  advance(181_000);
+  await dispatchDueProfileJobs(terminal);
+  assert.equal(db.records[0].status,'draft_ready');
+});
+test('a duplicate terminal dispatch acknowledgement leaves the exact job open for late tools', async () => {
+  const { options, db, advance } = fixture();
+  const {jobId} = await createOrReuseProfileJob(options);
+  const terminal = {...options,fetchImpl:async()=>Response.json({jobId,status:'completed'})};
+  await dispatchProfileJobById({...terminal,jobId});
+  assert.equal(db.records[0].status,'processing');
+  assert.ok(db.records[0].workerTerminalObservedAt instanceof Date);
+  advance(181_000);
+  await dispatchDueProfileJobs(terminal);
+  assert.equal(db.records[0].status,'failed');
 });

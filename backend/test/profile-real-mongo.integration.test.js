@@ -15,6 +15,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { createJobkonekProfileMcpHandler } from '../src/jobkonek-profile-mcp.js';
 import { createProfileDocumentRouteHandlers } from '../src/profile-document-routes.js';
+import { dispatchDueProfileJobs } from '../src/profile-document-jobs.js';
 
 // Opt-in: a fresh loopback-only mongod and fictional records, never a configured
 // production MongoDB URI. Model transcriptions and OAuth identity are fixtures;
@@ -193,6 +194,18 @@ test('isolated real MongoDB/GridFS resume + NSRP MCP persistence and Go refresh'
       documentId, pageNumber: 1, transcript: lines[index],
     });
     assert.ok(!recorded.isError, recorded.content[0].text);
+    if (index === 0) {
+      // Reproduce production race: worker says completed while MCP is active.
+      await dispatchDueProfileJobs({db, capabilitySecret, workerUrl:'https://fixture-worker.example',
+        workerServiceSecret:workerSecret, fetchImpl:async()=>Response.json({jobId,status:'completed'})});
+      assert.equal((await db.collection('aiProfileProcessingJobs').findOne({jobId})).status,'processing');
+      const replay = await call('record_profile_document_page_transcript', {
+        documentId,pageNumber:1,transcript:'Skills: different retry wording',
+      });
+      assert.ok(!replay.isError,replay.content[0].text);
+      assert.equal(JSON.parse(replay.content[0].text).alreadyRecorded,true);
+      assert.equal(JSON.parse(replay.content[0].text).retainedTranscript,lines[index]);
+    }
   }
   const draft = {
     profile: { skills: ['Microsoft Excel'], education: ['Senior High School'] },

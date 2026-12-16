@@ -21,12 +21,16 @@ typedef HostedResumeProfileReader = Future<Map<String, dynamic>> Function({
 class ResumeAutofillResult {
   const ResumeAutofillResult({
     required this.consented,
+    this.canProceed = true,
     this.extracted = const <String, dynamic>{},
     this.autofill,
   });
 
   /// The applicant allowed resume processing (RA 10173 consent).
   final bool consented;
+
+  /// False when a scan failed and the applicant chose not to open NSRP.
+  final bool canProceed;
 
   /// Raw reader output (empty when declined, unreadable or unavailable).
   final Map<String, dynamic> extracted;
@@ -91,7 +95,7 @@ Future<ResumeAutofillResult> readResumeForNsrpAutofill(
     }
     return const ResumeAutofillResult(consented: false);
   }
-  if (!context.mounted) return const ResumeAutofillResult(consented: true);
+  if (!context.mounted) return const ResumeAutofillResult(consented: true, canProceed: false);
 
   final navigator = Navigator.of(context, rootNavigator: true);
   final finished = ValueNotifier<bool>(false);
@@ -136,16 +140,31 @@ Future<ResumeAutofillResult> readResumeForNsrpAutofill(
         'JobKonek could not read your document right now. Please fill in '
         'the form yourself; nothing was lost.';
   } finally {
-    // Let the bar reach the end before the dialog closes.
-    finished.value = true;
-    await Future<void>.delayed(const Duration(milliseconds: 350));
+    // Only a successful result may show the completion message.
+    if (problem == null) {
+      finished.value = true;
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+    }
     if (navigator.canPop()) navigator.pop();
     finished.dispose();
   }
 
   if (problem != null) {
-    if (context.mounted) AppToast.warning(context, problem);
-    return ResumeAutofillResult(consented: true, extracted: extracted);
+    if (!context.mounted) return const ResumeAutofillResult(consented: true, canProceed: false);
+    final proceed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        key: const Key('resume-reading-failure'),
+        title: const Text('Resume reading did not finish'),
+        content: const Text('Your document is safe. You can stay here and retry the scan, or choose to fill in NSRP yourself. JobKonek will not open NSRP automatically.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Stay here and retry')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Continue manually')),
+        ],
+      ),
+    );
+    return ResumeAutofillResult(consented: true, canProceed: proceed == true);
   }
   final autofill = buildNsrpAutofill(extracted, source: source);
   if (context.mounted) {

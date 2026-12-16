@@ -1218,7 +1218,7 @@ class _UserProfileState extends State<UserProfile> {
         if (!read.consented && uploaded != null) {
           _pendingResumeExtraction = uploaded.withoutProfileProcessingConsent();
         }
-        if (mounted) await _editOfficialNsrp(aiAutofill: read.autofill);
+        if (mounted && read.canProceed) await _editOfficialNsrp(aiAutofill: read.autofill);
       }
     }
   }
@@ -1393,7 +1393,7 @@ class _UserProfileState extends State<UserProfile> {
         );
         _resumeProcessingConsentGranted = read.consented;
         _resumeReadingDeclined = !read.consented;
-        if (mounted) await _editOfficialNsrp(aiAutofill: read.autofill);
+        if (mounted && read.canProceed) await _editOfficialNsrp(aiAutofill: read.autofill);
       } else {
         setState(() => _selectedIndex = 1);
         unawaited(_retryAiExtraction());
@@ -1806,15 +1806,15 @@ class _UserProfileState extends State<UserProfile> {
     return agreed;
   }
 
-  Future<Map<String, dynamic>?> _readSavedResumeNsrpAutofill() async {
+  Future<SavedResumeReadResult> _readSavedResumeNsrpAutofill() async {
     final read = await readSavedResumeForNsrpAutofill(
       context,
       savedArtifacts: _profileArtifacts,
     );
-    if (read == null) return null;
+    if (read == null) return (canProceed: true, autofill: null);
     _resumeProcessingConsentGranted = read.consented;
     _resumeReadingDeclined = !read.consented;
-    return read.autofill;
+    return (canProceed: read.canProceed, autofill: read.autofill);
   }
 
   Future<void> _editOfficialNsrp({Map<String, dynamic>? aiAutofill}) async {
