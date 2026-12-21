@@ -88,7 +88,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@90ad2b35f69faf97585ad74d28fa006d2739b7af # v7
+      - uses: actions/setup-go@41e2045f44d1441a8cb244d4c0502659aa3d7960 # v7
         with:
           go-version-file: mini_ai/go.mod
           cache: true
